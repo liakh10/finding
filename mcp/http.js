@@ -1,5 +1,5 @@
 // Finding of Fact MCP over Streamable HTTP: stateless, JSON responses (POST /mcp). Used by the hosted endpoint (api/mcp.mjs, read tools
-// only) and by the local server below (node mcp/http.js --port 5956, binds 127.0.0.1).
+// only) and by the local server below (node mcp/http.js --port 5957, binds 127.0.0.1).
 import http from "node:http";
 import { handlePayload } from "./core.js";
 
@@ -73,7 +73,7 @@ export async function mcpHttp(req, res, backend) {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const { configFromEnv, httpBackend, localBackend } = await import("./core.js");
   const i = process.argv.indexOf("--port");
-  const port = Number(i > 0 ? process.argv[i + 1] : process.env.FINDING_MCP_PORT || 5956);
+  const port = Number(i > 0 ? process.argv[i + 1] : process.env.FINDING_MCP_PORT || 5957);
   const config = configFromEnv(process.env);
   const backend = process.env.FINDING_API ? httpBackend(process.env.FINDING_API, config) : await localBackend(await (await import("../api/v1/_source.js")).sourceFromEnv(process.env), config);
   http.createServer((req, res) => (new URL(req.url, "http://x").pathname === "/mcp" ? mcpHttp(req, res, backend) : send(res, 404, { error: "POST /mcp" }))).listen(port, "127.0.0.1", () => process.stderr.write(`finding mcp on http://127.0.0.1:${port}/mcp\n`));
