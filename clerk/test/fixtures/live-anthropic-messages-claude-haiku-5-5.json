@@ -1,0 +1,23 @@
+{
+ "about": "a real call through the local Grade B gateway (clerk probe)",
+ "template": "anthropic-messages-claude-haiku-5-5",
+ "case_key": "a3fb82f537593836df781ec63c7ed1c6d4671eed76e7df28be478fe99e1ccabd",
+ "seat": 0,
+ "clerk": "4bce787bd8832923925baeef62f5ef56fa54169b41e2825d00af247626a38620",
+ "record": {
+  "question": "Did the bounty submission fix the bug described in the record?",
+  "options": [
+   "Yes",
+   "No",
+   "Cannot be determined"
+  ],
+  "record": "Issue #41: the Login button does nothing on Safari 19.\nSubmission: binds the click handler on pointerup instead of touchend.\nCI log: Safari 19 login test passed (3/3 runs); Chrome and Firefox passed.\nReporter: confirmed fixed on my Safari 19."
+ },
+ "salt": "cd68e47fb98ec15210c3cf59d53a1063f097d0e14cb26fc31f9c85be83745b3b",
+ "request_commit": "1f0ba633b48d472bb1600829b72616f4671c9ea4e69a419ec9785074af0145b8",
+ "canonical_response": "{\"body\":{\"container\":null,\"content\":[{\"text\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"The record describes a Login button that did nothing on Safari 19. The submission changed the click handler binding from touchend to pointerup. The Safari 19 login test passed in 3 of 3 runs, and the original reporter confirmed the fix on their own Safari 19. Chrome and Firefox also passed. Together these support that the reported bug is fixed. The record does not show a before-and-after reproduction, so the evidence is strong but not exhaustive.\\\"}\",\"type\":\"text\"}],\"diagnostics\":null,\"id\":\"msg_011ChcrXTJXvNnzHJkb8JS6U\",\"model\":\"claude-haiku-5-5\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation\":{\"ephemeral_1h_input_tokens\":0,\"ephemeral_5m_input_tokens\":0},\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"inference_geo\":\"global\",\"input_tokens\":473,\"output_tokens\":161,\"output_tokens_details\":{\"thinking_tokens\":0},\"service_tier\":\"standard\",\"speed\":\"standard\"}},\"status\":200,\"v\":1}",
+ "response_commit": "b92bc3f59be8953fe18ac03704ac7d612f0082d3a256f3b4c6eb792f5bf30989",
+ "letter": "A",
+ "reasons_hash": "d52e8d698ffed3ca5d0de2efa67514cc1f71fc8779f3d7560ad1d44e2170b66f",
+ "receipt_hex": "01aee624dc93d12c4a742394419f27b0f96da24ce6295f6fcaab6dca4e58c16a080500000000000000000000000100010010636c617564652d6861696b752d352d3510636c617564652d6861696b752d352d351f0ba633b48d472bb1600829b72616f4671c9ea4e69a419ec9785074af0145b8b92bc3f59be8953fe18ac03704ac7d612f0082d3a256f3b4c6eb792f5bf30989d9010000a1000000b6d962302b39d971e2a1136a9a65fdcf433dee349dd74fee4100df9a3e55c83fb97dd80d0460884637e49639b3d89965156823ce8f93c68774b58e5e1af8f7e20045c739f2a8d02f784a92c8ab6f1d385cc2230d5591d3770a1f074dc40a7d3ee80500000000000037469b36a20100009f4b9b36a201000000000000000000000000000000000000000000000000000000000000000000000200"
+}

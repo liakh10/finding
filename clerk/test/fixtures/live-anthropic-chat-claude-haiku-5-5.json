@@ -1,0 +1,23 @@
+{
+ "about": "a real call through the local Grade B gateway (clerk probe)",
+ "template": "anthropic-chat-claude-haiku-5-5",
+ "case_key": "3795537f3f56ae966e8e2c875282361c0b82c03540aaeea8e93a6ab14048b7d6",
+ "seat": 0,
+ "clerk": "7c06554f013e8cbfc0b5946b1ba76c2d7188de127f2edf2ef43d0711d1d83f3c",
+ "record": {
+  "question": "Did the bounty submission fix the bug described in the record?",
+  "options": [
+   "Yes",
+   "No",
+   "Cannot be determined"
+  ],
+  "record": "Issue #41: the Login button does nothing on Safari 19.\nSubmission: binds the click handler on pointerup instead of touchend.\nCI log: Safari 19 login test passed (3/3 runs); Chrome and Firefox passed.\nReporter: confirmed fixed on my Safari 19."
+ },
+ "salt": "3b34b16ce5aa6159f2c38007cf8a7398e6efab73633a7d39dd8d14e79874ef08",
+ "request_commit": "589efbc883b56e87a5d210e0d4e198bb2fc46101072498a2e762f3940991b2ea",
+ "canonical_response": "{\"body\":{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"The record shows the reported bug was that the Login button did nothing on Safari 19. The submission changed the click handler binding from touchend to pointerup. The CI log reports the Safari 19 login test passed in 3 of 3 runs, and the reporter confirmed the fix on their own Safari 19. Together these directly address the described bug, so the answer is Yes.\\\"}\",\"role\":\"assistant\"}}],\"created\":1796212483,\"id\":\"msg_011ChcrXzoMaUNcFWK6J3xaT\",\"model\":\"claude-haiku-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":132,\"prompt_tokens\":479,\"total_tokens\":611}},\"status\":200,\"v\":1}",
+ "response_commit": "ededb665e5f0d9f33c64342a3e4d78136b66d40468736ead506acdba1642bc5d",
+ "letter": "A",
+ "reasons_hash": "28170731239a4bbd32d991b8aac42fdc32a219bb5121623b196097c73be6645d",
+ "receipt_hex": "01aee624dc93d12c4a742394419f27b0f96da24ce6295f6fcaab6dca4e58c16a080600000000000000000000000100020010636c617564652d6861696b752d352d3510636c617564652d6861696b752d352d35589efbc883b56e87a5d210e0d4e198bb2fc46101072498a2e762f3940991b2eaededb665e5f0d9f33c64342a3e4d78136b66d40468736ead506acdba1642bc5ddf01000084000000e088f8b5a96db0b0377abc77d448c8aea5f165307172acfe52a11f17eacf6db2b97dd80d0460884637e49639b3d89965156823ce8f93c68774b58e5e1af8f7e2d541bd8232f1174a4de1e280f238e79c21e08e5cd82e389f9c33ce01a124a86b0f0600000000000077639b36a20100007a679b36a201000000000000000000000000000000000000000000000000000000000000000000000200"
+}
