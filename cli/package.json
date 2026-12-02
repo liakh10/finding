@@ -1,0 +1,10 @@
+{
+  "name": "finding",
+  "version": "0.1.0",
+  "description": "Finding of Fact CLI: read findings, re-verify them from their sealed receipts, state a case, request a review, run the MCP server or the clerk.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "finding": "./finding.js" },
+  "scripts": { "test": "node --test test/" },
+  "engines": { "node": ">=20" }
+}
