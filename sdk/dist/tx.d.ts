@@ -43,6 +43,11 @@ export declare function parseTransaction(tx: Uint8Array): ParsedTransaction;
 /** Check every signature slot against its signer key; `allowMissing` lets unsigned slots (all zeros) pass. */
 export declare function verifySignatures(p: ParsedTransaction, allowMissing?: boolean): Promise<boolean>;
 export declare const sameMessage: (a: Uint8Array, b: Uint8Array) => boolean;
+/**
+ * Does a parsed transaction carry exactly these instructions (program, accounts in order, data), ignoring ComputeBudget
+ * instructions and the blockhash? The x402 check: a payment is accepted only when it signs exactly what was quoted.
+ */
+export declare function sameInstructions(p: ParsedTransaction, expected: Instruction[]): boolean;
 /** A local signer from a 64-byte Solana secret key (the usual keypair file is a JSON array of 64 numbers). Never logged. */
 export declare function signerFromSecret(secret: Uint8Array): Promise<{
     publicKey: string;

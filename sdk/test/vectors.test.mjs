@@ -134,14 +134,17 @@ t("attested commit and seat draw", async () => {
 });
 
 test("the clerk's committed templates hash like the program", async () => {
-  const fs = await import("node:fs");
-  const dir = new URL("../../templates/", import.meta.url);
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !["specs.json", "vectors.json"].includes(f));
+  const root = new URL("../..", import.meta.url).pathname;
+  const git = (...a) => execFileSync("git", a, { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString();
+  const files = git("ls-tree", "--name-only", "HEAD", "templates/").split("\n").filter((f) => f.endsWith(".json") && !/(specs|vectors)\.json$/.test(f));
   assert.ok(files.length >= 3);
+  let checked = 0;
   for (const f of files) {
-    const t = JSON.parse(fs.readFileSync(new URL(f, dir), "utf8"));
+    const t = JSON.parse(git("show", `HEAD:${f}`));
     if (t.close === undefined) continue; // FOF-TEMPLATE-1 file: the clerk regenerates with `close` (FOF-TEMPLATE-2)
     const tpl = { close: t.close, provider_id: Number(t.provider_id), endpoint_id: Number(t.endpoint_id), model: t.model, max_tokens: Number(t.max_tokens), prefix: t.prefix, suffix: t.suffix, locator: t.locator, stop_ok: t.stop_ok };
     assert.equal(hex(await sdk.templateHash(tpl)), t.template_hash, f);
+    checked++;
   }
+  console.log(`# committed templates checked: ${checked} of ${files.length}`);
 });

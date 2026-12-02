@@ -242,6 +242,7 @@ async function docketRow(src, r, slot) {
     seats_answered: r.seats_answered,
     seat_votes: (r.seat_votes ?? c?.seats?.map((s) => s.option) ?? []).map(letter),
     review: r.review ?? null,
+    overturned_by: r.overturned_by ?? c?.finding?.overturned_by ?? null,
     ask_slot: r.ask_slot,
     last_slot: r.last_slot,
   };

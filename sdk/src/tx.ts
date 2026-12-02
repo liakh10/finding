@@ -154,6 +154,19 @@ export async function verifySignatures(p: ParsedTransaction, allowMissing = fals
 
 export const sameMessage = (a: Uint8Array, b: Uint8Array) => equalBytes(a, b);
 
+/**
+ * Does a parsed transaction carry exactly these instructions (program, accounts in order, data), ignoring ComputeBudget
+ * instructions and the blockhash? The x402 check: a payment is accepted only when it signs exactly what was quoted.
+ */
+export function sameInstructions(p: ParsedTransaction, expected: Instruction[]): boolean {
+  const got = p.instructions.filter((i) => i.programId !== COMPUTE_BUDGET_PROGRAM_ID);
+  if (got.length !== expected.length) return false;
+  return got.every((g, i) => {
+    const e = expected[i];
+    return g.programId === toAddress(e.programId) && g.accounts.length === e.keys.length && g.accounts.every((a, j) => a === toAddress(e.keys[j].pubkey)) && equalBytes(g.data, e.data);
+  });
+}
+
 /** A local signer from a 64-byte Solana secret key (the usual keypair file is a JSON array of 64 numbers). Never logged. */
 export async function signerFromSecret(secret: Uint8Array): Promise<{ publicKey: string; sign: (m: Uint8Array) => Promise<Uint8Array> }> {
   const pub = encodeBase58(await ed25519PublicKey(secret));

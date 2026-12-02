@@ -66,3 +66,15 @@ const RPC = process.env.FINDING_LOCAL_RPC;
   const acc = await sdk.getAccount(rpc, b.publicKey);
   assert.equal(acc.lamports, 5_000_000);
 });
+
+test("sameInstructions ignores compute budget and blockhash, catches any other change", async () => {
+  const a = await keypair(1);
+  const b = await keypair(2);
+  const ix = transferIx(a.publicKey, b.publicKey, 1000);
+  const m = sdk.compileMessage({ payer: a.publicKey, instructions: [sdk.setComputeUnitLimit(5000), ix], blockhash: sdk.encodeBase58(new Uint8Array(32).fill(3)) });
+  const p = sdk.parseTransaction(await sdk.signMessage(m, [a]));
+  assert.equal(sdk.sameInstructions(p, [ix]), true);
+  assert.equal(sdk.sameInstructions(p, [transferIx(a.publicKey, b.publicKey, 1001)]), false);
+  assert.equal(sdk.sameInstructions(p, [transferIx(b.publicKey, a.publicKey, 1000)]), false);
+  assert.equal(sdk.sameInstructions(p, [ix, ix]), false);
+});

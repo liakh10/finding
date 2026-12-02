@@ -1,18 +1,18 @@
 // A real indexer state (indexer/lib/fold.mjs `apply` over CONTRACT §8 events) for two synthetic cases from sdk/fixtures: one
 // finding under `clear`, one split bench under `beyond`; plus the answers map (receipt bytes, proof, response bytes per seat) the
 // indexer writes from the write_answer_chunk data. Used by the API/MCP/CLI tests and the site before the local stack runs.
-import fs from "node:fs";
 import { emptyState, apply } from "../../indexer/lib/fold.mjs";
 import * as sdk from "../../sdk/dist/index.js";
 
-const read = (f) => JSON.parse(fs.readFileSync(new URL(`../../sdk/fixtures/${f}`, import.meta.url), "utf8"));
+// built at load time from the same generator as sdk/fixtures/*.json, so it always matches the templates on disk
+const { makeFixture } = await import("../../sdk/fixtures/make.mjs");
 const key = (n) => sdk.encodeBase58(new Uint8Array(32).fill(n));
 export const FIXTURE_ASKER = key(8);
 export const FIXTURE_CITER = key(6);
 
 export async function fixtureState() {
-  const a = read("finding-bundle.json");
-  const s = read("finding-bundle-split.json");
+  const a = await makeFixture();
+  const s = await makeFixture({ standard: "beyond", caseN: 5 });
   const state = emptyState(a.program_id);
   let slot = 100;
   const ev = (name, data, step = 1) => {
