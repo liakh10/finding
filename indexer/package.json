@@ -1,0 +1,13 @@
+{
+  "name": "@finding/indexer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Finding of Fact indexer: program events to state, /state/* (CONTRACT §8). No dependencies, no account scans.",
+  "bin": { "finding-indexer": "bin/indexer.mjs" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node bin/indexer.mjs --serve"
+  },
+  "engines": { "node": ">=20" }
+}
