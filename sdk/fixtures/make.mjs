@@ -7,18 +7,11 @@ import * as sdk from "../dist/index.js";
 const A = sdk.apostille;
 const enc = new TextEncoder();
 
-export const RULE_TEXT_DRAFT =
-  "Answer only from the record above. Reply with one JSON object and nothing else: " +
-  '{"finding":"<letter>","reasons":"<at most 120 words>"}';
+export const RULE_TEXT_DRAFT = sdk.RULE_TEXT_1;
 
 /** JCS envelope split around a placeholder: the template's prefix and suffix (what the clerk's generator does). */
 export function templateFrom(envelope, model, locator, stopOk) {
-  const MARK = "\u0000PROMPT\u0000";
-  const text = A.jcs(envelope(MARK));
-  const esc = JSON.stringify(MARK).slice(1, -1);
-  const at = text.indexOf(esc);
-  if (at < 0 || text.indexOf(esc, at + 1) >= 0) throw new Error("placeholder must occur once");
-  return { prefix: text.slice(0, at), suffix: text.slice(at + esc.length), model, locator, stop_ok: stopOk };
+  return { ...sdk.splitEnvelope(A.jcs(envelope(sdk.SENTINEL))), model, max_tokens: 400, locator, stop_ok: stopOk };
 }
 
 export const TEMPLATES = {

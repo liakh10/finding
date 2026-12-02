@@ -16,18 +16,17 @@ import {
   canonicalRequest,
   locateAnswer,
   modelHash,
-  PROMPT_LAYOUT_V1,
   recordHash,
   requestCommit,
   responseCommit,
   seatSalt,
   validateCaseText,
   LETTERS,
+  RULE_TEXT_1,
   type CaseText,
-  type PromptLayout,
   type TemplateBytes,
 } from "./bytes.js";
-import { tally, NONE, type Standard } from "./tally.js";
+import { tally, NONE, sealedGrade, type Standard } from "./tally.js";
 
 export const FINDING_BUNDLE_FORMAT = "finding-bundle-1";
 
@@ -40,7 +39,7 @@ export interface SeatBundle {
   template?: TemplateBytes & { address?: string };
   /** the option the program recorded (0..5, or 255) */
   option: number;
-  grade?: number;
+  grade: number;
   reasons_hash?: string;
   /** Apostille receipt bundle (`apostille-bundle-1`, or the gateway's /r/:id view) */
   receipt?: Bundle | any;
@@ -58,8 +57,8 @@ export interface FindingBundle {
   record_hash?: string;
   standard: Standard | number;
   min_seats: number;
-  rule_text: string;
-  layout?: PromptLayout;
+  /** the FOF-RULE text (defaults to RULE_TEXT_1) */
+  rule_text?: string;
   seats: SeatBundle[];
   finding: { option: number; status?: string; weights?: number[] };
 }
@@ -109,7 +108,7 @@ export async function verifySeat(f: FindingBundle, s: SeatBundle): Promise<SeatC
   const r = bundle.receipt;
   const resp = fromBase64(s.response_b64);
   const salt = await seatSalt(f.case, s.seat, s.clerk);
-  const prompt = assemblePrompt(f.case, f.text, f.rule_text, f.layout ?? PROMPT_LAYOUT_V1);
+  const prompt = assemblePrompt(f.case, f.text, f.rule_text ?? RULE_TEXT_1);
   const canon = canonicalRequest(tpl, prompt);
   const rc = hex(await requestCommit(salt, canon));
   const pc = hex(await responseCommit(salt, resp));
@@ -119,8 +118,9 @@ export async function verifySeat(f: FindingBundle, s: SeatBundle): Promise<SeatC
   checks.push({ name: "request rebuilt from the case", ok: rc === r.request_commit.toLowerCase(), detail: "sha256(APOSTILLE-REQ-1 ‖ salt ‖ prefix ‖ json_escape(prompt) ‖ suffix)" });
   checks.push({ name: "response bytes match the seal", ok: pc === r.response_commit.toLowerCase() });
   checks.push({ name: "no upstream error", ok: !flags.upstream_error });
+  checks.push({ name: "seat grade equals the receipt's", ok: flags.grade !== "unknown" && sealedGrade(["B", "A", "A+"].indexOf(flags.grade)) === s.grade, detail: `claimed ${flags.grade}; the registered grade is checked on chain` });
   const loc = await locateAnswer(resp, tpl, f.text.options.length);
-  checks.push({ name: "answer located once", ok: loc.ok, detail: loc.reason ?? `option ${loc.letter}` });
+  checks.push({ name: "answer located once", ok: loc.ok, detail: loc.ok ? `option ${loc.letter}` : `${loc.error}: ${loc.reason}` });
   if (loc.ok) checks.push({ name: "option equals the recorded vote", ok: loc.option === s.option, detail: `${loc.letter} vs ${s.option < 6 ? LETTERS[s.option] : "none"}` });
   if (loc.ok && s.reasons_hash) checks.push({ name: "reasons hash", ok: loc.reasons_hash === s.reasons_hash.toLowerCase() });
   const v = await verifyBundle(bundle, { programId: f.apostille_program_id });

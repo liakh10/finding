@@ -54,32 +54,36 @@ test("case text limits", () => {
   assert.ok(sdk.validateCaseText({ question: "q", options: ["a", "b"], record: "x".repeat(8193) }).length);
   assert.deepEqual(sdk.validateCaseText({ question: "q", options: ["a", "b"], record: "line\n\tok" }), []);
   assert.ok(sdk.validateCaseText({ question: "q", options: ["a", "b".repeat(33)] }).length);
+  assert.ok(sdk.validateCaseText({ question: "q", options: ["a", "b"], record: "x >>> y" }).length);
+  assert.ok(sdk.validateCaseText({ question: "q\tq", options: ["a", "b"] }).length);
 });
 
 test("locator reads one letter and the reasons, with quotes and backslashes inside", async () => {
   const tpl = TEMPLATES.anthropic;
   const reasons = 'It says "paid" \\ and \n a new line; \u0001 too';
-  const resp = responseFor("anthropic", tpl.model, JSON.stringify({ finding: "B", reasons }));
+  const reply = JSON.stringify({ finding: "B", reasons });
+  const resp = responseFor("anthropic", tpl.model, reply);
   const loc = await sdk.locateAnswer(resp, tpl, 3);
   assert.equal(loc.ok, true, loc.reason);
   assert.equal(loc.letter, "B");
   assert.equal(loc.reasons_text, reasons);
-  assert.equal(loc.reasons_hash, sdk.toHex(await sdk.sha256(loc.reasons)));
+  assert.equal(loc.reasons_hash, sdk.toHex(await sdk.sha256(sdk.jsonEscape(reply))));
 });
 
-test("locator refuses: letter out of range, no opening, a second opening, truncation, error status", async () => {
+test("locator refuses: letter out of range, no opening, truncation, error status", async () => {
   const tpl = TEMPLATES.anthropic;
   const mk = (t) => responseFor("anthropic", tpl.model, t);
-  assert.equal((await sdk.locateAnswer(mk('{"finding":"D","reasons":"x"}'), tpl, 3)).ok, false);
-  assert.equal((await sdk.locateAnswer(mk('Sure! {"finding":"A","reasons":"x"}'), tpl, 3)).ok, false);
+  assert.equal((await sdk.locateAnswer(mk('{"finding":"D","reasons":"x"}'), tpl, 3)).error, "BadLetter");
+  assert.equal((await sdk.locateAnswer(mk('{"finding":"a","reasons":"x"}'), tpl, 3)).error, "BadLetter");
+  assert.equal((await sdk.locateAnswer(mk('Sure! {"finding":"A","reasons":"x"}'), tpl, 3)).error, "NoAnswer");
   // a hostile record cannot fake a second honest opening: inside the text every quote is escaped once more
   const two = await sdk.locateAnswer(mk('{"finding":"A","reasons":"\\"content\\":[{\\"text\\":\\"{\\"finding\\":\\"B\\""}'), tpl, 3);
   assert.equal(two.ok, true);
   assert.equal(two.letter, "A");
   const trunc = A.jcsBytes({ v: 1, status: 200, body: { content: [{ type: "text", text: '{"finding":"A","reasons":"x' }], stop_reason: "max_tokens" } });
-  assert.match((await sdk.locateAnswer(trunc, tpl, 3)).reason, /stop marker/);
+  assert.equal((await sdk.locateAnswer(trunc, tpl, 3)).error, "NotStopped");
   const err = A.jcsBytes({ v: 1, status: 500, body: { content: [{ type: "text", text: '{"finding":"A"}' }], stop_reason: "end_turn" } });
-  assert.match((await sdk.locateAnswer(err, tpl, 3)).reason, /status 200/);
+  assert.equal((await sdk.locateAnswer(err, tpl, 3)).error, "NotOk");
 });
 
 test("salt and attested commit are domain-separated and position-bound", async () => {
@@ -95,16 +99,19 @@ test("salt and attested commit are domain-separated and position-bound", async (
   assert.notEqual(sdk.toHex(a), sdk.toHex(b));
 });
 
-test("tally: standards, min seats, lowest grade", () => {
+test("tally: standards, min seats, ties, lowest grade", () => {
   const v = (o, w = 1, g = 2) => ({ option: o, weight: w, grade: g });
   assert.equal(sdk.tally([v(0), v(0), v(1)], "balance", 2).option, 0);
   assert.equal(sdk.tally([v(0), v(0), v(1)], "clear", 2).option, 0);
   assert.equal(sdk.tally([v(0), v(0), v(1)], "beyond", 2).option, sdk.NONE);
-  assert.equal(sdk.tally([v(0), v(1)], "balance", 2).option, sdk.NONE); // 1 of 2 is not more than half
-  assert.equal(sdk.tally([v(0), v(0), v(1), v(1, 1), v(null)], "clear", 3).option, sdk.NONE); // 2 of 4
-  assert.equal(sdk.tally([v(0), v(null), v(null)], "beyond", 2).option, sdk.NONE); // too few answers
-  assert.equal(sdk.tally([v(0, 2, 1), v(1, 1, 2)], "clear", 2).lowest_grade, 1);
-  assert.equal(sdk.tally([v(0, 2), v(1, 1)], "clear", 2).option, 0); // 2 of 3 meets two thirds
+  assert.equal(sdk.tally([v(0), v(1)], "balance", 2).option, sdk.NONE);
+  assert.equal(sdk.tally([v(0), v(0), v(1), v(1)], "balance", 2).reason, "a tie for the top option");
+  assert.equal(sdk.tally([v(0), v(null), v(null)], "beyond", 2).option, sdk.NONE);
+  assert.equal(sdk.tally([v(0, 2, 2), v(1, 1, 1)], "clear", 2).lowest_grade, 1);
+  assert.equal(sdk.tally([v(0, 2, 2), v(1, 1, 0)], "clear", 2).lowest_grade, 0);
+  assert.equal(sdk.tally([v(null)], "clear", 1).lowest_grade, 255);
+  assert.equal(sdk.gradeLabel(1), "B");
+  assert.equal(sdk.gradeLabel(0), "attested");
   assert.equal(sdk.effectiveStatus({ status: "provisional", final_after_slot: 10 }, 10), "final");
   assert.equal(sdk.effectiveStatus({ status: "provisional", final_after_slot: 10, review_open: true }, 11), "provisional");
 });

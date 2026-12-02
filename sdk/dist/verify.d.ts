@@ -1,7 +1,7 @@
 import { type Bundle, type Check } from "./apostille/verify.js";
 import type { AddressLike } from "./apostille/base58.js";
 import type { Rpc } from "./apostille/chain.js";
-import { type CaseText, type PromptLayout, type TemplateBytes } from "./bytes.js";
+import { type CaseText, type TemplateBytes } from "./bytes.js";
 import { type Standard } from "./tally.js";
 export declare const FINDING_BUNDLE_FORMAT = "finding-bundle-1";
 export interface SeatBundle {
@@ -15,7 +15,7 @@ export interface SeatBundle {
     };
     /** the option the program recorded (0..5, or 255) */
     option: number;
-    grade?: number;
+    grade: number;
     reasons_hash?: string;
     /** Apostille receipt bundle (`apostille-bundle-1`, or the gateway's /r/:id view) */
     receipt?: Bundle | any;
@@ -32,8 +32,8 @@ export interface FindingBundle {
     record_hash?: string;
     standard: Standard | number;
     min_seats: number;
-    rule_text: string;
-    layout?: PromptLayout;
+    /** the FOF-RULE text (defaults to RULE_TEXT_1) */
+    rule_text?: string;
     seats: SeatBundle[];
     finding: {
         option: number;

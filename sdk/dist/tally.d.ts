@@ -1,33 +1,56 @@
 /**
- * Tally maths (SPEC §4, CONTRACT §7 when the program fixes it): standards of proof over the seated weight, "no finding", the lowest
- * grade. Integer arithmetic only, the same comparisons as the program; `test/vectors.json` (tally section) pins the results.
+ * Tally and money maths (CONTRACT §7): standards of proof over the seated weight, "no finding", the lowest grade, case fees, review
+ * deposit, reward, upheld split, cheat and miss slashes, attested pay. A port of `program/lib/bytes.mjs`; integers only (bigint for
+ * lamports, floors like the program). `test/vectors.test.mjs` replays the tally and fee vectors.
  */
 export declare const STANDARDS: readonly ["balance", "clear", "beyond"];
 export type Standard = (typeof STANDARDS)[number];
-/** Seat grades as the Finding carries them. Lower is weaker. Program codes come from the IDL; these names are the public labels. */
-export declare const GRADE_NAMES: readonly ["attested", "sealed B", "sealed A", "sealed A+"];
-export type GradeName = (typeof GRADE_NAMES)[number];
+export declare const STANDARD: {
+    readonly balance: 0;
+    readonly clear: 1;
+    readonly beyond: 2;
+};
+export declare const MODES: readonly ["sealed", "sealed-or-attested", "attested"];
+/** Grades on seats and findings: 0 attested, then Apostille's grade + 1 (1 sealed B, 2 sealed A, 3 sealed A+); 255 = none. */
+export declare const GRADES: readonly ["attested", "B", "A", "A+"];
+export declare const GRADE: {
+    readonly attested: 0;
+    readonly B: 1;
+    readonly A: 2;
+    readonly "A+": 3;
+};
+export declare const NO_GRADE = 255;
+export declare function gradeLabel(code: number | null | undefined): string | null;
+/** Apostille's `verify` grade (0 B, 1 A, 2 A+) as the seat carries it */
+export declare const sealedGrade: (apostilleGrade: number) => number;
+/** Finding status codes (0 is "open": no finding written yet). */
 export declare const STATUS_NAMES: readonly ["open", "provisional", "final", "overturned", "no_finding"];
+export declare const STATUS: {
+    readonly open: 0;
+    readonly provisional: 1;
+    readonly final: 2;
+    readonly overturned: 3;
+    readonly no_finding: 4;
+};
 export declare const NONE = 255;
 export interface SeatVote {
-    /** option index 0..5, or null/255 when the seat did not answer (or was voided) */
+    /** option index 0..5, or null/255 when the seat did not vote */
     option: number | null;
     weight: number;
-    /** grade code in the program's order (see GRADE_NAMES); ignored for empty seats */
-    grade?: number;
+    grade: number;
 }
 export interface TallyResult {
     option: number;
-    met: boolean;
+    standard_met: boolean;
     weights: number[];
-    seated_weight: number;
+    seated: number;
     answered: number;
-    lowest_grade: number | null;
+    lowest_grade: number;
     reason: string;
 }
 /**
  * balance: the top option holds more than half of the seated weight; clear: at least two thirds; beyond: every seated seat.
- * Seated weight counts only seats that answered; fewer than `minSeats` answers is "no finding".
+ * A tie for the top is never met. Seated weight counts only seats that voted; fewer than `min_seats` votes is "no finding".
  */
 export declare function tally(seats: SeatVote[], standard: Standard | number, minSeats: number, nOptions?: number): TallyResult;
 /** Status of a Finding as programs should read it: provisional becomes final only after `final_after_slot` with no open review. */
@@ -36,3 +59,75 @@ export declare function effectiveStatus(f: {
     final_after_slot?: bigint | number | string;
     review_open?: boolean;
 }, slot: bigint | number): string;
+type N = bigint | number | string;
+export interface FeeParams {
+    court_fee_bps: number;
+    review_fund_share_bps: number;
+    crank_fee: N;
+    review_stake_min: N;
+    review_stake_mult_bps: number;
+    reward_bps: number;
+    reward_court_mult: number;
+    reward_cap: N;
+    upheld_clerk_bps: number;
+    cheat_bps: number;
+    cheat_cap: N;
+    miss_bps: number;
+}
+/** launch defaults (CONTRACT §2 / vectors `fees.params`) */
+export declare const DEFAULT_PARAMS: FeeParams;
+/** What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback). */
+export declare function caseFees(a: {
+    seat_fees: N[];
+    exempt?: boolean;
+    callback?: boolean;
+    params?: Partial<FeeParams>;
+}): {
+    seat_fees: bigint;
+    court_fee: bigint;
+    to_review_fund: bigint;
+    to_treasury: bigint;
+    crank_reserve: bigint;
+    escrow: bigint;
+    payer_pays: bigint;
+};
+export declare function reviewDeposit(a: {
+    court_seat_fees: N[];
+    case_seat_fees: N;
+    case_court_fee: N;
+    params?: Partial<FeeParams>;
+}): {
+    court_fees: bigint;
+    stake: bigint;
+    crank_reserve: bigint;
+    deposit: bigint;
+};
+export declare const reviewReward: (a: {
+    fund_free: N;
+    court_fee: N;
+    params?: Partial<FeeParams>;
+}) => bigint;
+export declare function upheldSplit(a: {
+    stake: N;
+    clerks: number;
+    params?: Partial<FeeParams>;
+}): {
+    each: bigint;
+    to_clerks: bigint;
+    to_fund: bigint;
+};
+export declare function cheatSlash(a: {
+    bond: N;
+    params?: Partial<FeeParams>;
+}): {
+    slash: bigint;
+    to_prover: bigint;
+    to_fund: bigint;
+};
+export declare const missSlash: (a: {
+    bond: N;
+    params?: Partial<FeeParams>;
+}) => bigint;
+/** an attested seat's fee split among the clerks whose reveals opened, in commit order; the first takes the dust */
+export declare function attestedPay(fee: N, n: number): bigint[];
+export {};

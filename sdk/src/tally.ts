@@ -1,68 +1,156 @@
 /**
- * Tally maths (SPEC §4, CONTRACT §7 when the program fixes it): standards of proof over the seated weight, "no finding", the lowest
- * grade. Integer arithmetic only, the same comparisons as the program; `test/vectors.json` (tally section) pins the results.
+ * Tally and money maths (CONTRACT §7): standards of proof over the seated weight, "no finding", the lowest grade, case fees, review
+ * deposit, reward, upheld split, cheat and miss slashes, attested pay. A port of `program/lib/bytes.mjs`; integers only (bigint for
+ * lamports, floors like the program). `test/vectors.test.mjs` replays the tally and fee vectors.
  */
 
 export const STANDARDS = ["balance", "clear", "beyond"] as const;
 export type Standard = (typeof STANDARDS)[number];
+export const STANDARD = { balance: 0, clear: 1, beyond: 2 } as const;
+export const MODES = ["sealed", "sealed-or-attested", "attested"] as const;
 
-/** Seat grades as the Finding carries them. Lower is weaker. Program codes come from the IDL; these names are the public labels. */
-export const GRADE_NAMES = ["attested", "sealed B", "sealed A", "sealed A+"] as const;
-export type GradeName = (typeof GRADE_NAMES)[number];
+/** Grades on seats and findings: 0 attested, then Apostille's grade + 1 (1 sealed B, 2 sealed A, 3 sealed A+); 255 = none. */
+export const GRADES = ["attested", "B", "A", "A+"] as const;
+export const GRADE = { attested: 0, B: 1, A: 2, "A+": 3 } as const;
+export const NO_GRADE = 255;
+export function gradeLabel(code: number | null | undefined): string | null {
+  if (code === null || code === undefined || code === NO_GRADE) return null;
+  return GRADES[code] ?? `grade#${code}`;
+}
+/** Apostille's `verify` grade (0 B, 1 A, 2 A+) as the seat carries it */
+export const sealedGrade = (apostilleGrade: number) => apostilleGrade + 1;
 
+/** Finding status codes (0 is "open": no finding written yet). */
 export const STATUS_NAMES = ["open", "provisional", "final", "overturned", "no_finding"] as const;
+export const STATUS = { open: 0, provisional: 1, final: 2, overturned: 3, no_finding: 4 } as const;
 export const NONE = 255;
 
 export interface SeatVote {
-  /** option index 0..5, or null/255 when the seat did not answer (or was voided) */
+  /** option index 0..5, or null/255 when the seat did not vote */
   option: number | null;
   weight: number;
-  /** grade code in the program's order (see GRADE_NAMES); ignored for empty seats */
-  grade?: number;
+  grade: number;
 }
 
 export interface TallyResult {
   option: number; // NONE = no finding
-  met: boolean;
-  weights: number[]; // per option (6 entries, like the event)
-  seated_weight: number;
+  standard_met: boolean;
+  weights: number[];
+  seated: number;
   answered: number;
-  lowest_grade: number | null;
+  lowest_grade: number;
   reason: string;
 }
 
 /**
  * balance: the top option holds more than half of the seated weight; clear: at least two thirds; beyond: every seated seat.
- * Seated weight counts only seats that answered; fewer than `minSeats` answers is "no finding".
+ * A tie for the top is never met. Seated weight counts only seats that voted; fewer than `min_seats` votes is "no finding".
  */
 export function tally(seats: SeatVote[], standard: Standard | number, minSeats: number, nOptions = 6): TallyResult {
-  const std = typeof standard === "number" ? STANDARDS[standard] : standard;
-  if (!std) throw new Error(`unknown standard ${standard}`);
+  const std = typeof standard === "number" ? standard : STANDARD[standard];
+  if (!(std in STANDARDS)) throw new Error(`unknown standard ${standard}`);
   const weights = [0, 0, 0, 0, 0, 0];
   let seated = 0;
   let answered = 0;
-  let lowest: number | null = null;
+  let lowest = NO_GRADE;
   for (const s of seats) {
-    if (s.option === null || s.option === NONE) continue;
-    if (!Number.isInteger(s.option) || s.option < 0 || s.option >= nOptions) throw new Error(`seat option ${s.option} out of range`);
+    if (s.option === null || s.option === undefined || s.option === NONE) continue;
+    if (!Number.isInteger(s.option) || s.option < 0 || s.option >= nOptions) throw new Error("tally: option out of range");
     weights[s.option] += s.weight;
     seated += s.weight;
     answered++;
-    if (s.grade !== undefined) lowest = lowest === null ? s.grade : Math.min(lowest, s.grade);
+    lowest = Math.min(lowest, s.grade);
   }
-  const base = { weights, seated_weight: seated, answered, lowest_grade: lowest };
-  if (answered < minSeats || seated === 0) return { option: NONE, met: false, ...base, reason: `${answered} of ${minSeats} required answers` };
   let top = 0;
-  for (let i = 1; i < 6; i++) if (weights[i] > weights[top]) top = i;
-  const w = weights[top];
-  const met = std === "balance" ? 2 * w > seated : std === "clear" ? 3 * w >= 2 * seated : w === seated;
-  return met
-    ? { option: top, met, ...base, reason: `${std}: ${w} of ${seated}` }
-    : { option: NONE, met, ...base, reason: `${std} not met: top option holds ${w} of ${seated}` };
+  let topW = 0;
+  let tie = false;
+  for (let k = 0; k < 6; k++) {
+    if (weights[k] > topW) {
+      top = k;
+      topW = weights[k];
+      tie = false;
+    } else if (weights[k] === topW && topW > 0) tie = true;
+  }
+  const enough = answered > 0 && answered >= minSeats;
+  const met = enough && !tie && (std === 0 ? 2 * topW > seated : std === 1 ? 3 * topW >= 2 * seated : topW === seated);
+  const name = STANDARDS[std];
+  const reason = !enough ? `${answered} of ${minSeats} required votes` : tie ? "a tie for the top option" : met ? `${name}: ${topW} of ${seated}` : `${name} not met: the top option holds ${topW} of ${seated}`;
+  return { option: met ? top : NONE, standard_met: met, weights, seated, answered, lowest_grade: answered ? lowest : NO_GRADE, reason };
 }
 
 /** Status of a Finding as programs should read it: provisional becomes final only after `final_after_slot` with no open review. */
 export function effectiveStatus(f: { status: string; final_after_slot?: bigint | number | string; review_open?: boolean }, slot: bigint | number): string {
-  if (f.status === "provisional" && !f.review_open && f.final_after_slot !== undefined && BigInt(slot) >= BigInt(f.final_after_slot)) return "final";
+  if (f.status === "provisional" && !f.review_open && f.final_after_slot !== undefined && f.final_after_slot !== null && BigInt(slot) >= BigInt(f.final_after_slot)) return "final";
   return f.status;
+}
+
+// ---------------------------------------------------------------- money (lamports as bigint)
+
+type N = bigint | number | string;
+const bps = (x: N, b: N) => (BigInt(x) * BigInt(b)) / 10000n;
+const min = (...a: bigint[]) => a.reduce((m, x) => (x < m ? x : m));
+const max = (...a: bigint[]) => a.reduce((m, x) => (x > m ? x : m));
+
+export interface FeeParams {
+  court_fee_bps: number;
+  review_fund_share_bps: number;
+  crank_fee: N;
+  review_stake_min: N;
+  review_stake_mult_bps: number;
+  reward_bps: number;
+  reward_court_mult: number;
+  reward_cap: N;
+  upheld_clerk_bps: number;
+  cheat_bps: number;
+  cheat_cap: N;
+  miss_bps: number;
+}
+
+/** launch defaults (CONTRACT §2 / vectors `fees.params`) */
+export const DEFAULT_PARAMS: FeeParams = { court_fee_bps: 1000, review_fund_share_bps: 6000, crank_fee: 20000, review_stake_min: 50_000_000, review_stake_mult_bps: 20000, reward_bps: 200, reward_court_mult: 20, reward_cap: 1_000_000_000, upheld_clerk_bps: 5000, cheat_bps: 5000, cheat_cap: 1_000_000_000, miss_bps: 1000 };
+
+/** What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback). */
+export function caseFees(a: { seat_fees: N[]; exempt?: boolean; callback?: boolean; params?: Partial<FeeParams> }) {
+  const p = { ...DEFAULT_PARAMS, ...a.params };
+  const total = a.seat_fees.reduce<bigint>((s, x) => s + BigInt(x), 0n);
+  const court = a.exempt ? 0n : bps(total, p.court_fee_bps);
+  const toFund = bps(court, p.review_fund_share_bps);
+  const crank = BigInt(p.crank_fee) * (a.callback ? 3n : 2n);
+  return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, escrow: total + crank, payer_pays: total + court + crank };
+}
+
+export function reviewDeposit(a: { court_seat_fees: N[]; case_seat_fees: N; case_court_fee: N; params?: Partial<FeeParams> }) {
+  const p = { ...DEFAULT_PARAMS, ...a.params };
+  const fees = a.court_seat_fees.reduce<bigint>((s, x) => s + BigInt(x), 0n);
+  const stake = max(BigInt(p.review_stake_min), bps(BigInt(a.case_seat_fees) + BigInt(a.case_court_fee), p.review_stake_mult_bps));
+  const crank = 2n * BigInt(p.crank_fee);
+  return { court_fees: fees, stake, crank_reserve: crank, deposit: fees + stake + crank };
+}
+
+export const reviewReward = (a: { fund_free: N; court_fee: N; params?: Partial<FeeParams> }) => {
+  const p = { ...DEFAULT_PARAMS, ...a.params };
+  return min(bps(a.fund_free, p.reward_bps), BigInt(p.reward_court_mult) * BigInt(a.court_fee), BigInt(p.reward_cap));
+};
+
+export function upheldSplit(a: { stake: N; clerks: number; params?: Partial<FeeParams> }) {
+  const p = { ...DEFAULT_PARAMS, ...a.params };
+  const toClerks = bps(a.stake, p.upheld_clerk_bps);
+  const each = a.clerks > 0 ? toClerks / BigInt(a.clerks) : 0n;
+  return { each, to_clerks: each * BigInt(a.clerks), to_fund: BigInt(a.stake) - each * BigInt(a.clerks) };
+}
+
+export function cheatSlash(a: { bond: N; params?: Partial<FeeParams> }) {
+  const p = { ...DEFAULT_PARAMS, ...a.params };
+  const slash = bps(a.bond, p.cheat_bps);
+  const toProver = min(slash, BigInt(p.cheat_cap));
+  return { slash, to_prover: toProver, to_fund: slash - toProver };
+}
+
+export const missSlash = (a: { bond: N; params?: Partial<FeeParams> }) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
+
+/** an attested seat's fee split among the clerks whose reveals opened, in commit order; the first takes the dust */
+export function attestedPay(fee: N, n: number): bigint[] {
+  if (!n) return [];
+  const each = BigInt(fee) / BigInt(n);
+  return [BigInt(fee) - each * BigInt(n - 1), ...Array(n - 1).fill(each)];
 }

@@ -1,112 +1,122 @@
 /**
- * Finding of Fact bytes (CONTRACT §3, §5, §6): record hash, prompt assembly, json_escape, the canonical request around a template,
- * the derived salt, the answer locator, reasons hash, attested commits. Pure functions over bytes; the program recomputes the same
- * on chain and `test/vectors.json` (the program's) pins every one of them.
- *
- * Everything that is still a draft in CONTRACT (prompt layout strings, the rule text, the Record borsh order) is a named constant or
- * a parameter here, so a contract change is a one-line edit plus the program's new vectors.
+ * Finding of Fact bytes (CONTRACT §3, §5, §6): Record v1 and its hash, the prompt, json_escape, templates and their hash, the derived
+ * salt, the canonical request and both commits, the answer check (locator, letter, reasons hash), the attested commit and the seat draw.
+ * A TypeScript port of the program's reference encoder (`program/lib/bytes.mjs`); `test/vectors.test.mjs` replays every byte of
+ * `program/test/vectors.json` against it.
  */
 import { concat, equalBytes, fromHex, sha256, toHex, utf8 } from "./apostille/bytes.js";
 import { type AddressLike } from "./apostille/base58.js";
-export declare const TAG_SALT = "FOF-SALT-1";
-export declare const TAG_COMMIT = "FOF-COMMIT-1";
-export declare const TAG_RECORD = "FOF-RECORD-1";
-export declare const TAG_PROMPT = "FOF-PROMPT-1";
-export declare const TAG_RULE = "FOF-RULE-1";
-export declare const TAG_REQ = "APOSTILLE-REQ-1";
-export declare const TAG_RESP = "APOSTILLE-RESP-1";
+export declare const TAGS: {
+    readonly record: "FOF-RECORD-1";
+    readonly salt: "FOF-SALT-1";
+    readonly commit: "FOF-COMMIT-1";
+    readonly template: "FOF-TEMPLATE-1";
+    readonly req: "APOSTILLE-REQ-1";
+    readonly resp: "APOSTILLE-RESP-1";
+};
 export declare const LIMITS: {
-    readonly questionBytes: 1024;
-    readonly minOptions: 2;
-    readonly maxOptions: 6;
-    readonly labelBytes: 32;
-    readonly recordBytes: 8192;
-    readonly maxSeats: 9;
-    readonly responseBytes: number;
+    readonly question: 1024;
+    readonly options_min: 2;
+    readonly options_max: 6;
+    readonly label: 32;
+    readonly record: 8192;
+    readonly model: 64;
+    readonly template_body: 4096;
+    readonly locator: 96;
+    readonly stop: 64;
+    readonly response: 9216;
+    readonly name: 32;
+    readonly seats: 9;
+    readonly callback_accounts: 3;
 };
 export declare const LETTERS: readonly ["A", "B", "C", "D", "E", "F"];
 export type Letter = (typeof LETTERS)[number];
-export type Bytes = Uint8Array;
+/** seat codes: 0..8 the bench's seats, 16..24 the Full Court's (a review); the salt's u8 seat is the code */
+export declare const COURT = 16;
+/** FOF-RULE-1: the fixed closing text of every prompt. */
+export declare const RULE_TEXT_1: string;
+export declare const RULE_VERSION = 1;
+/** the escaped reply opening the program looks for right after the template's locator */
+export declare const ANSWER_OPEN = "{\\\"finding\\\":\\\"";
+export declare const RESP_OPEN = "{\"body\":{";
+export declare const RESP_CLOSE = "},\"status\":200,\"v\":1}";
 export interface CaseText {
     question: string;
     options: string[];
     /** the evidence text the asker writes (may be empty) */
     record?: string;
 }
-/** Problems with a case text under CONTRACT §3 limits (empty list = valid). The program refuses the same cases. */
+export type TextKind = "question" | "label" | "record";
+/**
+ * Text rules: valid UTF-8; question: no control byte but 0x0A; labels: none; record: 0x0A and 0x09 only; 0x7F is a control byte;
+ * none may contain "<<<" or ">>>" (the record fence). Returns "utf8" | "control" | "fence" | null.
+ */
+export declare function textError(text: string | Uint8Array, kind: TextKind): "utf8" | "control" | "fence" | null;
+/** Problems with a case text under the CONTRACT §3 limits and text rules (empty list = the program accepts it). */
 export declare function validateCaseText(t: CaseText): string[];
-/**
- * Draft Borsh of the Record content (CONTRACT §3): version u8 · question (u32 len ‖ bytes) · options (u8 n ‖ n × (u8 len ‖ bytes)) ·
- * record (u32 len ‖ bytes). The program's vectors decide; `recordHash` takes the encoder as a parameter so the IDL one can replace it.
- */
-export declare function encodeRecordDraft(t: CaseText, version?: number): Uint8Array;
-/** record_hash = sha256("FOF-RECORD-1" ‖ borsh(Record)) */
-export declare function recordHash(t: CaseText, encode?: (t: CaseText) => Uint8Array): Promise<string>;
-/** The fixed strings of the prompt layout (FOF-PROMPT-1). The program holds the same bytes. */
-export interface PromptLayout {
-    caseKey: "base58" | "hex";
-    head: string;
-    question: string;
-    options: string;
-    optionSep: string;
-    optionEnd: string;
-    recordOpen: string;
-    recordClose: string;
-    /** used instead of recordOpen ‖ record ‖ recordClose when the record is empty (null: always print the fence) */
-    noRecord: string | null;
-}
-export declare const PROMPT_LAYOUT_V1: PromptLayout;
-/**
- * The user-message text both the program and the clerk assemble (CONTRACT §3):
- * head ‖ case ‖ question ‖ … ‖ options ‖ record fence ‖ RULE_TEXT(version).
- * `ruleText` is the fixed FOF-RULE text (owned by the clerk section, mirrored in the program); pass the one from the vectors.
- */
-export declare function assemblePrompt(c: AddressLike, t: CaseText, ruleText: string, layout?: PromptLayout): Uint8Array;
-/** JCS string escaping over UTF-8 bytes (no surrounding quotes). Byte-level, like the program's loop. */
+/** Record bytes v1: u8 1 ‖ u16 qlen ‖ question ‖ u8 n ‖ n × (u8 len ‖ label) ‖ u16 rlen ‖ record. Throws when outside the rules. */
+export declare function encodeRecord(t: CaseText): Uint8Array;
+export declare function decodeRecord(raw: Uint8Array): CaseText;
+/** record_hash = sha256("FOF-RECORD-1" ‖ Record bytes v1), hex */
+export declare function recordHash(t: CaseText | Uint8Array): Promise<string>;
+/** The prompt (the user message the models read): case key in base58, the options, the record always fenced, then the rule. */
+export declare function assemblePrompt(c: AddressLike, t: CaseText | Uint8Array, rule?: string): Uint8Array;
+/** JCS string escaping over UTF-8 bytes (no surrounding quotes), byte for byte like the program. */
 export declare function jsonEscape(input: Uint8Array | string): Uint8Array;
-/** The parts of a Template account the bytes depend on (field names follow the IDL; hex or bytes accepted). */
+/** The parts of a Template the bytes depend on (IDL field names; strings are UTF-8). */
 export interface TemplateBytes {
     provider_id: number;
     endpoint_id: number;
     model: string;
+    max_tokens?: number;
     prefix: Uint8Array | string;
     suffix: Uint8Array | string;
-    /** where the model's text begins in the canonical response, e.g. `"content":[{"text":"` */
+    /** the structural place the model's text begins, e.g. `"content":[{"text":"` (the program appends ANSWER_OPEN) */
     locator: Uint8Array | string;
     /** the non-truncated stop marker that must occur exactly once, e.g. `"stop_reason":"end_turn"` */
     stop_ok: Uint8Array | string;
 }
+/** template hash = sha256("FOF-TEMPLATE-1" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖ u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok) */
+export declare function templateHash(t: TemplateBytes): Promise<Uint8Array>;
+/** The sentinel a template generator puts where the prompt string goes before canonicalising (program/lib/bytes.mjs). */
+export declare const SENTINEL = "@@FOF-PROMPT@@";
+export declare function splitEnvelope(jcsText: string): {
+    prefix: string;
+    suffix: string;
+};
 /** canonical_request = template.prefix ‖ json_escape(prompt) ‖ template.suffix */
 export declare function canonicalRequest(tpl: Pick<TemplateBytes, "prefix" | "suffix">, prompt: Uint8Array): Uint8Array;
-/** salt = sha256("FOF-SALT-1" ‖ case ‖ u8 seat ‖ clerk). The clerk sends it as `Apostille-Salt` (hex). */
+/** salt = sha256("FOF-SALT-1" ‖ case ‖ u8 seat code ‖ clerk). The clerk sends it as `Apostille-Salt` (hex). */
 export declare function seatSalt(c: AddressLike, seat: number, clerk: AddressLike): Promise<Uint8Array>;
 export declare function requestCommit(salt: Uint8Array | string, canonical: Uint8Array): Promise<Uint8Array>;
 export declare function responseCommit(salt: Uint8Array | string, respBytes: Uint8Array): Promise<Uint8Array>;
 /** sha256 of a model string (Apostille's model_requested_hash). */
 export declare function modelHash(model: string): Promise<Uint8Array>;
-export declare const RESPONSE_TAIL = "},\"status\":200,\"v\":1}";
-/** the bytes the model's reply opens with, as they appear JSON-escaped inside the response's text string */
-export declare const FINDING_OPEN = "{\\\"finding\\\":\\\"";
 export declare function indexOfBytes(hay: Uint8Array, needle: Uint8Array, from?: number): number;
 export declare function countBytes(hay: Uint8Array, needle: Uint8Array): number;
+/** index of the '}' that closes the envelope's body object (string-aware brace matching from `{"body":{`), or -1 */
+export declare function bodyEnd(r: Uint8Array): number;
+/** the program's error names for refused answers */
+export type AnswerError = "ResponseTooLong" | "NotOk" | "NotStopped" | "NoAnswer" | "BadLetter";
 export interface LocatedAnswer {
     ok: boolean;
-    /** why the program would refuse these bytes (first failing rule) */
+    /** the program's error name when it would refuse these bytes */
+    error?: AnswerError;
     reason?: string;
     option?: number;
     letter?: Letter;
-    /** byte offset of the letter in the response */
-    at?: number;
-    /** the escaped reasons bytes as they sit in the response (what reasons_hash covers in the draft) */
-    reasons?: Uint8Array;
+    /** offsets of the model's reply text inside the response (escaped JSON string, without the quotes) */
+    text_start?: number;
+    text_end?: number;
+    /** sha256 of the escaped reply text (what the program records), hex */
     reasons_hash?: string;
-    /** the reasons text unescaped, for display only */
+    /** the model's reasons, unescaped, for display only */
     reasons_text?: string;
 }
 /**
- * Read the option from canonical response bytes the way `post_sealed_answer` does (CONTRACT §5 steps 7–9):
- * the response ends with RESPONSE_TAIL, holds `stop_ok` exactly once, holds `locator ‖ FINDING_OPEN` exactly once, the next byte is
- * one of the case's letters, then `\"`. The reasons are the escaped text after `\",\"reasons\":\"` up to the next unescaped `\"`.
+ * Read the option from canonical response bytes exactly as `post_sealed_answer` does: `{"body":{` … `},"status":200,"v":1}` with
+ * nothing after the body, `stop_ok` once, `locator ‖ ANSWER_OPEN` once, an upper-case letter of the case, then `\"`. The reasons hash
+ * covers the escaped reply text from after the locator to the first quote not escaped by an odd run of backslashes.
  */
 export declare function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "locator" | "stop_ok">, nOptions: number): Promise<LocatedAnswer>;
 /** commit = sha256("FOF-COMMIT-1" ‖ case ‖ u8 seat ‖ clerk ‖ u8 option ‖ reasons_hash[32] ‖ nonce[32]) */
@@ -118,4 +128,6 @@ export declare function attestedCommit(a: {
     reasonsHash: Uint8Array | string;
     nonce: Uint8Array | string;
 }): Promise<Uint8Array>;
+/** seat draw: index = u64_le(sha256(slot_hash ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod len (k = 0 designated, 1 second, 2 third) */
+export declare function drawIndex(slotHash: Uint8Array | string, c: AddressLike, seat: number, k: number, len: number): Promise<number>;
 export { toHex, fromHex, sha256, utf8, concat, equalBytes };
