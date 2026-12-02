@@ -1,6 +1,7 @@
 # Apostille, vendored (read-only copy)
 
-Copied from `sol/apostille` at commit `c9fa9d523bd975581910c412c854e03c79990998` (2026-12-02). Never edit these files; a new copy
+Copied from `sol/apostille` HEAD `b74ec46` (2026-12-02): program `c9fa9d5` (after A2-09 `e50e888`: domain = genesis hash, promise 167 B /
+head 172 B / settle 186 B, tags -2, `init_config(domain)`), gateway `8f14951` (canonicaliser files identical to it; byte-compared). Never edit these files; a new copy
 replaces them with new hashes here and a line on `_x/flagship4/BOARD.md`.
 
 | file | what | sha256 |
