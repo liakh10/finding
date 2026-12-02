@@ -1,0 +1,90 @@
+// One sealed seat, start to finish (SPEC §6, CONTRACT §5 client side, audit FF-01/FF-03 clerk halves):
+//   journal says what is allowed → (call the notary with the derived salt, journalled before it is sent) → read the answer with the
+//   program's own checks → wait until the receipt's batch is on chain → hand {receipt, proof, response} to the poster.
+// Retry policy (FF-03): a new call only when every earlier call ended in a sealed upstream error or an unreadable answer; a call whose
+// outcome is unknown (crash, lost answer, no receipt id) is looked up by its id or the seat is given up, never called again.
+import { canonicalResponse, responseCommit, requestCommit, readAnswer, AnswerError, replyText } from './template.mjs';
+import { notaryCall, receiptView, waitPosted } from './apostille.mjs';
+import { scrub } from './vault.mjs';
+
+export const MAX_CALLS = 3;
+const hex = b => Buffer.from(b).toString('hex');
+
+/**
+ * @param s {caseKey (base58), seat (code), template, prompt (Buffer), salt (Buffer), nOptions, notary (base URL), tab?}
+ * @param ctx {journal, vault, ap (ApostilleChain), post: async ({receipt, proof, response, answer, view}) => sig, log}
+ * @returns {state: 'posted'|'gave_up'|'done'|'refused', ...}
+ */
+export async function runSealedSeat(s, ctx) {
+  const { journal, log = () => {} } = ctx;
+  const J = (e) => journal.append(s.caseKey, s.seat, e);
+  const rc = requestCommit(s.template, s.salt, s.prompt);
+  for (let guard = 0; guard < MAX_CALLS + 2; guard++) {
+    const next = journal.next(s.caseKey, s.seat);
+    if (next.action === 'done') return { state: 'done' };
+    if (next.action === 'gave_up') return { state: 'gave_up' };
+    if (next.action === 'post') return postEntry(s, ctx, next.entry);
+    if (next.action === 'lookup') {
+      const c = next.entry;
+      // the answer of this call never reached the journal: only its receipt id (if the headers arrived) can tell what was sealed
+      if (!c.id) { J({ kind: 'gave_up', call: c.call, why: 'a call may have been sealed and its receipt id is unknown (FF-03): the seat is left to the next clerk' }); return { state: 'gave_up' }; }
+      const v = await receiptView(c.notary, c.id).catch(() => null);
+      const upstreamError = v?.receipt && (Number(v.receipt.flags) & 32);
+      if (v && !upstreamError) { J({ kind: 'gave_up', call: c.call, id: c.id, why: 'sealed answer lost on the way back (FF-03: never call again)' }); return { state: 'gave_up' }; }
+      J({ kind: 'not_sent', call: c.call, id: c.id, why: v ? 'sealed upstream error' : 'no receipt at the notary' });
+      continue;
+    }
+    // action 'call'
+    if (next.attempts >= MAX_CALLS) { J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors or unreadable answers` }); return { state: 'gave_up' }; }
+    const call = next.attempts + 1;
+    J({ kind: 'call', call, notary: s.notary, template: s.template.id, request_commit: hex(rc) });
+    let r;
+    try {
+      r = await notaryCall({ base: s.notary, template: s.template, prompt: s.prompt, salt: s.salt, vault: ctx.vault, tab: s.tab, onId: id => J({ kind: 'call_id', call, id }) });
+    } catch (e) {
+      // no response: whether the notary sealed something is unknown and there is no id to look up
+      // no complete answer: if the headers carried a receipt id the next loop looks it up, else nothing can tell what was sealed
+      ctx.log?.(`seat ${s.caseKey}/${s.seat}: call ${call} failed: ${scrub(e.message).slice(0, 160)}`);
+      continue;
+    }
+    if (!r.id || r.sealed !== 'yes') {
+      // refused before sealing (400 strict JSON, 401 tab, 402, 429 too many, 503 clock): nothing was sealed, a later call is safe
+      J({ kind: 'not_sent', call, status: r.status, error: r.error || null });
+      log(`seat ${s.caseKey}/${s.seat}: the notary refused the call (${r.status} ${r.error || ''})`);
+      if (r.status === 401 || r.status === 402 || r.status === 400) { J({ kind: 'gave_up', call, why: `notary refused ${r.status}` }); return { state: 'refused', status: r.status }; }
+      await new Promise(res => setTimeout(res, 2000 * call));
+      continue;
+    }
+    if (r.requestCommit !== hex(rc)) {
+      J({ kind: 'answer', call, id: r.id, status: r.status, readable: false, why: `the notary committed ${r.requestCommit}, the template says ${hex(rc)}` });
+      J({ kind: 'gave_up', call, why: 'request commit mismatch: template and notary disagree' });
+      return { state: 'gave_up' };
+    }
+    const canon = canonicalResponse(r.status, r.bytes);
+    if (r.responseCommit && hex(responseCommit(s.salt, canon)) !== r.responseCommit) {
+      J({ kind: 'answer', call, id: r.id, status: r.status, readable: false, why: 'response commit mismatch' });
+      J({ kind: 'gave_up', call, why: 'response commit mismatch (canonicaliser drift)' });
+      return { state: 'gave_up' };
+    }
+    let a = null, why = null;
+    try { a = readAnswer(s.template, canon, s.nOptions); } catch (e) { if (!(e instanceof AnswerError)) throw e; why = e.code; }
+    J({ kind: 'answer', call, id: r.id, notary_key: r.notary, status: r.status, readable: !!a, why, letter: a?.letter ?? null, response_b64: canon.toString('base64') });
+    if (a) return postEntry(s, ctx, journal.next(s.caseKey, s.seat).entry);
+    log(`seat ${s.caseKey}/${s.seat}: call ${call} sealed but not countable (${r.status} ${why})`);
+    await new Promise(res => setTimeout(res, 1500 * call));
+  }
+  J({ kind: 'gave_up', why: 'loop guard' });
+  return { state: 'gave_up' };
+}
+
+async function postEntry(s, ctx, entry) {
+  const { journal, ap } = ctx;
+  const canon = Buffer.from(entry.response_b64, 'base64');
+  const answer = readAnswer(s.template, canon, s.nOptions);
+  const p = await waitPosted({ base: s.notary, id: entry.id, ap, notaryKey: entry.notary_key, timeoutMs: ctx.postTimeoutMs ?? 240_000 });
+  const receipt = Buffer.from(p.view.receipt_hex, 'hex');
+  const proof = p.view.proof.path.map(h => Buffer.from(h, 'hex'));
+  const sig = await ctx.post({ receipt, proof, response: canon, answer, view: p.view, batchLog: p.batchLog, notaryKey: entry.notary_key });
+  journal.append(s.caseKey, s.seat, { kind: 'posted', call: entry.call, id: entry.id, sig, letter: answer.letter });
+  return { state: 'posted', sig, letter: answer.letter, reply: replyText(answer), id: entry.id, seq: p.view.seq, index: p.view.index };
+}

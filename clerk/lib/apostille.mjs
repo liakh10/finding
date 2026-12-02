@@ -72,15 +72,18 @@ export class ApostilleChain {
   }
 }
 
-/** Calls a notary: POST <base><route> with the template body, the derived salt and the provider key (pass-through only). */
-export async function notaryCall({ base, template, prompt, salt, apiKey, tab, publish = false, timeoutMs = 120_000, fetchImpl = fetch }) {
-  const body = requestBody(template, prompt);
-  const headers = { 'content-type': 'application/json', 'apostille-salt': Buffer.from(salt).toString('hex'), ...authHeaders(template, apiKey) };
-  for (const [k, v] of Object.entries(template.headers || {})) headers[k] = v;
-  if (tab) headers['apostille-tab'] = tab;
-  if (publish) headers['apostille-publish'] = '1';
+/** Calls a notary: POST <base><route> with the template body (its JCS text), the derived salt and the provider key from the vault
+ *  (sent to the notary's pass-through only; the plain key lives only inside this call). Never streams, never sets Apostille-Publish
+ *  (a published view would show the salt before the seat is posted, FF-01). */
+export async function notaryCall({ base, template, prompt, salt, vault, tab, onId = () => {}, timeoutMs = 120_000, fetchImpl = fetch }) {
+  const body = jcs(requestBody(template, prompt));
   const url = base.replace(/\/$/, '') + template.route + (template.query ? `?${template.query}` : '');
-  const r = await fetchImpl(url, { method: 'POST', headers, body: jcs(body), signal: AbortSignal.timeout(timeoutMs) });
+  const r = await vault.use(template.provider, key => {
+    const headers = { 'content-type': 'application/json', 'apostille-salt': Buffer.from(salt).toString('hex'), ...authHeaders(template, key), ...(template.headers || {}) };
+    if (tab) headers['apostille-tab'] = tab;
+    return fetchImpl(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  });
+  if (r.headers.get('apostille-id')) onId(r.headers.get('apostille-id')); // journalled before the body is read (FF-03 lookup)
   const bytes = Buffer.from(await r.arrayBuffer());
   const h = n => r.headers.get(n);
   return {
@@ -88,6 +91,15 @@ export async function notaryCall({ base, template, prompt, salt, apiKey, tab, pu
     salt: h('apostille-salt'), requestCommit: h('apostille-request-commit'), responseCommit: h('apostille-response-commit'),
     seq: h('apostille-seq'), index: h('apostille-index'), leaf: h('apostille-leaf'), error: h('apostille-error'),
   };
+}
+
+/** A direct provider call (attested seats: no notary). Same template body; the provider's own host. */
+export const PROVIDER_BASE = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com', google: 'https://generativelanguage.googleapis.com', xai: 'https://api.x.ai', openrouter: 'https://openrouter.ai/api' };
+export async function providerCall({ template, prompt, vault, base = PROVIDER_BASE[template.provider], timeoutMs = 120_000, fetchImpl = fetch }) {
+  const body = jcs(requestBody(template, prompt));
+  const route = template.route.replace(/^\/(anthropic|openai|google|xai|openrouter)/, '');
+  const r = await vault.use(template.provider, key => fetchImpl(base + route + (template.query ? `?${template.query}` : ''), { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders(template, key), ...(template.headers || {}) }, body, signal: AbortSignal.timeout(timeoutMs) }));
+  return { status: r.status, bytes: Buffer.from(await r.arrayBuffer()) };
 }
 
 /** GET <base>/r/:id (the gateway's receipt view: receipt_hex, seq, index, leaf, status, proof once closed). */

@@ -1,0 +1,121 @@
+// The sealed-seat worker against a mock notary (no chain, no money): the FF-03 retry policy, the journal, refusals, mismatches.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { runSealedSeat, MAX_CALLS } from '../lib/seat.mjs';
+import { Journal } from '../lib/journal.mjs';
+import { KeyVault } from '../lib/vault.mjs';
+import { loadTemplate } from '../lib/templates.mjs';
+import { promptBytes, seatSalt } from '../lib/case.mjs';
+import { requestCommit, canonicalResponse, responseCommit } from '../lib/template.mjs';
+
+const t = loadTemplate('anthropic-messages-claude-haiku-5-5');
+const caseKey = crypto.randomBytes(32), clerk = crypto.randomBytes(32);
+const rec = { question: 'Is 17 prime?', options: ['Yes', 'No', 'Undeterminable from the record'], record: '' };
+const prompt = promptBytes({ caseKey, ...rec });
+const salt = seatSalt(caseKey, 0, clerk);
+const ROOT = crypto.randomBytes(32);
+const answer = txt => ({ model: 'claude-haiku-5-5', id: 'msg_' + crypto.randomBytes(6).toString('hex'), type: 'message', role: 'assistant', content: [{ type: 'text', text: txt }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
+
+async function mockNotary(script) {
+  const receipts = new Map();
+  const seen = [];
+  let n = 0;
+  const srv = http.createServer(async (req, res) => {
+    if (req.method === 'GET') {
+      const id = req.url.split('/').pop();
+      const r = receipts.get(id);
+      if (!r) { res.writeHead(404); return res.end('{}'); }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ id, status: 'closed', seq: '7', index: 0, receipt_hex: '01ab', receipt: { flags: r.flags }, head: { root: ROOT.toString('hex') }, proof: { index: 0, size: 1, path: [] } }));
+    }
+    let body = ''; for await (const c of req) body += c;
+    seen.push({ headers: req.headers, body });
+    const step = script[n++] || 'ok:A';
+    const id = crypto.randomBytes(16).toString('hex').slice(0, 22);
+    if (step === 'refuse429') { res.writeHead(429, { 'apostille-error': 'too_many', 'apostille-sealed': 'no' }); return res.end('{}'); }
+    const status = step === 'error529' ? 529 : 200;
+    const bodyOut = step === 'error529' ? { type: 'error', error: { type: 'overloaded_error', message: 'overloaded' } } : step === 'unreadable' ? answer('Sure! The answer is A.') : answer(`{"finding":"${step.split(':')[1] || 'A'}","reasons":"17 has no divisors but 1 and itself."}`);
+    const bytes = Buffer.from(JSON.stringify(bodyOut));
+    receipts.set(id, { flags: status === 200 ? 2 : 34 });
+    if (step === 'drop') { res.writeHead(200, { 'apostille-id': id, 'apostille-sealed': 'yes' }); res.write(bytes.subarray(0, 5)); return res.destroy(); }
+    if (step === 'dropnoid') return res.destroy();
+    res.writeHead(status, { 'content-type': 'application/json', 'apostille-id': id, 'apostille-sealed': 'yes', 'apostille-notary': 'NotaryKey1111111111111111111111111111111111', 'apostille-request-commit': step === 'badcommit' ? '00'.repeat(32) : requestCommit(t, salt, prompt).toString('hex'), 'apostille-response-commit': responseCommit(salt, canonicalResponse(status, bytes)).toString('hex') });
+    res.end(bytes);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${srv.address().port}`, seen, close: () => new Promise(r => srv.close(r)) };
+}
+const ap = { notary: async () => ({ batch_log: '11111111111111111111111111111111' }), ringEntry: async () => ({ root: ROOT, size: 1 }) };
+const KEY = 'sk-ant-test-' + crypto.randomBytes(20).toString('hex');
+function ctx(posts) {
+  const vault = new KeyVault(); vault.put('anthropic', Buffer.from(KEY));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fof-seat-'));
+  return { journal: new Journal(dir), vault, ap, post: async x => { posts.push(x); return 'sig' + posts.length; }, dir };
+}
+const seat = url => ({ caseKey: 'Case1', seat: 0, template: t, prompt, salt, nOptions: 3, notary: url });
+
+test('readable first answer: posted once, key sent only as x-api-key, salt as Apostille-Salt', async () => {
+  const m = await mockNotary(['ok:B']); const posts = []; const c = ctx(posts);
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'posted'); assert.equal(r.letter, 'B'); assert.equal(posts.length, 1); assert.equal(m.seen.length, 1);
+  assert.equal(m.seen[0].headers['x-api-key'], KEY); assert.equal(m.seen[0].headers['apostille-salt'], salt.toString('hex'));
+  assert.equal(m.seen[0].headers['apostille-publish'], undefined);
+  assert.equal(JSON.parse(m.seen[0].body).stream, undefined);
+  // run again: the journal says done, no second call
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'done'); assert.equal(m.seen.length, 1);
+  assert.ok(!fs.readFileSync(c.journal.file('Case1', 0), 'utf8').includes(KEY));
+  await m.close();
+});
+
+test('sealed upstream error then success: retry allowed, the success is posted', async () => {
+  const m = await mockNotary(['error529', 'ok:A']); const posts = []; const c = ctx(posts);
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'posted'); assert.equal(m.seen.length, 2); assert.equal(posts.length, 1);
+  await m.close();
+});
+
+test('unreadable answers are retried at most MAX_CALLS times, then the seat is given up', async () => {
+  const m = await mockNotary(['unreadable', 'unreadable', 'unreadable', 'ok:A']); const posts = []; const c = ctx(posts);
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'gave_up'); assert.equal(m.seen.length, MAX_CALLS); assert.equal(posts.length, 0);
+  await m.close();
+});
+
+test('an answer lost after the receipt id arrived: looked up, never called again (FF-03)', async () => {
+  const m = await mockNotary(['drop', 'ok:A']); const posts = []; const c = ctx(posts);
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'gave_up'); assert.equal(m.seen.length, 1); assert.equal(posts.length, 0);
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 1);
+  await m.close();
+});
+
+test('a call that failed with no receipt id: given up (cannot know whether it was sealed)', async () => {
+  const m = await mockNotary(['dropnoid', 'ok:A']); const posts = []; const c = ctx(posts);
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 1);
+  await m.close();
+});
+
+test('a crash between the journalled call and its answer: lookup by id decides (sealed answer → give up)', async () => {
+  const m = await mockNotary(['ok:A']); const posts = []; const c = ctx(posts);
+  // simulate: the call reached the notary (id known from headers) but the process died before the answer was journalled
+  const r0 = await fetch(m.url + t.route, { method: 'POST', body: '{}' }); const id = r0.headers.get('apostille-id'); await r0.arrayBuffer();
+  c.journal.append('Case1', 0, { kind: 'call', call: 1, notary: m.url });
+  c.journal.append('Case1', 0, { kind: 'call_id', call: 1, id });
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up');
+  assert.equal(m.seen.length, 1, 'no new call');
+  await m.close();
+});
+
+test('a notary refusal before sealing (429) is retried; a request commit mismatch gives the seat up', async () => {
+  let m = await mockNotary(['refuse429', 'ok:C']); let posts = []; let c = ctx(posts);
+  let r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'posted'); assert.equal(r.letter, 'C'); await m.close();
+  m = await mockNotary(['badcommit']); posts = []; c = ctx(posts);
+  r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'gave_up'); assert.equal(posts.length, 0); await m.close();
+});

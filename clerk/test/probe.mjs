@@ -12,6 +12,7 @@ import { promptBytes, seatSalt, sha256 } from '../lib/case.mjs';
 import { requestCommit, canonicalResponse, responseCommit, readAnswer, PROVIDER_KEY_ENV } from '../lib/template.mjs';
 import { ApostilleChain, notaryCall, waitPosted } from '../lib/apostille.mjs';
 import { loadTemplate } from '../lib/templates.mjs';
+import { KeyVault } from '../lib/vault.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const RPC = process.env.FOF_RPC || 'http://127.0.0.1:32899';
@@ -39,7 +40,8 @@ for (const id of want) {
     const apiKey = keyOf(t);
     if (!apiKey) throw new Error(`no ${PROVIDER_KEY_ENV[t.provider]}`);
     const t0 = Date.now();
-    const r = await notaryCall({ base: NOTARY, template: t, prompt, salt, apiKey });
+    const vault = new KeyVault(); vault.put(t.provider, Buffer.from(apiKey));
+    const r = await notaryCall({ base: NOTARY, template: t, prompt, salt, vault });
     out.status = r.status; out.ms = Date.now() - t0; out.sealed = r.sealed; out.id = r.id;
     if (r.status !== 200) throw new Error(`status ${r.status}: ${r.bytes.toString('utf8').slice(0, 300)}`);
     if (r.requestCommit !== rc.toString('hex')) throw new Error(`request commit: gateway ${r.requestCommit}, ours ${rc.toString('hex')}`);
