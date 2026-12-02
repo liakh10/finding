@@ -8,6 +8,72 @@
  },
  "instructions": [
   {
+   "name": "write_answer_chunk",
+   "discriminator": [
+    106,
+    24,
+    232,
+    215,
+    209,
+    59,
+    58,
+    132
+   ],
+   "accounts": [
+    {
+     "name": "owner",
+     "signer": true
+    },
+    {
+     "name": "answer",
+     "writable": true
+    }
+   ],
+   "args": [
+    {
+     "name": "offset",
+     "type": "u32"
+    },
+    {
+     "name": "bytes",
+     "type": "bytes"
+    }
+   ]
+  },
+  {
+   "name": "post_sealed_answer",
+   "discriminator": [
+    188,
+    228,
+    70,
+    13,
+    152,
+    200,
+    164,
+    137
+   ],
+   "accounts": [
+    {
+     "name": "clerk",
+     "signer": true
+    },
+    {
+     "name": "case",
+     "writable": true
+    },
+    {
+     "name": "answer",
+     "writable": true
+    }
+   ],
+   "args": [
+    {
+     "name": "seat",
+     "type": "u8"
+    }
+   ]
+  },
+  {
    "name": "ask",
    "discriminator": [
     97,

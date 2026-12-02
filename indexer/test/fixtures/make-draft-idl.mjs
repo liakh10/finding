@@ -55,7 +55,11 @@ const struct = ([name, fields]) => ({ name, type: { kind: 'struct', fields: fiel
 const idl = {
   address: b58(sha256('finding-draft-idl')),
   metadata: { name: 'finding', version: '0.0.0-draft', spec: '0.1.0', description: 'CONTRACT §8 draft events (verifier test fixture, not the program IDL)' },
-  instructions: [{ name: 'ask', discriminator: [...disc('global', 'ask')], accounts: [{ name: 'asker', signer: true, writable: true }, { name: 'case', writable: true }, { name: 'record' }], args: [{ name: 'nonce', type: 'u64' }, { name: 'question', type: 'string' }, { name: 'options', type: { vec: 'string' } }] }],
+  instructions: [
+    { name: 'write_answer_chunk', discriminator: [...disc('global', 'write_answer_chunk')], accounts: [{ name: 'owner', signer: true }, { name: 'answer', writable: true }], args: [{ name: 'offset', type: 'u32' }, { name: 'bytes', type: 'bytes' }] },
+    { name: 'post_sealed_answer', discriminator: [...disc('global', 'post_sealed_answer')], accounts: [{ name: 'clerk', signer: true }, { name: 'case', writable: true }, { name: 'answer', writable: true }], args: [{ name: 'seat', type: 'u8' }] },
+    { name: 'ask', discriminator: [...disc('global', 'ask')], accounts: [{ name: 'asker', signer: true, writable: true }, { name: 'case', writable: true }, { name: 'record' }], args: [{ name: 'nonce', type: 'u64' }, { name: 'question', type: 'string' }, { name: 'options', type: { vec: 'string' } }] },
+  ],
   accounts: Object.keys(ACC).map(name => ({ name, discriminator: [...disc('account', name)] })),
   events: Object.keys(E).map(name => ({ name, discriminator: [...disc('event', name)] })),
   types: [...Object.entries(E), ...Object.entries(ACC), ...Object.entries(TYPES)].map(struct),

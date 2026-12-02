@@ -50,6 +50,7 @@ export class Indexer {
     this.rent = new Map();
     this.touched = { cases: new Set(), clerks: new Set(), records: new Set() };
     this.answersDir = stateFile ? path.join(path.dirname(stateFile), 'answers') : null;
+    this.loadBuffers();
   }
 
   load() {
@@ -60,12 +61,26 @@ export class Indexer {
     return emptyState(this.programId);
   }
 
+  /* answer chunks not yet posted survive a restart (they sit in <state dir>/buffers.json, hex) */
+  loadBuffers() {
+    this.buffers = new Map();
+    if (!this.stateFile) return;
+    try { for (const [k, parts] of Object.entries(JSON.parse(fs.readFileSync(path.join(path.dirname(this.stateFile), 'buffers.json'), 'utf8')))) this.buffers.set(k, { parts: parts.map(([o, h]) => [o, new Uint8Array(Buffer.from(h, 'hex'))]) }); } catch { /* none */ }
+  }
+  saveBuffers() {
+    if (!this.stateFile) return;
+    const o = {};
+    for (const [k, b] of this.buffers) o[k] = b.parts.map(([off, d]) => [off, Buffer.from(d).toString('hex')]);
+    fs.writeFileSync(path.join(path.dirname(this.stateFile), 'buffers.json'), JSON.stringify(o));
+  }
+
   save() {
     if (!this.stateFile) return;
     fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
     const tmp = `${this.stateFile}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.state, jsonReplacer));
     fs.renameSync(tmp, this.stateFile);
+    this.saveBuffers();
   }
 
   pda(kind, ...args) { return findPda(this.seeds[kind](...args), this.programId)[0]; }
@@ -120,7 +135,7 @@ export class Indexer {
     const data = args.data ?? args.bytes ?? args.chunk;
     const off = Number(args.offset ?? args.at ?? 0);
     if (!key || !data) return;
-    const b = (this.buffers ||= new Map()).get(key) || { parts: [] };
+    const b = this.buffers.get(key) || { parts: [] };
     b.parts.push([off, Uint8Array.from(data)]);
     this.buffers.set(key, b);
   }
