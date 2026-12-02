@@ -1,0 +1,10 @@
+{
+  "name": "@finding/watch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Finding of Fact watch: the cherry-pick hunter over Apostille's public log and the review watcher (reruns a sample of seats).",
+  "bin": { "finding-watch": "bin/watch.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=20" }
+}
