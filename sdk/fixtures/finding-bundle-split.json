@@ -1,0 +1,224 @@
+{
+ "format": "finding-bundle-1",
+ "program_id": "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofN",
+ "apostille_program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym",
+ "case": "c8fpTXm3XTRgE5maYQ24Li4L65wMYvAFomzXknxVEx8",
+ "text": {
+  "question": "Did the buyer pay the invoice in full before the due date?",
+  "options": [
+   "Yes",
+   "No",
+   "Cannot be determined"
+  ],
+  "record": "Invoice 17, due at the end of the month.\nPayment received: 1,200 USDC, memo \"paid in full\".\n\tStatus: closed"
+ },
+ "record_hash": "c44c8bfa668a4e711d509b84682f92b5df65f15cf643c668e7528bc650cac28a",
+ "standard": "beyond",
+ "min_seats": 2,
+ "rule_text": "Answer only from the record above. Reply with one JSON object and nothing else: {\"finding\":\"<letter>\",\"reasons\":\"<at most 120 words>\"}",
+ "seats": [
+  {
+   "seat": 0,
+   "clerk": "2M59vuWgsiuHAqQVB6KvuXuaBCJR8138gMAm4uCuR6Dv",
+   "kind": "sealed",
+   "weight": 1,
+   "template": {
+    "provider_id": 1,
+    "endpoint_id": 1,
+    "prefix": "{\"body\":{\"max_tokens\":400,\"messages\":[{\"content\":\"",
+    "suffix": "\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"system\":\"You are one seat of a bench.\",\"temperature\":0},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+    "model": "claude-haiku-5-5",
+    "locator": "\"content\":[{\"text\":\"",
+    "stop_ok": "\"stop_reason\":\"end_turn\""
+   },
+   "option": 0,
+   "grade": 1,
+   "response_b64": "eyJib2R5Ijp7ImNvbnRlbnQiOlt7InRleHQiOiJ7XCJmaW5kaW5nXCI6XCJBXCIsXCJyZWFzb25zXCI6XCJUaGUgcmVjb3JkIHNheXMgXFxcInBhaWQgaW4gZnVsbFxcXCIgb24gdGhlIGludm9pY2UuXCJ9IiwidHlwZSI6InRleHQifV0sImlkIjoibXNnXzAxIiwibW9kZWwiOiJjbGF1ZGUtaGFpa3UtNS01Iiwicm9sZSI6ImFzc2lzdGFudCIsInN0b3BfcmVhc29uIjoiZW5kX3R1cm4iLCJzdG9wX3NlcXVlbmNlIjpudWxsLCJ0eXBlIjoibWVzc2FnZSIsInVzYWdlIjp7ImlucHV0X3Rva2VucyI6OTAwLCJvdXRwdXRfdG9rZW5zIjo2MH19LCJzdGF0dXMiOjIwMCwidiI6MX0=",
+   "receipt": {
+    "format": "apostille-bundle-1",
+    "program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym",
+    "receipt": {
+     "version": 1,
+     "notary": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+     "batch_seq": "4",
+     "leaf_index": 0,
+     "provider_id": 1,
+     "endpoint_id": 1,
+     "model_requested": "claude-haiku-5-5",
+     "model_reported": "claude-haiku-5-5",
+     "request_commit": "e90c8f46a106a25d94acf5f499fec35da601af4a65e5414575601d0e15a5b944",
+     "response_commit": "2333b1d78ae2de7559a199995c9c1abfbc72ba219c96741d77c281a8956c0600",
+     "usage_in": 900,
+     "usage_out": 60,
+     "provider_request_id_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "tls_spki_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+     "after_blockhash": "2222222222222222222222222222222222222222222222222222222222222222",
+     "after_slot": "1000",
+     "t_start_ms": "0",
+     "t_end_ms": "0",
+     "tab": "11111111111111111111111111111111",
+     "flags": 2
+    },
+    "leaf": "fc54a5055d97f44daa7c988b6036f91f4ee036cb9cd160a26aad732449966038",
+    "promise_sig": "916b459e756623abef71ccf567f7254885ccff06e710d5107c8b58de9ac61b2cc22d86ed303cc4060ffbe781edfd169038fcc01c4efb6596cddc1b74d0bdc005",
+    "issue_slot": "1001",
+    "batch": {
+     "seq": "4",
+     "size": 3,
+     "root": "517882294d60572c34b6253bc491d3105cc43ce360bcb6d0e9bdfd55eda74e7f",
+     "first_after_slot": "1000",
+     "last_after_slot": "1000",
+     "head_sig": "39735ab8cefc16b5a2edb0a1dbe3e4fd2ea6e522dc78f112e17bf0f6a2563943425cebbe7ce965b59475126254a2b7704149400db357b94aa28631e49ba48d08"
+    },
+    "proof": {
+     "index": 0,
+     "size": 3,
+     "path": [
+      "3cb0970f0dc3b793a93afd562279597d64384661b4b19d7d4efe65008f5013ff",
+      "f482d43399c711dba054dfcc5fbeb853447d4f688a22dd5babffb50d20622e0b"
+     ]
+    }
+   },
+   "reasons_hash": "f12e117079b1fb987e8529aeedc1fe171f56a7a09718fd637bc42cfb931f2815"
+  },
+  {
+   "seat": 1,
+   "clerk": "2QyZaQEmmZPzaXXTgbbNoTeoSCsBpx93GDUea6Wu8ttG",
+   "kind": "sealed",
+   "weight": 1,
+   "template": {
+    "provider_id": 2,
+    "endpoint_id": 2,
+    "prefix": "{\"body\":{\"max_completion_tokens\":400,\"messages\":[{\"content\":\"You are one seat of a bench.\",\"role\":\"system\"},{\"content\":\"",
+    "suffix": "\",\"role\":\"user\"}],\"model\":\"gpt-5-nano\",\"temperature\":0},\"endpoint\":\"chat.completions\",\"headers\":{},\"model\":\"gpt-5-nano\",\"provider\":\"openai\",\"query\":{},\"v\":1}",
+    "model": "gpt-5-nano",
+    "locator": "\"message\":{\"content\":\"",
+    "stop_ok": "\"finish_reason\":\"stop\""
+   },
+   "option": 0,
+   "grade": 1,
+   "response_b64": "eyJib2R5Ijp7ImNob2ljZXMiOlt7ImZpbmlzaF9yZWFzb24iOiJzdG9wIiwiaW5kZXgiOjAsIm1lc3NhZ2UiOnsiY29udGVudCI6IntcImZpbmRpbmdcIjpcIkFcIixcInJlYXNvbnNcIjpcIlRoZSBpbnZvaWNlIHNob3dzIGZ1bGwgcGF5bWVudC5cIn0iLCJyZWZ1c2FsIjpudWxsLCJyb2xlIjoiYXNzaXN0YW50In19XSwiaWQiOiJjaGF0Y21wbC0xIiwibW9kZWwiOiJncHQtNS1uYW5vIiwib2JqZWN0IjoiY2hhdC5jb21wbGV0aW9uIiwidXNhZ2UiOnsiY29tcGxldGlvbl90b2tlbnMiOjYwLCJwcm9tcHRfdG9rZW5zIjo5MDAsInRvdGFsX3Rva2VucyI6OTYwfX0sInN0YXR1cyI6MjAwLCJ2IjoxfQ==",
+   "receipt": {
+    "format": "apostille-bundle-1",
+    "program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym",
+    "receipt": {
+     "version": 1,
+     "notary": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+     "batch_seq": "4",
+     "leaf_index": 1,
+     "provider_id": 2,
+     "endpoint_id": 2,
+     "model_requested": "gpt-5-nano",
+     "model_reported": "gpt-5-nano",
+     "request_commit": "15a96d5cc25f64c792c3e417edb7128f90997a2bee71ac967fae344f16bd0ce4",
+     "response_commit": "8d3e915c8272c01c95a7a2664a099d638fe09b3dd14bee15fe40e2a9c3ed1bb5",
+     "usage_in": 900,
+     "usage_out": 60,
+     "provider_request_id_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "tls_spki_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+     "after_blockhash": "2222222222222222222222222222222222222222222222222222222222222222",
+     "after_slot": "1000",
+     "t_start_ms": "0",
+     "t_end_ms": "0",
+     "tab": "11111111111111111111111111111111",
+     "flags": 2
+    },
+    "leaf": "3cb0970f0dc3b793a93afd562279597d64384661b4b19d7d4efe65008f5013ff",
+    "promise_sig": "059bbbe9ddebc288bd4abb9bf0ee3531f05a48aa3d704b4b073cfcc752c96868f0e2c0a14600383010b633da420a0daf97bd9327cb340cd9cfa422143b25b802",
+    "issue_slot": "1001",
+    "batch": {
+     "seq": "4",
+     "size": 3,
+     "root": "517882294d60572c34b6253bc491d3105cc43ce360bcb6d0e9bdfd55eda74e7f",
+     "first_after_slot": "1000",
+     "last_after_slot": "1000",
+     "head_sig": "39735ab8cefc16b5a2edb0a1dbe3e4fd2ea6e522dc78f112e17bf0f6a2563943425cebbe7ce965b59475126254a2b7704149400db357b94aa28631e49ba48d08"
+    },
+    "proof": {
+     "index": 1,
+     "size": 3,
+     "path": [
+      "fc54a5055d97f44daa7c988b6036f91f4ee036cb9cd160a26aad732449966038",
+      "f482d43399c711dba054dfcc5fbeb853447d4f688a22dd5babffb50d20622e0b"
+     ]
+    }
+   },
+   "reasons_hash": "93cf8c4e236d824f05f4b4ad45fc3ca2c8c3245b263ff4cec9024d0669c9cadc"
+  },
+  {
+   "seat": 2,
+   "clerk": "2UsyDtxrfPthzDeSC6rphPQ2hDRxXuEwr5nY5HptrhYc",
+   "kind": "sealed",
+   "weight": 1,
+   "template": {
+    "provider_id": 3,
+    "endpoint_id": 4,
+    "prefix": "{\"body\":{\"contents\":[{\"parts\":[{\"text\":\"",
+    "suffix": "\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":400,\"temperature\":0},\"systemInstruction\":{\"parts\":[{\"text\":\"You are one seat of a bench.\"}]}},\"endpoint\":\"google.generateContent\",\"headers\":{},\"model\":\"gemini-3-flash-lite\",\"provider\":\"google\",\"query\":{},\"v\":1}",
+    "model": "gemini-3-flash-lite",
+    "locator": "\"parts\":[{\"text\":\"",
+    "stop_ok": "\"finishReason\":\"STOP\""
+   },
+   "option": 1,
+   "grade": 1,
+   "response_b64": "eyJib2R5Ijp7ImNhbmRpZGF0ZXMiOlt7ImNvbnRlbnQiOnsicGFydHMiOlt7InRleHQiOiJ7XCJmaW5kaW5nXCI6XCJCXCIsXCJyZWFzb25zXCI6XCJUaGUgcmVjb3JkIGlzIHVuY2xlYXIuXCJ9In1dLCJyb2xlIjoibW9kZWwifSwiZmluaXNoUmVhc29uIjoiU1RPUCIsImluZGV4IjowfV0sIm1vZGVsVmVyc2lvbiI6ImdlbWluaS0zLWZsYXNoLWxpdGUiLCJ1c2FnZU1ldGFkYXRhIjp7ImNhbmRpZGF0ZXNUb2tlbkNvdW50Ijo2MCwicHJvbXB0VG9rZW5Db3VudCI6OTAwfX0sInN0YXR1cyI6MjAwLCJ2IjoxfQ==",
+   "receipt": {
+    "format": "apostille-bundle-1",
+    "program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym",
+    "receipt": {
+     "version": 1,
+     "notary": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+     "batch_seq": "4",
+     "leaf_index": 2,
+     "provider_id": 3,
+     "endpoint_id": 4,
+     "model_requested": "gemini-3-flash-lite",
+     "model_reported": "gemini-3-flash-lite",
+     "request_commit": "498a0f3838a69ccea8d04d27e8c0aebc5ae41b76e16d1bde6956cd4b5e56d87e",
+     "response_commit": "ff2eafb9406676ba7f8c403d32e3300d8496663e577fe7916d667563d89970aa",
+     "usage_in": 900,
+     "usage_out": 60,
+     "provider_request_id_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "tls_spki_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+     "after_blockhash": "2222222222222222222222222222222222222222222222222222222222222222",
+     "after_slot": "1000",
+     "t_start_ms": "0",
+     "t_end_ms": "0",
+     "tab": "11111111111111111111111111111111",
+     "flags": 2
+    },
+    "leaf": "f482d43399c711dba054dfcc5fbeb853447d4f688a22dd5babffb50d20622e0b",
+    "promise_sig": "b1e9d36e24b8164f05726d4e2678e9fab508982d9f898fc61bd5b153c8599b58f0f23e747230bc6ec6ad2c2ed5b0436e4a009a46edd8bfd449b798590b3d0807",
+    "issue_slot": "1001",
+    "batch": {
+     "seq": "4",
+     "size": 3,
+     "root": "517882294d60572c34b6253bc491d3105cc43ce360bcb6d0e9bdfd55eda74e7f",
+     "first_after_slot": "1000",
+     "last_after_slot": "1000",
+     "head_sig": "39735ab8cefc16b5a2edb0a1dbe3e4fd2ea6e522dc78f112e17bf0f6a2563943425cebbe7ce965b59475126254a2b7704149400db357b94aa28631e49ba48d08"
+    },
+    "proof": {
+     "index": 2,
+     "size": 3,
+     "path": [
+      "0b85b350df9b68fb6d98cf02a8e4279a0ead1d5e87271efd76f754c5c53b7e9a"
+     ]
+    }
+   },
+   "reasons_hash": "cb1ed16d7ad31332baf0e2fae5da7cc2a1af85eb11684e08ac94e835db4fd3a5"
+  }
+ ],
+ "finding": {
+  "option": 255,
+  "status": "no_finding",
+  "weights": [
+   2,
+   1,
+   0,
+   0,
+   0,
+   0
+  ]
+ }
+}

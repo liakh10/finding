@@ -1,0 +1,282 @@
+/**
+ * CONTRACT §3: the APOSTILLE-1 receipt, its leaf, the promise and the signed head.
+ * The field order lives in one table (RECEIPT_LAYOUT) so a contract change is a one-line edit plus new vectors.
+ */
+import { concat, ed25519Verify, equalBytes, fromHex, sha256, toHex, u16le, u32le, u64le, utf8 } from "./bytes.js";
+import { decodeBase58, encodeBase58, toAddressBytes } from "./base58.js";
+export const TAG_LEAF = "APOSTILLE-1";
+export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
+export const TAG_HEAD = "APOSTILLE-HEAD-1";
+export const TAG_TAB = "APOSTILLE-TAB-1";
+export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export const TAG_COSIGN = "APOSTILLE-COSIGN-2";
+export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
+export const TAG_BATCH = "APOSTILLE-BATCH-2";
+export const TAG_SETTLE = "APOSTILLE-SETTLE-1";
+export const EPOCH_BATCHES = 576;
+export const MAX_MODEL_BYTES = 64;
+/** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
+export const RECEIPT_LAYOUT = [
+    ["version", "u8"],
+    ["notary", "pubkey"],
+    ["batch_seq", "u64"],
+    ["leaf_index", "u32"],
+    ["provider_id", "u16"],
+    ["endpoint_id", "u16"],
+    ["model_requested", "str64"],
+    ["model_reported", "str64"],
+    ["request_commit", "hash"],
+    ["response_commit", "hash"],
+    ["usage_in", "u32"],
+    ["usage_out", "u32"],
+    ["provider_request_id_hash", "hash"],
+    ["tls_spki_hash", "hash"],
+    ["after_blockhash", "hash"],
+    ["after_slot", "u64"],
+    ["t_start_ms", "u64"],
+    ["t_end_ms", "u64"],
+    ["tab", "pubkey"],
+    ["flags", "u16"],
+];
+export const PROVIDERS = { 1: "anthropic", 2: "openai", 3: "google", 4: "xai", 5: "openrouter" };
+export const PROVIDER_IDS = Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [v, Number(k)]));
+export const GRADES = ["B", "A", "A+"];
+export function decodeFlags(flags) {
+    const g = (flags >> 3) & 0b11;
+    return {
+        streamed: (flags & 1) !== 0,
+        salted: (flags & 2) !== 0,
+        published: (flags & 4) !== 0,
+        grade: GRADES[g] ?? "unknown",
+        upstream_error: (flags & 32) !== 0,
+        exempt: (flags & 64) !== 0,
+        x402: (flags & 128) !== 0,
+    };
+}
+export function encodeFlags(f) {
+    const g = f.grade && f.grade !== "unknown" ? GRADES.indexOf(f.grade) : 0;
+    return (f.streamed ? 1 : 0) | (f.salted ? 2 : 0) | (f.published ? 4 : 0) | ((g & 3) << 3) | (f.upstream_error ? 32 : 0) | (f.exempt ? 64 : 0) | (f.x402 ? 128 : 0);
+}
+const ZERO32 = "11111111111111111111111111111111";
+function hex32(v, field) {
+    const b = typeof v === "string" ? fromHex(v) : v;
+    if (b.length !== 32)
+        throw new Error(`${field}: expected 32 bytes, got ${b.length}`);
+    return b;
+}
+function u64(v, field) {
+    const x = BigInt(v);
+    if (x < 0n || x >= 1n << 64n)
+        throw new Error(`${field}: out of u64 range`);
+    return u64le(x);
+}
+function uint(v, bits, field) {
+    if (!Number.isInteger(v) || v < 0 || v >= 2 ** bits)
+        throw new Error(`${field}: out of u${bits} range`);
+    return v;
+}
+/** borsh(Receipt) per RECEIPT_LAYOUT. Throws on any out-of-range field. */
+export function encodeReceipt(r) {
+    const parts = [];
+    for (const [name, kind] of RECEIPT_LAYOUT) {
+        const v = r[name];
+        if (v === undefined || v === null)
+            throw new Error(`receipt.${name} is missing`);
+        switch (kind) {
+            case "u8":
+                parts.push(Uint8Array.of(uint(v, 8, name)));
+                break;
+            case "u16":
+                parts.push(u16le(uint(v, 16, name)));
+                break;
+            case "u32":
+                parts.push(u32le(uint(v, 32, name)));
+                break;
+            case "u64":
+                parts.push(u64(v, name));
+                break;
+            case "pubkey":
+                parts.push(toAddressBytes(v || ZERO32));
+                break;
+            case "hash":
+                parts.push(hex32(v, name));
+                break;
+            case "str64": {
+                const s = utf8(String(v));
+                if (s.length > MAX_MODEL_BYTES)
+                    throw new Error(`${name}: at most ${MAX_MODEL_BYTES} bytes`);
+                parts.push(Uint8Array.of(s.length), s);
+                break;
+            }
+        }
+    }
+    return concat(...parts);
+}
+/** Decode borsh(Receipt). Rejects trailing bytes, invalid UTF-8 and over-long strings. */
+export function decodeReceipt(b) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let o = 0;
+    const need = (n) => {
+        if (o + n > b.length)
+            throw new Error("receipt bytes too short");
+    };
+    const out = {};
+    for (const [name, kind] of RECEIPT_LAYOUT) {
+        switch (kind) {
+            case "u8":
+                need(1);
+                out[name] = b[o];
+                o += 1;
+                break;
+            case "u16":
+                need(2);
+                out[name] = dv.getUint16(o, true);
+                o += 2;
+                break;
+            case "u32":
+                need(4);
+                out[name] = dv.getUint32(o, true);
+                o += 4;
+                break;
+            case "u64":
+                need(8);
+                out[name] = dv.getBigUint64(o, true).toString();
+                o += 8;
+                break;
+            case "pubkey":
+                need(32);
+                out[name] = encodeBase58(b.subarray(o, o + 32));
+                o += 32;
+                break;
+            case "hash":
+                need(32);
+                out[name] = toHex(b.subarray(o, o + 32));
+                o += 32;
+                break;
+            case "str64": {
+                need(1);
+                const n = b[o];
+                o += 1;
+                if (n > MAX_MODEL_BYTES)
+                    throw new Error(`${name}: longer than ${MAX_MODEL_BYTES} bytes`);
+                need(n);
+                out[name] = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b.subarray(o, o + n)); // ignoreBOM keeps a leading U+FEFF (fuzz FZ-01)
+                o += n;
+                break;
+            }
+        }
+    }
+    if (o !== b.length)
+        throw new Error(`receipt has ${b.length - o} trailing bytes`);
+    if (out.flags & 0xff00)
+        throw new Error("receipt flags: bits 8-15 are reserved and zero in version 1");
+    if (((out.flags >> 3) & 3) === 3)
+        throw new Error("receipt flags: grade 3 is not defined");
+    return out;
+}
+/** leaf = sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(Receipt)); this is also the RFC 9162 leaf hash in the batch tree. */
+export function leafOf(receipt) {
+    const bytes = receipt instanceof Uint8Array ? receipt : encodeReceipt(receipt);
+    return sha256(Uint8Array.of(0), utf8(TAG_LEAF), bytes);
+}
+/**
+ * Byte forms still being settled between program and gateway (BOARD 12-02). One switch each, flipped to whatever
+ * program/test/vectors.json holds; sdk/test/vectors.test.mjs fails the moment the SDK and the vectors disagree.
+ *   promise "short" (63 B):  "APOSTILLE-PROMISE-1" ‖ u64 seq ‖ u32 index ‖ leaf
+ *   promise "bound" (135 B): "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (audit AP-01/AP-02)
+ */
+export const FORMS = { promise: "bound", headWithAfter: true };
+/** The promise message a notary signs when it issues a receipt (the index is fixed at issuance). */
+export function promiseMessage(programId, notary, batchSeq, leafIndex, leaf, issueSlot) {
+    if (FORMS.promise === "short")
+        return concat(utf8(TAG_PROMISE), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"));
+    return concat(utf8(TAG_PROMISE), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"), u64le(BigInt(issueSlot)));
+}
+export function verifyPromise(args) {
+    const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
+    return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.programId, args.notary, args.batchSeq, args.leafIndex, args.leaf, args.issueSlot), sig);
+}
+/**
+ * The signed head. FORMS.headWithAfter selects the form while program and gateway settle it (BOARD 12-02):
+ *   plain (124 B): "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root
+ *   with after slots (140 B): … ‖ u64 first_after_slot ‖ u64 last_after_slot
+ */
+export function headMessage(programId, notary, batchSeq, size, root, firstAfterSlot, lastAfterSlot) {
+    const base = concat(utf8(TAG_HEAD), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
+    if (!FORMS.headWithAfter)
+        return base;
+    if (firstAfterSlot === undefined || lastAfterSlot === undefined)
+        throw new Error("head: first/last after slots are part of the signed head");
+    return concat(base, u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
+}
+export function verifyHead(args) {
+    const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
+    return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+}
+/**
+ * Cosign sample (audit AP-16, program f80f968): u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size, where seed is
+ * the SlotHashes hash of the oldest slot ≥ posted_slot + cosign_delay (so nobody knows the sample before the batch is posted).
+ */
+export async function sampleIndex(seed, root, witness, size) {
+    const h = await sha256(utf8(TAG_COSIGN), hex32(seed, "seed"), hex32(root, "root"), toAddressBytes(witness));
+    return new DataView(h.buffer, h.byteOffset, 4).getUint32(0, true) % size;
+}
+/** report_data[0..32] of a notary's TDX quote / SNP report: sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary). */
+export function notaryReportData(programId, notary) {
+    return sha256(utf8(TAG_NOTARY), toAddressBytes(programId), toAddressBytes(notary));
+}
+/** sha256 of a model string (what verify returns as model_hash). */
+export function modelHash(model) {
+    return sha256(utf8(model));
+}
+/** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
+export function epochLeaf(batchSeq, size, root) {
+    return sha256(Uint8Array.of(0), utf8(TAG_EPOCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
+}
+/**
+ * Program's batch leaf v2 (the leaf an Epoch folds; program 8774b38):
+ * sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
+ */
+export function batchLeaf(batchSeq, size, root, postedSlot, cosigns, signersHash) {
+    return sha256(Uint8Array.of(0), utf8(TAG_BATCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(postedSlot)), Uint8Array.of(cosigns & 0xff), hex32(signersHash, "signers_hash"));
+}
+/** The cosigner chain: signers_hash starts at 32 zero bytes, then h = sha256(h ‖ witness) per cosign in order. */
+export async function signersHash(witnesses) {
+    let h = new Uint8Array(32);
+    for (const w of witnesses)
+        h = await sha256(h, toAddressBytes(w));
+    return h;
+}
+/** The 154-byte settle message a notary signs: "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
+export function settleMessage(programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) {
+    return concat(utf8(TAG_SETTLE), toAddressBytes(programId), toAddressBytes(tab), ...[generation, paid, exempt, tokensIn, tokensOut].map((v) => u64le(BigInt(v))), hex32(meterRoot, "meter_root"));
+}
+/** Signatures travel as hex (128 chars) or base58 (Solana style). */
+export function decodeSig(s) {
+    if (/^[0-9a-fA-F]{128}$/.test(s))
+        return fromHex(s);
+    const b = decodeBase58(s);
+    if (b.length !== 64)
+        throw new Error("a signature is 64 bytes");
+    return b;
+}
+/** Human summary of a receipt's fixed facts (no network). */
+export function describe(r) {
+    const f = decodeFlags(r.flags);
+    return {
+        provider: PROVIDERS[r.provider_id] ?? `provider#${r.provider_id}`,
+        model_requested: r.model_requested,
+        model_reported: r.model_reported,
+        grade: f.grade,
+        streamed: f.streamed,
+        salted: f.salted,
+        published: f.published,
+        upstream_error: f.upstream_error,
+        exempt: f.exempt,
+        x402: f.x402,
+        tokens: { in: r.usage_in, out: r.usage_out },
+        after_slot: r.after_slot,
+        tab: r.tab === ZERO32 ? null : r.tab,
+    };
+}
+export { equalBytes };

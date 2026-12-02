@@ -1,0 +1,25 @@
+{
+  "name": "@finding/sdk",
+  "version": "0.1.0",
+  "description": "Finding of Fact SDK: state a case, build every transaction from the IDL, read and decode findings, and re-verify a finding offline from its sealed receipts (prompt, canonical request, commits, answer locator, tally).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/",
+    "sync-idl": "node scripts/sync-idl.mjs",
+    "sync-apostille": "node scripts/sync-apostille.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
