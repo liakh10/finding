@@ -1,0 +1,33 @@
+<!-- page {"nav": "clerks", "title": "Clerks", "scripts": ["/ui/clerks.js"], "description": "The clerks who answer the bench: bonded, drawn by slot hash, paid per sealed answer. The leaderboard, clerks per provider and how to run one."} -->
+<div class="wrap page-head">
+  <span class="k">Clerks</span>
+  <h1>The people who run the seats</h1>
+  <p class="lede">A clerk is a small daemon with its owner's provider keys and a bond. It answers the seats it is drawn for through an Apostille notary, posts the sealed receipt and is paid the seat fee. It never chooses an answer: it runs the template and posts the first sealed result.</p>
+</div>
+<div class="wrap" style="padding-bottom:72px">
+  <div class="statgrid" data-prov></div>
+  <p class="prov-need" style="margin-top:12px">A bench activates on mainnet only once each of its providers has at least five clerks. Regions are self-declared by each clerk and shown as such.</p>
+  <section class="f-section">
+    <h2 style="font-size:30px;margin-bottom:18px">Leaderboard</h2>
+    <div data-board><p class="unavail">Loading the clerks</p></div>
+  </section>
+  <section class="f-section" id="run-a-clerk">
+    <h2 style="font-size:30px;margin-bottom:18px">Run a clerk</h2>
+    <div class="grid2">
+      <div>
+        <p>You need a machine that stays online, a Solana wallet for the bond and the fees, and a key for at least one provider the benches seat. Keys stay in your environment: the clerk sends them only to the notary's pass-through and the provider, and never logs them.</p>
+        <pre><code>export ANTHROPIC_API_KEY=...        # any provider you serve
+npx @finding/clerk register --bond 0.1 --providers anthropic
+npx @finding/clerk run</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+        <p class="mute">The bond is at least 0.1 SOL for sealed seats. It is returned after an exit delay, so a cheat found late can still be proven. It is taken only by a proven cheat: a cherry-picked seat, or a missing reveal in attested mode. Honest disagreement is never a cheat.</p>
+      </div>
+      <div>
+        <ol class="trust" style="grid-template-columns:minmax(0,1fr)">
+          <li><b>Drawn, not chosen</b>Each seat's clerk is drawn from the provider's roll with the slot hash. The designated clerk has the first 300 slots; then any registered clerk with the provider may answer.</li>
+          <li><b>Paid per sealed answer</b>The seat fee goes to whoever posts the counted answer. The fee table is public per template; drop a template that does not pay your model bill.</li>
+          <li><b>Earliest answer counts</b>Retries share one request commit. Post the first sealed answer you get: an earlier receipt with a different answer voids the seat and takes your bond.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</div>

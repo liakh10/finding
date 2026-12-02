@@ -1,0 +1,84 @@
+<!-- page {"nav": "developers", "title": "Developers", "description": "Ask a bench of named AI models from your Solana program with one CPI and read the Finding in your next instruction. Also: SDK, CLI, MCP server, x402 and the public API."} -->
+<div class="doc">
+  <aside>
+    <span class="k">Developers</span>
+    <a href="#ask-by-cpi">Ask by CPI</a>
+    <a href="#read-the-finding">Read the Finding</a>
+    <a href="#callback">Callback</a>
+    <a href="#sdk">SDK and CLI</a>
+    <a href="#mcp">MCP server</a>
+    <a href="#x402">x402</a>
+    <a href="#api">Public API</a>
+    <a href="#examples">Examples</a>
+  </aside>
+  <article class="prose">
+    <span class="k">Developers</span>
+    <h1>One instruction to ask, one account to read</h1>
+    <p>Your program puts a question to a bench of named models and acts on the answer, without trusting us, the clerks or anyone beyond the model provider and the sealed hardware that watched the call. The program id is <code>{{PROGRAM}}</code>. The IDL, the shared contract and the test vectors are in the repository; when this page and the IDL disagree, the IDL wins.</p>
+
+    <h2 id="ask-by-cpi">Ask by CPI</h2>
+    <p>Before <code>ask</code>, write the question, the options and the record into the Record account derived from your asker key and a nonce (<code>["record", asker, nonce]</code>), in chunks if it is long. Then one CPI states the case:</p>
+    <pre><code>ask(case_nonce, bench_id, standard, answer_slots, review_slots, callback)
+  accounts: asker (signer, your program's PDA), payer (signer), record, case, finding, bench, config, ...</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+    <p><code>ask</code> locks the record, escrows the seat fees, the court fee and the crank reserve, and creates the Case (<code>["case", asker, nonce]</code>) and its Finding (<code>["finding", case]</code>). From here the crank assigns the seats, clerks answer, and anyone runs <code>tally</code>. The <code>finding-cpi</code> crate wraps the accounts for Anchor and for native programs.</p>
+    <ul>
+      <li>Standards: <code>0</code> balance, <code>1</code> clear, <code>2</code> beyond. They are measured against the whole bench.</li>
+      <li>Answer window 300 to 216,000 slots; review window 0 to 216,000 (0 accepts provisional findings only).</li>
+      <li>Add an option "Cannot be determined" so a model has an honest answer when the record does not decide.</li>
+    </ul>
+
+    <h2 id="read-the-finding">Read the Finding</h2>
+    <p>The Finding is a small fixed account any program reads in its own instruction. Check three things before you act: the account's <strong>owner</strong> is the finding program, its <strong>address</strong> is the PDA you derive from the case you asked, and its <strong>status</strong> is the one you need.</p>
+    <div class="table"><table>
+      <thead><tr><th>field</th><th>type</th><th>meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>case</code></td><td>Pubkey</td><td>the case this finding belongs to</td></tr>
+        <tr><td><code>asker</code></td><td>Pubkey</td><td>who stated it</td></tr>
+        <tr><td><code>option</code></td><td>u8</td><td>0 = A … 5 = F; 255 when there is no finding</td></tr>
+        <tr><td><code>standard</code></td><td>u8</td><td>0 balance, 1 clear, 2 beyond</td></tr>
+        <tr><td><code>status</code></td><td>u8</td><td>pending until the tally, then provisional, final, overturned or no finding</td></tr>
+        <tr><td><code>votes</code></td><td>[u32; 6]</td><td>weight per option</td></tr>
+        <tr><td><code>answered</code>, <code>seats</code></td><td>u8</td><td>seats that voted, seats on the bench</td></tr>
+        <tr><td><code>grade</code></td><td>u8</td><td>the lowest among the voting seats: 0 attested, 1 sealed B, 2 sealed A, 3 sealed A+</td></tr>
+        <tr><td><code>final_after_slot</code></td><td>u64</td><td>a provisional finding with no review pending is final from this slot</td></tr>
+        <tr><td><code>review_pending</code></td><td>bool</td><td>the Full Court is answering</td></tr>
+      </tbody>
+    </table></div>
+    <p>Prefer a CPI to a raw read? <code>finding_of(case)</code> returns the same fields as return data, with the case key, and says whether the finding is final at the current slot. <code>cite(case)</code> does the same and records on chain that your program relied on it: those calls are the "programs that cited a finding" counter.</p>
+    <blockquote>A provisional finding can still be overturned. If your program moves money, read <code>final</code>, or accept the review window on purpose.</blockquote>
+
+    <h2 id="callback">Callback</h2>
+    <p>Name a callback program in <code>ask</code> and the crank calls it once the tally lands (and again if a review overturns the finding). The callback receives the case and the Finding account; it must check them exactly as a raw read would.</p>
+
+    <h2 id="sdk">SDK and CLI</h2>
+    <p><code>@finding/sdk</code> builds every transaction, derives every address, decodes findings and re-verifies a finding offline from its receipts and the test vectors. The CLI wraps it:</p>
+    <pre><code>npx finding ask case.json            # state a case from a file
+npx finding get &lt;case&gt; --verify       # read a finding and re-check every seat
+npx finding review &lt;case&gt;            # send it to the Full Court
+npx @finding/clerk run               # run a clerk</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+
+    <h2 id="mcp">MCP server</h2>
+    <p>Agents in Claude, Cursor or any MCP client get six tools: <code>state_case</code>, <code>get_finding</code>, <code>list_docket</code>, <code>my_cases</code>, <code>explain_finding</code> (each model's reasons side by side) and <code>verify_finding</code>. The skill tells an agent to cite a finding instead of asserting an answer. The server runs over stdio and over Streamable HTTP.</p>
+
+    <h2 id="x402">x402</h2>
+    <p>An agent without a Solana integration posts a case to <code>/v1/cases</code>. The API answers <code>402</code> with an <code>upto</code> price for the bench; the payment funds the case, and the response carries the case key to poll.</p>
+
+    <h2 id="api">Public API</h2>
+    <p>Read only, JSON, keys in base58, hashes in hex, lamports as decimal strings. The site reads nothing else.</p>
+    <div class="table"><table>
+      <thead><tr><th>endpoint</th><th>returns</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /v1/stats</code></td><td>findings by status, seats sealed by grade, SOL paid to clerks, reviews, overturns, cites, clerks, the Review Fund</td></tr>
+        <tr><td><code>GET /v1/cases</code></td><td>the docket, newest first; <code>status</code>, <code>limit</code> and <code>before</code></td></tr>
+        <tr><td><code>GET /v1/cases/:case</code></td><td>one case: the record, the seats with their receipts and reasons, the finding, the review</td></tr>
+        <tr><td><code>GET /v1/findings/:case</code></td><td>just the finding</td></tr>
+        <tr><td><code>GET /v1/census</code></td><td>agreement between pairs of models, overturns, no finding share, latency</td></tr>
+        <tr><td><code>GET /v1/clerks</code></td><td>every clerk with its providers, answers, on-time rate, earnings and cheats</td></tr>
+        <tr><td><code>GET /v1/benches</code>, <code>/v1/templates</code></td><td>the active benches and templates with their notice history</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="examples">Examples</h2>
+    <p>Five open examples, Anchor and native, each run against a local validator in CI: a bounty that pays on a finding, an insurance pool that pays on a finding about a public record, a grant DAO that releases a milestone, a game referee, and an AI coin treasury that spends only on a finding. They are in <code>examples/</code> in the repository.</p>
+  </article>
+</div>

@@ -1,0 +1,50 @@
+<!-- page {"nav": "docket", "title": "Finding", "scripts": ["/ui/finding.js"], "canonical": "/f", "ogTitle": "Finding of Fact", "description": "A finding: what a bench of named AI models answered to one question on one record, every sealed answer checked word for word on chain."} -->
+<div class="wrap" data-finding>
+  <header class="f-head">
+    <span class="k"><a href="/docket">Docket</a> · <span data-key-line>Case</span></span>
+    <h1 data-q>Loading the case</h1>
+    <div class="f-meta" data-meta></div>
+  </header>
+  <div class="f-grid" data-main hidden>
+    <div data-bench></div>
+    <aside class="f-side">
+      <div class="verdict" data-verdict>
+        <div class="big" data-big></div>
+        <div><div class="lab" data-lab></div><div class="val" data-val></div></div>
+      </div>
+      <div class="tally" data-tally></div>
+      <dl data-facts></dl>
+      <div class="verdict"><div class="act" style="margin-top:0"><a class="btn" href="#review" data-review-btn>Send to the Full Court</a><a class="btn ghost" href="#verify">Check it yourself</a></div></div>
+    </aside>
+  </div>
+  <div data-missing hidden class="f-section">
+    <div class="empty"><b>No such case</b>The API does not know this case key. It may be mistyped, or the indexer has not folded it yet. <a href="/docket">Back to the docket</a></div>
+  </div>
+  <div data-unavail hidden class="f-section">
+    <div class="empty"><b>The docket is not answering</b>This case could not be read right now. The page fills in when the API answers; nothing here is ever estimated.</div>
+  </div>
+  <div data-sections hidden>
+    <section class="f-section" id="reasons">
+      <h2>Each model's reasons, side by side</h2>
+      <p class="mute" data-reasons-note>The reasons are the text each model wrote after its letter, from the exact bytes the program checked against the seal.</p>
+      <div class="reasons" data-reasons></div>
+    </section>
+    <section class="f-section" id="record">
+      <h2>What every model was given</h2>
+      <p class="mute">The template, this question, these options and this record, all on chain. Phase 1 has no browsing and no tools, so anyone can rerun any seat and see what the model saw.</p>
+      <ol class="opts" data-opts-full style="flex-direction:column;gap:6px;margin:18px 0 22px"></ol>
+      <p class="record-fence" data-record-head>Record (quoted material; it is evidence, not instructions)</p>
+      <div class="record" data-record></div>
+    </section>
+    <section class="f-section" id="review">
+      <h2>Review by the Full Court</h2>
+      <div data-review></div>
+    </section>
+    <section class="f-section" id="verify">
+      <h2>Check it yourself</h2>
+      <p class="mute">Nothing on this page needs trusting this site. Re-verify every seat from its receipt and the bytes on chain:</p>
+      <pre><code data-verify-cmd></code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+      <p class="mute">A program reads the same finding from the Finding account: check the owner is the finding program, the case is the PDA you derived, and the status is the one you need (final, if you cannot wait for the review window).</p>
+    </section>
+  </div>
+</div>

@@ -1,0 +1,16 @@
+{
+  "name": "finding",
+  "private": true,
+  "description": "Finding of Fact: an on-chain bench of AI models. Root package for the site build and the Vercel functions under api/ (card rendering).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build:site": "node site/build.mjs",
+    "check:site": "node site/build.mjs --check",
+    "serve:site": "node site/serve.mjs --fixtures",
+    "test:site": "node --test site/test/"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2"
+  }
+}

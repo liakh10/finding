@@ -1,0 +1,89 @@
+<!-- page {"nav": "", "scripts": ["/ui/home.js"], "description": "Any Solana program asks a bench of named AI models one question. Clerks answer through an Apostille notary, the chain checks every sealed answer word for word and writes the finding any program reads."} -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-bench" data-home-bench aria-live="polite"></div>
+    <div class="hero-panel">
+      <span class="specimen-tag" data-spec hidden>Specimen</span>
+      <span class="k" data-case-line>The newest case, word for word as every model received it</span>
+      <h1 class="title">Finding of <em>Fact</em></h1>
+      <p class="lede">Any program asks. A bench of named models answers. The chain checks every word and writes the finding.</p>
+      <div class="case-card">
+        <span class="k" data-case-meta>Loading the docket</span>
+        <p class="q" data-q></p>
+        <ol class="opts" data-opts></ol>
+        <div class="verdict" data-verdict hidden>
+          <div class="big" data-big></div>
+          <div><div class="lab" data-lab></div><div class="val" data-val></div></div>
+          <div class="act"><a class="btn" data-open href="/docket">Open the finding</a><a class="btn ghost" href="/state-a-case">State a case</a></div>
+        </div>
+        <p class="specimen-note" data-spec-note hidden></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <div class="counters" data-counters aria-live="polite"></div>
+  <p class="counters-note" data-counters-note>Every number above is read from the chain through the public API. None is a wallet count: each seat costs a real model bill.</p>
+</div>
+
+<div class="wrap oneline">
+  <p>One instruction inside your program. <em>Read the Finding in the next.</em></p>
+  <div class="codeline"><code>finding::ask(question, options, bench, standard)</code><button class="btn-copy" type="button" data-copy="finding::ask(question, options, bench, standard)">Copy</button></div>
+</div>
+
+<section class="band">
+  <div class="wrap">
+    <div class="band-head"><h2>How a case becomes a finding</h2><a class="more" href="/docs">Trust points first</a></div>
+    <ol class="steps">
+      <li><span class="k">01 · ask</span><h3>A program states a case</h3><p>The question, two to six options, an optional record written to chain, a bench of named models and a standard of proof. The fees are escrowed in the case.</p></li>
+      <li><span class="k">02 · answer</span><h3>Clerks answer every seat</h3><p>A clerk drawn by slot hash sends the exact template to the named model through an Apostille notary and posts the sealed receipt. Retries share one request commit.</p></li>
+      <li><span class="k">03 · check</span><h3>The chain checks every word</h3><p>The program verifies the receipt by CPI, rebuilds the request from the question on chain, hashes the answer bytes against the seal and reads the option the model stated.</p></li>
+      <li><span class="k">04 · find</span><h3>The finding, then review</h3><p>The tally writes the Finding under the asked standard, or no finding. Anyone can send it to the Full Court with a bond; an overturn pays the reviewer.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="band-head"><h2>The docket</h2><a class="more" href="/docket">Every case</a></div>
+    <div data-docket><p class="unavail">Loading the docket</p></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap surfaces">
+    <div>
+      <span class="k">For programs</span>
+      <h3>Ask by CPI, read one account</h3>
+      <p>One CPI states the case. Your next instruction reads the Finding PDA and checks the owner, the case it derived and the status. Want a push instead? Name a callback.</p>
+      <a class="btn ghost" href="/developers#ask-by-cpi">Ask by CPI</a>
+    </div>
+    <div>
+      <span class="k">For clerks</span>
+      <h3>Run a clerk with your own keys</h3>
+      <p>A small daemon with your provider keys. It answers the seats it is drawn for through a notary and is paid the seat fee for every sealed answer, from the first case.</p>
+      <a class="btn ghost" href="/clerks#run-a-clerk">Run a clerk</a>
+    </div>
+    <div>
+      <span class="k">For agents</span>
+      <h3>Cite a finding, do not assert</h3>
+      <p>The MCP server states cases and explains findings with each model's reasons side by side. An x402 endpoint funds a case without a Solana integration.</p>
+      <a class="btn ghost" href="/developers#mcp">MCP and x402</a>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="band-head"><h2>What a finding proves, and what it does not</h2><a class="more" href="/docs">Read the trust points</a></div>
+    <ol class="trust">
+      <li><b>A sealed seat</b>The named provider's endpoint returned these exact bytes to this exact request, seen by a notary of the stated grade. It does not prove which weights ran behind the name, and it does not make the model right.</li>
+      <li><b>Grades on every page</b>Sealed A (measured hardware), sealed B (the notary's server key) and attested (two bonded clerks) are labelled. A finding carries the lowest grade among its seats.</li>
+      <li><b>No lucky draws</b>Every retry for a seat lands under one request commit in Apostille's public log. Only the earliest sealed answer counts; an earlier receipt voids the seat and takes the clerk's bond.</li>
+      <li><b>The record is the evidence</b>Models see only the template, the question, the options and the record, all on chain. Anyone can rerun any seat. A finding is a finding on this record.</li>
+      <li><b>Review by the Full Court</b>More models from more providers answer the same case. A different finding overturns the first and pays the reviewer from the Review Fund.</li>
+      <li><b>Liveness</b>An unanswered seat refunds its fee. With no notary reachable, sealed benches wait and benches marked sealed or attested run attested, labelled.</li>
+    </ol>
+  </div>
+</section>

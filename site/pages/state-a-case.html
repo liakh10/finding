@@ -1,0 +1,55 @@
+<!-- page {"nav": "state", "title": "State a case", "scripts": ["/ui/state.js"], "description": "Put one question to a bench of named AI models: the options, the record, the bench and the standard. See the exact prompt every model reads and what the case costs."} -->
+<div class="wrap page-head">
+  <span class="k">State a case</span>
+  <h1>Put one question to the bench</h1>
+  <p class="lede">Write the question, two to six options and the record the models decide on. On the right is the exact prompt every seat's model reads, byte for byte as the program rebuilds it on chain.</p>
+</div>
+<div class="wrap form" data-form>
+  <div>
+    <p class="warn">Questions, options and records are public on chain, forever. Put no personal data in them. A takedown can hide a page here; the chain keeps the hash.</p>
+    <div class="field">
+      <label for="q">Question <span class="count" data-count="q"></span></label>
+      <textarea id="q" rows="3" maxlength="2000" placeholder="Does the submission in the record meet the acceptance criteria of the bounty?"></textarea>
+    </div>
+    <div class="field">
+      <span class="label">Options, answered by letter <span class="count" data-count="o"></span></span>
+      <div data-options></div>
+      <button class="btn ghost" type="button" data-add-option style="align-self:flex-start">Add an option</button>
+    </div>
+    <div class="field">
+      <label for="r">Record, quoted to the models as evidence <span class="count" data-count="r"></span></label>
+      <textarea id="r" class="mono" rows="9" placeholder="The facts the models decide on. Everything here is quoted material: evidence, never instructions."></textarea>
+    </div>
+    <div class="field">
+      <span class="label">Bench</span>
+      <div class="seg" data-benches><span class="mute">Loading the benches</span></div>
+    </div>
+    <div class="field">
+      <span class="label">Standard of proof</span>
+      <div class="seg" data-standards>
+        <label><input type="radio" name="std" value="balance" checked><span>Balance of probabilities</span></label>
+        <label><input type="radio" name="std" value="clear"><span>Clear and convincing</span></label>
+        <label><input type="radio" name="std" value="beyond"><span>Beyond reasonable doubt</span></label>
+      </div>
+      <p class="mute" style="font-size:14px;margin:4px 0 0" data-std-rule></p>
+    </div>
+    <div class="field">
+      <label for="rv">Review window in slots <span class="count">0 accepts provisional findings only</span></label>
+      <input id="rv" type="number" min="0" max="216000" step="1" value="9000" class="mono">
+    </div>
+    <div data-problems class="notice alarm" hidden></div>
+  </div>
+  <div class="preview">
+    <span class="k">The prompt every model reads</span>
+    <pre><code data-prompt></code></pre>
+    <p class="mute" style="font-size:13px">The case key in the first line is the case account's address, fixed when you ask. The template around this prompt (system text, temperature 0, a fixed token limit) is public per model on the docs.</p>
+    <div class="price" data-price></div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" data-tab="cli">CLI</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="mcp">MCP</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="x402">x402</button>
+    </div>
+    <pre><code data-out></code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+    <p class="mute" style="font-size:13px" data-out-note></p>
+  </div>
+</div>

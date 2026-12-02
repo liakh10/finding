@@ -1,0 +1,13 @@
+<!-- page {"nav": "", "title": "Status", "scripts": ["/ui/status.js"], "description": "Live status of Finding of Fact: the program, the indexer, the Apostille notaries, clerks per provider and every bench's mode."} -->
+<div class="wrap page-head">
+  <span class="k">Status</span>
+  <h1>What is running right now</h1>
+  <p class="lede">Read from the public API on every visit. If no notary is reachable, sealed benches wait and benches marked sealed or attested run attested seats, labelled as such on every finding.</p>
+</div>
+<div class="wrap" style="padding-bottom:72px">
+  <div class="statgrid" data-top><p class="unavail" style="padding:18px 0">Loading the status</p></div>
+  <div class="grid2 f-section">
+    <section><h2 style="font-size:30px;margin-bottom:18px">Notaries</h2><div data-notaries></div></section>
+    <section><h2 style="font-size:30px;margin-bottom:18px">Benches</h2><div data-benches></div></section>
+  </div>
+</div>

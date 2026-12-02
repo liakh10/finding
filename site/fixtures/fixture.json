@@ -1,0 +1,1918 @@
+{
+ "note": "Local fixture for site tests and serve.mjs --fixtures. Sample values, not real cases.",
+ "stats": {
+  "slot": 476470669,
+  "cases": 8,
+  "findings": {
+   "final": 3,
+   "provisional": 2,
+   "overturned": 1,
+   "no_finding": 1
+  },
+  "seats": {
+   "sealed_a": 21,
+   "sealed_b": 2,
+   "attested": 3,
+   "void": 1
+  },
+  "lamports_to_clerks": "52000000",
+  "reviews": 1,
+  "overturned": 1,
+  "cites": 5,
+  "citing_programs": 3,
+  "clerks_active": 8,
+  "clerks_by_provider": {
+   "anthropic": 3,
+   "openai": 3,
+   "google": 3,
+   "xai": 1,
+   "openrouter": 1
+  },
+  "cheats": 1,
+  "review_fund": {
+   "balance": "1284000000",
+   "paid": "12000000"
+  }
+ },
+ "cases": [
+  {
+   "case": "93asxqriU2yqfVhFR9EXrcY9wAp2wLCtSgMaXuh5ixPY",
+   "asker": "8MKeh5zsqfbL7Hd6oaBXBJyjzN8oqDCoNGRwvfip6z9B",
+   "payer": "7NUQUvVMGERU2VuLE5ZwrtrGvWnNhY5VAWdnP9sYBUkk",
+   "nonce": "1",
+   "bench_id": 1,
+   "bench": {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "balance",
+   "question": "Does the submission in the record meet all three acceptance criteria of bounty 4112?",
+   "options": [
+    "Meets all three",
+    "Does not meet them",
+    "Cannot be determined"
+   ],
+   "record": "Bounty 4112: \"Add a JSON export to the CLI. Acceptance: (1) `export --json` prints valid JSON for every command, (2) tests added and passing, (3) MIT header in new files.\"\n\nSubmission (pull request 88, summary written by the bounty program from the repository):\n- Adds `--json` to all 11 commands.\n- 14 new tests; CI run 3121 passed.\n- New files carry the MIT header.",
+   "record_hash": "7e45f359bd26a209b48f91176ec5a2387f29a03f72faac70c58ba48c60c2bf1a",
+   "status": "open",
+   "ask_slot": 476470449,
+   "answer_end_slot": 476471949,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "6UQApupufMA5XYDy5CEk",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9003,
+      "leaf_index": 7,
+      "leaf": "f53053f9abb72e3c175003dd601da12b0b5e75eb246387277208928cbed382b1",
+      "request_commit": "83a55593202dede78256bca5a82f7573fd2b54ee74e795b6d3bc318cd5f91816",
+      "response_commit": "63cb8d632a24ad34e37307bf9a0fd33771458b42ff06cc7a41fd9944ba4857f8",
+      "before_slot": 476470589
+     },
+     "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
+     "posted_slot": 476470609,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "22rvcV1xfV6Zn1yc3sqD",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9004,
+      "leaf_index": 8,
+      "leaf": "232a138fecbf643eced3901d7ce27c3bb6dee5553f948fc27a166122d36c317b",
+      "request_commit": "887c61bb825161f2934d63221a471494a14dee9a7c510076f6517fa0fdb323fb",
+      "response_commit": "e3826c34223f03a87b6fd548840be76bde170d63a5b3439223edba7e13c1a049",
+      "before_slot": 476470626
+     },
+     "clerk": "DEZqPhwWyXZFQRduCx6sNczBUn3JVnwWeaAjcoydFDUu",
+     "posted_slot": 476470650,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "assigned",
+     "option": null,
+     "grade": null,
+     "reasons": null,
+     "reasons_hash": null,
+     "receipt": null,
+     "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
+     "posted_slot": null,
+     "designated": true
+    }
+   ],
+   "finding": null,
+   "review": null,
+   "cites": 0,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 2
+  },
+  {
+   "case": "6mK6Rc3ooShYVsTXWQNTdvTQYyGiN9X8DWEv7gKDY4HP",
+   "asker": "FkYAK5tw422UtimxPosHk18WG9hJeukMqXh1xAJYyxoC",
+   "payer": "5XYn4mD8bvubTcL4Z7TEuWmzzX6SZQqPTvWKdTwv5VZT",
+   "nonce": "2",
+   "bench_id": 1,
+   "bench": {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "clear",
+   "question": "Under policy 77, did the record show a full outage longer than 30 minutes?",
+   "options": [
+    "Yes, a covered outage",
+    "No covered outage",
+    "Cannot be determined"
+   ],
+   "record": "Policy 77: pays if the public status page of the named service reported a full outage longer than 30 minutes in the covered window.\n\nStatus page entries copied by the pool program:\n- \"Investigating elevated error rates\" (resolved after 18 minutes)\n- \"Partial outage in one region\" (resolved after 52 minutes)",
+   "record_hash": "8c4e2e2daffdae11a511f23cd4f72256959f424952b50e39d487f05b30d2165c",
+   "status": "provisional",
+   "ask_slot": 476468269,
+   "answer_end_slot": 476469769,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "B",
+     "grade": "A",
+     "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+     "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+     "receipt": {
+      "id": "EpmYb1QvpRAd6Rc8pbQ4",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9006,
+      "leaf_index": 14,
+      "leaf": "c80a1d113460a11d4aeda61b22c55113234a2faf0b1e994ff261b5a0463fab21",
+      "request_commit": "9d2eed5f45c3fdcae535dc4a50bae144a15864c83fb09af011ec83b6292ad8d3",
+      "response_commit": "66ff0a2dac2e4075c6e575422f71b799906d371fd446a003f51778f05526268b",
+      "before_slot": 476468409
+     },
+     "clerk": "DEZqPhwWyXZFQRduCx6sNczBUn3JVnwWeaAjcoydFDUu",
+     "posted_slot": 476468429,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "B",
+     "grade": "A",
+     "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+     "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+     "receipt": {
+      "id": "2HcZADfs3qJdqv5n31AA",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9007,
+      "leaf_index": 15,
+      "leaf": "6dd5b29caa2f7c66c5f2584b7c17514abbb86c8b21318c1260ac6205df1c235d",
+      "request_commit": "3fcb8e2210e24b5324ad8bfde0e8f43831053ca93bc1bf11b1dd495526414cfa",
+      "response_commit": "1e3782457345ebdf67a48581237266a362973327c5370483e30dfb089d0e91a0",
+      "before_slot": 476468446
+     },
+     "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
+     "posted_slot": 476468470,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "B",
+     "grade": "A",
+     "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+     "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+     "receipt": {
+      "id": "5o7263mDu1NLnqpprY1g",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9008,
+      "leaf_index": 16,
+      "leaf": "b77ca3ffa33517e337d6b6f670ce6957f5159697b7dbca9f0f7372d72f84adaf",
+      "request_commit": "d603a7e06dc2e460125899a4c1bfad8243528435377bb6a6658f5183d54908bd",
+      "response_commit": "3823d2a3245057e31cfa2e9821939eed1c07d7da048768b46af37a2a97a83e96",
+      "before_slot": 476468483
+     },
+     "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
+     "posted_slot": 476468511,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "B",
+    "label": "No covered outage",
+    "status": "provisional",
+    "standard": "clear",
+    "standard_met": true,
+    "votes": [
+     0,
+     3,
+     0
+    ],
+    "seated": 3,
+    "lowest_grade": "A",
+    "provisional_slot": 476469769,
+    "final_after_slot": 476478769,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 1,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 3
+  },
+  {
+   "case": "5M3TAApX9F8yuNGvXG3L5ET14x5xJqG1Dx1hgomz2vXw",
+   "asker": "9jzFJyLPtaJw3wUCEQ4f1R1oiWF5LyYsznBmiZ2H1F8p",
+   "payer": "6ZNwr74AJjmHxwD4nYJPdmjL6gcYx1sjyJV8PFgaxViA",
+   "nonce": "3",
+   "bench_id": 2,
+   "bench": {
+    "id": 2,
+    "name": "Bench of Five",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 4
+   },
+   "standard": "beyond",
+   "question": "Is the word played a valid play under the rule in the record?",
+   "options": [
+    "Valid",
+    "Not valid",
+    "Cannot be determined"
+   ],
+   "record": "Round 6 of a word game. Rule: a word scores only if it appears in a standard English dictionary and uses only the tiles shown.\nTiles: R, E, T, A, I, N, S\nWord played: \"RETAINS\"",
+   "record_hash": "f76984cdf77bd2feab5298e1a4c5bcb6c50fefceab9d9bc6ec2d148d2cde5dd2",
+   "status": "final",
+   "ask_slot": 476456669,
+   "answer_end_slot": 476458169,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+     "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+     "receipt": {
+      "id": "D6c6XAWpPVE2GtoK7qEw",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9009,
+      "leaf_index": 21,
+      "leaf": "27a1bbd9f57bdbae3dae9d64eaa2b606c45c38b81f479b9598831627bef126f7",
+      "request_commit": "2fabdcefcf6b79ef469d6c8cedfa433aadcfe191a1e9c2e60cfeb7d585f46eec",
+      "response_commit": "e597c110e100d8266d292a0241691e84117456e570bf92bb10689d76eb1b26cf",
+      "before_slot": 476456809
+     },
+     "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
+     "posted_slot": 476456829,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "Dw648ojYX9YX4M3tU67W",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9010,
+      "leaf_index": 22,
+      "leaf": "7119ba8e380178ef44d8e82629a914f5cc2e3ca525b48e0679c651a1054dcdc2",
+      "request_commit": "dfd3361893c9bdde725641eb94f4c600b385beada2fdde29b3ce5c9e8b446f5c",
+      "response_commit": "0c0fc76660c527c1571e6098ec2d7ca14b28e6695ba505cdab35a52cb66df506",
+      "before_slot": 476456846
+     },
+     "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
+     "posted_slot": 476456870,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "5QBM8uaQNvDYndGDif9P",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9011,
+      "leaf_index": 23,
+      "leaf": "cd7e2e85df0f3fbbd0f9e0c4eb85e7537c49e77455dda4e1baa7fafd82050668",
+      "request_commit": "76b5716f91f26717ded0bce50ec5e4eab64efebfd17d6cc39d69d6e63507d8b8",
+      "response_commit": "fef9c1f9e98c4b9b14d9cd129a3fe2936b701763861a2a0a176369f2971373da",
+      "before_slot": 476456883
+     },
+     "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
+     "posted_slot": 476456911,
+     "designated": true
+    },
+    {
+     "index": 3,
+     "provider": "xai",
+     "model": "grok-4-3-mini",
+     "weight": 1,
+     "seat_fee": "2500000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+     "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+     "receipt": {
+      "id": "DyzaxgFYexjxHjyZism5",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9012,
+      "leaf_index": 24,
+      "leaf": "e0409fa8eb1e8ccc48c9032c9c8fe79ce1a0a8489e1b12a4849774f120a803f7",
+      "request_commit": "362afc8ea713daf8fbcc0922509490f90d6c41f091d49048fd6fcef44b82900a",
+      "response_commit": "cc90a3651ee8fa20477b1aeafbb90fd60dd425d2d9dbe06f82cf8bb172935160",
+      "before_slot": 476456920
+     },
+     "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+     "posted_slot": 476456952,
+     "designated": true
+    },
+    {
+     "index": 4,
+     "provider": "openrouter",
+     "model": "meta-llama/llama-4-maverick",
+     "weight": 1,
+     "seat_fee": "1500000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "AZofbUb8K3AGsokXp7pY",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9013,
+      "leaf_index": 25,
+      "leaf": "5907139bb839f111f83ffab6e3fb4a780b4c5a02feb48aada47bbbeeb5d3d75a",
+      "request_commit": "31e867b49b824ecb3a90ed47fe39da1cde3173fa66556dae4742d96e43ae1076",
+      "response_commit": "742e1b033f64a26f2fae4ae88db6a3de793529285f3bf50c3f21385fe00befaf",
+      "before_slot": 476456957
+     },
+     "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
+     "posted_slot": 476456993,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "A",
+    "label": "Valid",
+    "status": "final",
+    "standard": "beyond",
+    "standard_met": true,
+    "votes": [
+     5,
+     0,
+     0
+    ],
+    "seated": 5,
+    "lowest_grade": "A",
+    "provisional_slot": 476458169,
+    "final_after_slot": 476467169,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 2,
+   "fees": {
+    "seat_fees": "10000000",
+    "court_fee": "1000000"
+   },
+   "seats_answered": 5
+  },
+  {
+   "case": "5sWw4AgtqSng7m62MGV1MrQ2N7VAf4uGs1cUh7p563FZ",
+   "asker": "BqGbyUbPKatL386Q3cMTmKBMvSsuZNAfDF2nf5eoXBMU",
+   "payer": "B9W37mzqvt7pghmMrmE35LYigrAUvoVy1at9J2MtmeHN",
+   "nonce": "4",
+   "bench_id": 1,
+   "bench": {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "clear",
+   "question": "Has the grantee completed milestone 2 as written in the record?",
+   "options": [
+    "Completed",
+    "Not completed",
+    "Cannot be determined"
+   ],
+   "record": "Grant 19, milestone 2: \"Ship the indexer with a public read API and docs.\"\n\nReport by the grantee:\nThe indexer is live and documented. The read API is in private beta for three partners.",
+   "record_hash": "700fd23adc648120b6a7b46ccb96b6cc773b55911c395f707b88c2e71255f448",
+   "status": "no_finding",
+   "ask_slot": 476449669,
+   "answer_end_slot": 476451169,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "B",
+     "grade": "A",
+     "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+     "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+     "receipt": {
+      "id": "6QstQdvEJ4mrbKgapGKW",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9012,
+      "leaf_index": 28,
+      "leaf": "61945661a5b63b59c9f89221755ea3ed1c4182dbca851f7538a8a739c8fbe5e8",
+      "request_commit": "6f211f535e9c437c342a203baf81e18559cccb477c1b5b020fff2d2d27d23b73",
+      "response_commit": "5c82ead45ba9d47ed7c9b748cb024b602fd01871a5976fc81834c00e9541173b",
+      "before_slot": 476449809
+     },
+     "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
+     "posted_slot": 476449829,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "AYzrRkqFn2yPPvTiPRiR",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9013,
+      "leaf_index": 29,
+      "leaf": "8e37d7970bb7f0f383b45eb3ad84e1de0c87775e75fa8bce3eb3076d5f9a8264",
+      "request_commit": "40445968a33ed00a66580fa3db53e0c160813745f7b77b6c99cc909b0c96f79a",
+      "response_commit": "ec2f23c9decfb4fae1bc23b94062528df7773366670f5e647f893e18111379b8",
+      "before_slot": 476449846
+     },
+     "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
+     "posted_slot": 476449870,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "C",
+     "grade": "A",
+     "reasons": "The record is silent on the deciding fact, so it cannot be determined from the record alone.",
+     "reasons_hash": "e57c9615e52d05136d60c3af553f09ceeb8dfbe3aa6b9ee33d516be71b30ae34",
+     "receipt": {
+      "id": "H6mAUjm8DxjwqJ183BJt",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9014,
+      "leaf_index": 30,
+      "leaf": "902bd80161e580cb04aa73a4019a80dcc68f50fd3c1c05905155b7eb3f6c667f",
+      "request_commit": "2f02accdfabf9134830d4e762f83d107b5d40705af5c9619faaab6266343c063",
+      "response_commit": "3f3620e0dd96cd34777e1313bd5e6cf89d3946801c08708470a430bb14ed3894",
+      "before_slot": 476449883
+     },
+     "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+     "posted_slot": 476449911,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": null,
+    "label": null,
+    "status": "no_finding",
+    "standard": "clear",
+    "standard_met": false,
+    "votes": [
+     1,
+     1,
+     1
+    ],
+    "seated": 3,
+    "lowest_grade": "A",
+    "provisional_slot": 476451169,
+    "final_after_slot": 476460169,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 0,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 3
+  },
+  {
+   "case": "BgR3TqwUdA6vyq9jgsGo8bAiqiU1dTzPDMxec7iBWW3C",
+   "asker": "8MKeh5zsqfbL7Hd6oaBXBJyjzN8oqDCoNGRwvfip6z9B",
+   "payer": "7NUQUvVMGERU2VuLE5ZwrtrGvWnNhY5VAWdnP9sYBUkk",
+   "nonce": "5",
+   "bench_id": 4,
+   "bench": {
+    "id": 4,
+    "name": "Bench of Three, sealed or attested",
+    "mode": "sealed-or-attested",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "balance",
+   "question": "Does spend request 5 comply with the treasury policy in the record?",
+   "options": [
+    "Complies",
+    "Does not comply"
+   ],
+   "record": "Spend request 5 from the treasury agent: 2 SOL to a market-making service.\nPolicy of the treasury: spend only on development, audits and listings; no market making, no paid promotion.",
+   "record_hash": "a1d6b070a0ccac2ccc25da20da2fddfc5d2d0e77b443cc14ba391563c799915f",
+   "status": "final",
+   "ask_slot": 476440669,
+   "answer_end_slot": 476442169,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "attested",
+     "option": "B",
+     "grade": "attested",
+     "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+     "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+     "receipt": null,
+     "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
+     "posted_slot": 476440829,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "attested",
+     "option": "B",
+     "grade": "attested",
+     "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+     "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+     "receipt": null,
+     "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+     "posted_slot": 476440870,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "attested",
+     "option": "B",
+     "grade": "attested",
+     "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+     "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+     "receipt": null,
+     "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
+     "posted_slot": 476440911,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "B",
+    "label": "Does not comply",
+    "status": "final",
+    "standard": "balance",
+    "standard_met": true,
+    "votes": [
+     0,
+     3
+    ],
+    "seated": 3,
+    "lowest_grade": "attested",
+    "provisional_slot": 476442169,
+    "final_after_slot": 476451169,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 1,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 3
+  },
+  {
+   "case": "Es6GoirxZSoTxNzdCx5FKNpEDrHwtfRBgeWm7ohRN2uC",
+   "asker": "FkYAK5tw422UtimxPosHk18WG9hJeukMqXh1xAJYyxoC",
+   "payer": "5XYn4mD8bvubTcL4Z7TEuWmzzX6SZQqPTvWKdTwv5VZT",
+   "nonce": "6",
+   "bench_id": 2,
+   "bench": {
+    "id": 2,
+    "name": "Bench of Five",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 4
+   },
+   "standard": "balance",
+   "question": "Does the submission in the record meet all three acceptance criteria of bounty 4108?",
+   "options": [
+    "Meets all three",
+    "Does not meet them",
+    "Cannot be determined"
+   ],
+   "record": "Bounty 4108: \"Add a JSON export to the CLI. Acceptance: (1) `export --json` prints valid JSON for every command, (2) tests added and passing, (3) MIT header in new files.\"\n\nSubmission (pull request 88, summary written by the bounty program from the repository):\n- Adds `--json` to all 11 commands.\n- 14 new tests; CI run 3121 passed.\n- New files carry the MIT header.",
+   "record_hash": "9d359266d8b06462e02c6ebd2d1f7c179b3925da216feb9f2b48c994807a9a6b",
+   "status": "provisional",
+   "ask_slot": 476467569,
+   "answer_end_slot": 476469069,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+     "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+     "receipt": {
+      "id": "DvhDm5cAk4Fm4pe1Aw5Y",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9018,
+      "leaf_index": 42,
+      "leaf": "3b9d0e26c519a23a998f63f7547cce2e91f65ec79b92e4877756c525e5d6352a",
+      "request_commit": "7a42c80ed1d8e91195e70f185bc4ae0e2da926ee52fa0b91c38a535b09918e91",
+      "response_commit": "20878d7639e28d4c46ac93835a7c91cadc6c83e4608454d234632254c1bf971f",
+      "before_slot": 476467709
+     },
+     "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+     "posted_slot": 476467729,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "void",
+     "option": "B",
+     "grade": "A",
+     "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+     "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+     "receipt": {
+      "id": "FTpsVokb8wzkfP75e759",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9019,
+      "leaf_index": 43,
+      "leaf": "a324529a83d138c7c079edb644c93d9f3114c03c75a0ac0c14313b11428133ba",
+      "request_commit": "5ade6c49d4e9c6861af10cb4284318aa5e39de16524f1d942bd7a0d2326d32a8",
+      "response_commit": "8c39b8aff3bef814ef9ba467d86b69f01ecdaefca0c5d87cd906ddd8311a4638",
+      "before_slot": 476467746
+     },
+     "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
+     "posted_slot": 476467770,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "B",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "AmLrWmLcrWtJMDWFyjra",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9020,
+      "leaf_index": 44,
+      "leaf": "6af5406e2135a630310f40412592afc866e48a44c31df1d7b1eab9d906fb1de9",
+      "request_commit": "84df2ac2ed4df833b11c989d98e67be6a9553eb9aab42f56cb319bd24db2ebea",
+      "response_commit": "d9b17f46dccce72804c96b874d97da643b457468744a67294f13d2f39d14f56c",
+      "before_slot": 476467783
+     },
+     "clerk": "3gPo4uu4K3PXCToe2zAhUdzXZUexQgGFWfEVXEX3t52A",
+     "posted_slot": 476467811,
+     "designated": true
+    },
+    {
+     "index": 3,
+     "provider": "xai",
+     "model": "grok-4-3-mini",
+     "weight": 1,
+     "seat_fee": "2500000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+     "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+     "receipt": {
+      "id": "Bcjus4dgpZKNV6DchQh9",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9021,
+      "leaf_index": 45,
+      "leaf": "bbf1f1d6356790c714f652257e0ab00f3fe7c2199f9121affd600641b8abcf95",
+      "request_commit": "e90bd2e285245ff6b64c4318eb64433ca53c8567e85a8323528f6f0ae1409c50",
+      "response_commit": "a3f8f494f2185462c343af544f3ddd0f1e6d6c5d64bc10c252e8c7d20e6ab117",
+      "before_slot": 476467820
+     },
+     "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
+     "posted_slot": 476467852,
+     "designated": true
+    },
+    {
+     "index": 4,
+     "provider": "openrouter",
+     "model": "meta-llama/llama-4-maverick",
+     "weight": 1,
+     "seat_fee": "1500000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "B",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "FULEDLQfbr8t4UjQFtVq",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9022,
+      "leaf_index": 46,
+      "leaf": "25871f279aea53da66ad1d92fdafac0b984e794be745e501fe57b4d4a3d80164",
+      "request_commit": "921631f512d1f2f5bf5a81cf4799db7a2d89d19bd7a988cd60f872cfa2507125",
+      "response_commit": "8499e89011cc584a13c48a32356b1dae547b64ae59b8066eb7ee7f68a5b5dfb8",
+      "before_slot": 476467857
+     },
+     "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
+     "posted_slot": 476467893,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "A",
+    "label": "Meets all three",
+    "status": "provisional",
+    "standard": "balance",
+    "standard_met": true,
+    "votes": [
+     4,
+     0,
+     0
+    ],
+    "seated": 4,
+    "lowest_grade": "B",
+    "provisional_slot": 476469069,
+    "final_after_slot": 476478069,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 0,
+   "fees": {
+    "seat_fees": "10000000",
+    "court_fee": "1000000"
+   },
+   "seats_answered": 4
+  },
+  {
+   "case": "2UneyVFdqZhVzNG28MNdzW36vFEVVjQgvWghEu3qd8TD",
+   "asker": "9jzFJyLPtaJw3wUCEQ4f1R1oiWF5LyYsznBmiZ2H1F8p",
+   "payer": "6ZNwr74AJjmHxwD4nYJPdmjL6gcYx1sjyJV8PFgaxViA",
+   "nonce": "7",
+   "bench_id": 1,
+   "bench": {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "balance",
+   "question": "Did the grantee report in the record ship a public read API?",
+   "options": [
+    "Yes",
+    "No",
+    "Cannot be determined"
+   ],
+   "record": "Grant 19, milestone 2: \"Ship the indexer with a public read API and docs.\"\n\nReport by the grantee:\nThe indexer is live and documented. The read API is in private beta for three partners.",
+   "record_hash": "700fd23adc648120b6a7b46ccb96b6cc773b55911c395f707b88c2e71255f448",
+   "status": "overturned",
+   "ask_slot": 476444669,
+   "answer_end_slot": 476446169,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "Akaa6ci69fwAM7LU7C1i",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9021,
+      "leaf_index": 49,
+      "leaf": "8da273b83926ce6def075012edbc964712930fab866cd7588164eca14cb6e415",
+      "request_commit": "99ca574beceb889ff8503f373dabca13164657997832f395ac4febf21372d6a6",
+      "response_commit": "2379905e1a63a3aeade5313b3f94e1727397562f4b4552d407b1201181afc1f1",
+      "before_slot": 476444809
+     },
+     "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
+     "posted_slot": 476444829,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "ETR3kxXc921k5Qsa7Fqv",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9022,
+      "leaf_index": 50,
+      "leaf": "cf375207ff53e3b57c42ba3cceb2f746ece1e9e8817897ea864263e1765c9c02",
+      "request_commit": "0d12b39f554fb2ae32f73fee79bb50d09a9f3e2e7641135ddf2165136b5a4f31",
+      "response_commit": "0259d93f7fa027df72e8e38fadab8977a0405153de60d1098a7f06ebf5d04bca",
+      "before_slot": 476444846
+     },
+     "clerk": "3gPo4uu4K3PXCToe2zAhUdzXZUexQgGFWfEVXEX3t52A",
+     "posted_slot": 476444870,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "B",
+     "grade": "A",
+     "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+     "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+     "receipt": {
+      "id": "9iuayJKddux6LPLkRWP4",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9023,
+      "leaf_index": 51,
+      "leaf": "e167ae3058db7725768e2ade0d43e71f3470ef31f056c6c430f8ca0ab4ef878c",
+      "request_commit": "a72871ea189724cf77c1a17afd445360e8f8ffabc72fee1add986cb905c53722",
+      "response_commit": "8dc7af3df108fae320d08bedf9d6b01f446d20138251dc5c24392bd9017af1d9",
+      "before_slot": 476444883
+     },
+     "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
+     "posted_slot": 476444911,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "A",
+    "label": "Yes",
+    "status": "overturned",
+    "standard": "balance",
+    "standard_met": true,
+    "votes": [
+     2,
+     1,
+     0
+    ],
+    "seated": 3,
+    "lowest_grade": "A",
+    "provisional_slot": 476446169,
+    "final_after_slot": 476455169,
+    "overturned_by": "B"
+   },
+   "review": {
+    "reviewer": "34Pb3hRRB23gfEKUKZZ3HNRiwguNaqfme1wBBo7GfZT",
+    "deposit": "150000000",
+    "stake": "50000000",
+    "status": "tallied",
+    "court_option": "B",
+    "overturned": true,
+    "reward": "12000000",
+    "seats": [
+     {
+      "index": 0,
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+      "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+      "receipt": {
+       "id": "996SZYkNKdcNqxzGjYqL",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9027,
+       "leaf_index": 63,
+       "leaf": "342b8e3e3e98f2666263006426d77f4dac77f68310e85aa611658776a869a0b0",
+       "request_commit": "342c0f3dbbfc69a432a5f3615b6e82b6ae9b5d33be1fbbc1a2c99fcac884da2d",
+       "response_commit": "6729a8b2a36bd3b5575cf5e4b8ab995c4bed41ed62d33fdd19eafde8c75eba19",
+       "before_slot": 476450809
+      },
+      "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
+      "posted_slot": 476450829,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 1,
+      "provider": "openai",
+      "model": "gpt-6-2",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+      "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+      "receipt": {
+       "id": "FgBt9PvQ464NBmfHoQFp",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9028,
+       "leaf_index": 0,
+       "leaf": "c3839e73aded6a4ece9db0a1d1e5bb032eb5b7054f91d620f0e01e92b63d0591",
+       "request_commit": "49e40c3e01d7e62f0801e06e88d553d0fe2c9aece9b11b2b7d94a1eaa07740d8",
+       "response_commit": "b97dba93d2d0fc36df0e4863f6fefab955ead6bb8e7dcc8bc4b8436b036e62cc",
+       "before_slot": 476450846
+      },
+      "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
+      "posted_slot": 476450870,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 2,
+      "provider": "google",
+      "model": "gemini-3-pro",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+      "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+      "receipt": {
+       "id": "3Z7RojP9Y5xiVmru1jP2",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9029,
+       "leaf_index": 1,
+       "leaf": "2ae2dc5c15f94ff76181a454ee0e2b8a63a5074494f9d0b730e2b641ff372db0",
+       "request_commit": "d7d8613fa16ecbe794a6f776b04d2b771836f6306d7ee524011fdce22259b785",
+       "response_commit": "8e3abc1adcbf7a1d1edf244865cfe244746f956a7c5046173e9dfd2ddd12546e",
+       "before_slot": 476450883
+      },
+      "clerk": "DEZqPhwWyXZFQRduCx6sNczBUn3JVnwWeaAjcoydFDUu",
+      "posted_slot": 476450911,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 3,
+      "provider": "xai",
+      "model": "grok-4-3",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "A",
+      "grade": "A",
+      "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+      "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+      "receipt": {
+       "id": "8FQYzCe9DE6bHpCpCK3h",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9030,
+       "leaf_index": 2,
+       "leaf": "4f111a9fbb09d21b446bc819073c5d532a6ee1da285618e51043e17d4b901f17",
+       "request_commit": "644dd30f303a7a52eb2ef4a24aeb8f02e44ad48ecd945b779a2ac0539adcae7f",
+       "response_commit": "4ff7282450e3a31a1a854bb1c1b39e82a1b69771e839b4a0b8dbd2d501f171ba",
+       "before_slot": 476450920
+      },
+      "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
+      "posted_slot": 476450952,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 4,
+      "provider": "openrouter",
+      "model": "deepseek/deepseek-v4",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+      "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+      "receipt": {
+       "id": "9uWcRKodngdn1ffL8MER",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9031,
+       "leaf_index": 3,
+       "leaf": "2885d7434252050539dcb80fcb82de727b7a433200cbb134108099cd5b0cb20c",
+       "request_commit": "8357f7579db4c2351b21c0cdd2867cb3192b9597c992dc9709089b1ad610099e",
+       "response_commit": "0b915ecc7f867860611fbcc195b312207f4b61b4d887e865556592f6d7a54ac9",
+       "before_slot": 476450957
+      },
+      "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
+      "posted_slot": 476450993,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 5,
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "The record does not show the second criterion: there is no evidence the migration was run against the stated network.",
+      "reasons_hash": "cf27b4f5f057368131664c5dbe58ba96fa538fe5edd5fe477812fac1891f3f48",
+      "receipt": {
+       "id": "DUeg5gzwEPg8XpTxN3oX",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9032,
+       "leaf_index": 4,
+       "leaf": "ae209fdbcb547d29918580f4e88cb41f14f58c19572eda75f23c777f286eafe8",
+       "request_commit": "e8f48c7bb2137cfe2b3f124e97bdad518beb514c1ed2692822c70b62538fc0fb",
+       "response_commit": "4671f6bff266a0b01efd6b9250e1367122a35fc96c876eeb7b7915da1f93b352",
+       "before_slot": 476450994
+      },
+      "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
+      "posted_slot": 476451034,
+      "designated": true,
+      "court": true
+     },
+     {
+      "index": 6,
+      "provider": "openai",
+      "model": "o6-mini",
+      "weight": 1,
+      "seat_fee": "4000000",
+      "status": "sealed",
+      "option": "B",
+      "grade": "A",
+      "reasons": "One required item is absent from the record, so the criteria are not met as written.",
+      "reasons_hash": "4e6ff9f589e9e8611356fc3676fd371e86aa06ef5692ed7aa59e2084f5160459",
+      "receipt": {
+       "id": "5wimP19YGBHceHmwnoP1",
+       "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+       "batch_seq": 9033,
+       "leaf_index": 5,
+       "leaf": "1fcea8ca821d30c9e2e386cd1b08e7e70792d1bc0cd89f667a812907cec4dd1a",
+       "request_commit": "2b6d959c9089783f28d935d1cc8fd2440f674a3ff6983571fefabc1f0c048fc0",
+       "response_commit": "06de87752d81f428dcb7d4b5ed3c1cf0f7cacb0294f9f2424faa4a8983acd2b8",
+       "before_slot": 476451031
+      },
+      "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+      "posted_slot": 476451075,
+      "designated": true,
+      "court": true
+     }
+    ],
+    "finding": {
+     "option": "B",
+     "label": "No",
+     "status": "final",
+     "standard": "balance",
+     "standard_met": true,
+     "votes": [
+      1,
+      6,
+      0
+     ],
+     "seated": 7,
+     "lowest_grade": "A",
+     "provisional_slot": 476452169,
+     "final_after_slot": 476461169,
+     "overturned_by": null
+    }
+   },
+   "cites": 0,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 3
+  },
+  {
+   "case": "CUWGoyULZyRBVCWdP5rvspib9GEPP85Ze9aSq4XP8SP8",
+   "asker": "BqGbyUbPKatL386Q3cMTmKBMvSsuZNAfDF2nf5eoXBMU",
+   "payer": "B9W37mzqvt7pghmMrmE35LYigrAUvoVy1at9J2MtmeHN",
+   "nonce": "8",
+   "bench_id": 1,
+   "bench": {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "min_grade": "B",
+    "min_seats": 2
+   },
+   "standard": "beyond",
+   "question": "Is the word played a valid play under the rule in the record?",
+   "options": [
+    "Valid",
+    "Not valid"
+   ],
+   "record": "Round 6 of a word game. Rule: a word scores only if it appears in a standard English dictionary and uses only the tiles shown.\nTiles: R, E, T, A, I, N, S\nWord played: \"STAINER\"",
+   "record_hash": "1719afe6655ce56fd8ac89f1646f6336a06fde840cf693eb6f483b58a541d3c2",
+   "status": "final",
+   "ask_slot": 476430669,
+   "answer_end_slot": 476432169,
+   "review_slots": 9000,
+   "seats": [
+    {
+     "index": 0,
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The submission covers the three required items and the record contains the maintainer note confirming the build.",
+     "reasons_hash": "7f512a0ffa8211c8e6eaeb190f8368261fc885e7239d2ab9adb2502ac39912f7",
+     "receipt": {
+      "id": "JCv8QBECUHzXhSeoB9ic",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9024,
+      "leaf_index": 56,
+      "leaf": "9e0ab12d6757be4bebee08f0a6f00db7405388f73669f07192e0534b90549821",
+      "request_commit": "598a24ca0341404c972092092752bea8e3dc3ba3035f899ad2f4f1aa4c02d7a6",
+      "response_commit": "d83865d0a5bb0fa96bed783c89d2137c8ea701a2fa68bdec24759d6a03ac3c14",
+      "before_slot": 476430809
+     },
+     "clerk": "3gPo4uu4K3PXCToe2zAhUdzXZUexQgGFWfEVXEX3t52A",
+     "posted_slot": 476430829,
+     "designated": true
+    },
+    {
+     "index": 1,
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "The record shows every listed criterion met: the tests pass, the licence header is present and the endpoint answers as specified.",
+     "reasons_hash": "576618b152bc04e740f0158fc03f1e10c2f073b3aef68fd8e46d808425f75d08",
+     "receipt": {
+      "id": "AePpALY1PMmZsJ8Gfsqe",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9025,
+      "leaf_index": 57,
+      "leaf": "5ef4e223a4a6e419cf2ee2ab261f61ac7bdab1788574895e4e051d1d89f933f4",
+      "request_commit": "e97c9fda3e4de5fa362d30a0deb0cf0a63c4621696a1357512091da06180f0a2",
+      "response_commit": "0f2846e6fea3dc787ba474cf366c2fceffe769af09a2340cee63e155fbfdabbb",
+      "before_slot": 476430846
+     },
+     "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
+     "posted_slot": 476430870,
+     "designated": true
+    },
+    {
+     "index": 2,
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000",
+     "status": "sealed",
+     "option": "A",
+     "grade": "A",
+     "reasons": "Each acceptance point in the bounty is matched by a line of the submission quoted in the record; nothing required is missing.",
+     "reasons_hash": "42e64e30fbfba988e66ca4ced4223bbb5fcec417846dc56dc3668d035d62c814",
+     "receipt": {
+      "id": "2qea8qBKuVMem2u3rZmc",
+      "notary": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+      "batch_seq": 9026,
+      "leaf_index": 58,
+      "leaf": "c0ffd4f2e4412b23f1e0e5d7e12efa62fc41c30697d39354c1093014da186727",
+      "request_commit": "aca1bb881b7f2794167c8c97f082bd4185907df31efd63e78dec65bdd9bf6e46",
+      "response_commit": "ca531ae600884f16d93517eda0f6f3be6f7a9cbafee3d3c0fce059f0846b654d",
+      "before_slot": 476430883
+     },
+     "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
+     "posted_slot": 476430911,
+     "designated": true
+    }
+   ],
+   "finding": {
+    "option": "A",
+    "label": "Valid",
+    "status": "final",
+    "standard": "beyond",
+    "standard_met": true,
+    "votes": [
+     3,
+     0
+    ],
+    "seated": 3,
+    "lowest_grade": "A",
+    "provisional_slot": 476432169,
+    "final_after_slot": 476441169,
+    "overturned_by": null
+   },
+   "review": null,
+   "cites": 1,
+   "fees": {
+    "seat_fees": "6000000",
+    "court_fee": "600000"
+   },
+   "seats_answered": 3
+  }
+ ],
+ "benches": [
+  {
+   "id": 1,
+   "name": "Bench of Three",
+   "mode": "sealed",
+   "min_grade": "B",
+   "min_seats": 2,
+   "review_bench": 3,
+   "providers": [
+    "anthropic",
+    "openai",
+    "google"
+   ],
+   "status": "active",
+   "seats": [
+    {
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000"
+    }
+   ],
+   "active_after_slot": 476070669,
+   "notices": [
+    {
+     "name": "proposed",
+     "slot": 475854669
+    },
+    {
+     "name": "activated",
+     "slot": 476070669
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Bench of Five",
+   "mode": "sealed",
+   "min_grade": "B",
+   "min_seats": 4,
+   "review_bench": 3,
+   "providers": [
+    "anthropic",
+    "openai",
+    "google",
+    "xai",
+    "openrouter"
+   ],
+   "status": "active",
+   "seats": [
+    {
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "xai",
+     "model": "grok-4-3-mini",
+     "weight": 1,
+     "seat_fee": "2500000"
+    },
+    {
+     "provider": "openrouter",
+     "model": "meta-llama/llama-4-maverick",
+     "weight": 1,
+     "seat_fee": "1500000"
+    }
+   ],
+   "active_after_slot": 476070669,
+   "notices": [
+    {
+     "name": "proposed",
+     "slot": 475854669
+    },
+    {
+     "name": "activated",
+     "slot": 476070669
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Full Court",
+   "mode": "sealed",
+   "min_grade": "B",
+   "min_seats": 6,
+   "review_bench": 0,
+   "providers": [
+    "anthropic",
+    "openai",
+    "google",
+    "xai",
+    "openrouter",
+    "anthropic",
+    "openai"
+   ],
+   "status": "active",
+   "seats": [
+    {
+     "provider": "anthropic",
+     "model": "claude-sonnet-5-5",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "openai",
+     "model": "gpt-6-2",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "google",
+     "model": "gemini-3-pro",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "xai",
+     "model": "grok-4-3",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "openrouter",
+     "model": "deepseek/deepseek-v4",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "weight": 1,
+     "seat_fee": "4000000"
+    },
+    {
+     "provider": "openai",
+     "model": "o6-mini",
+     "weight": 1,
+     "seat_fee": "4000000"
+    }
+   ],
+   "active_after_slot": 476070669,
+   "notices": [
+    {
+     "name": "proposed",
+     "slot": 475854669
+    },
+    {
+     "name": "activated",
+     "slot": 476070669
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Bench of Three, sealed or attested",
+   "mode": "sealed-or-attested",
+   "min_grade": "B",
+   "min_seats": 2,
+   "review_bench": 3,
+   "providers": [
+    "anthropic",
+    "openai",
+    "google"
+   ],
+   "status": "active",
+   "seats": [
+    {
+     "provider": "anthropic",
+     "model": "claude-haiku-5-5",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "openai",
+     "model": "gpt-6-mini",
+     "weight": 1,
+     "seat_fee": "2000000"
+    },
+    {
+     "provider": "google",
+     "model": "gemini-3-flash",
+     "weight": 1,
+     "seat_fee": "2000000"
+    }
+   ],
+   "active_after_slot": 476070669,
+   "notices": [
+    {
+     "name": "proposed",
+     "slot": 475854669
+    },
+    {
+     "name": "activated",
+     "slot": 476070669
+    }
+   ]
+  }
+ ],
+ "templates": [
+  {
+   "template": "2zTcKzHa5edxegvuXBUzNtbTskcqTt4WJvexwSsh71jo",
+   "hash": "149192e16b193a040b4485cd47c10b2c4c3ca34841df855cfd9840a445b04d3a",
+   "provider": "anthropic",
+   "endpoint": "messages",
+   "model": "claude-haiku-5-5",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669,
+   "seat_fee": "2000000"
+  },
+  {
+   "template": "HvYco3CTcYCi2JRPu42MBPYxN6n8hGPDbVvpdp1xK9gu",
+   "hash": "2b2614f63c053aea01b57b6176f7b0bf3932b65b43ad0ff09250e5cb70522442",
+   "provider": "openai",
+   "endpoint": "chat_completions",
+   "model": "gpt-6-mini",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669,
+   "seat_fee": "2000000"
+  },
+  {
+   "template": "DzY9emj4KfeFWc2dFKHUxsSuARDso6sCPTzUfo2RVEeE",
+   "hash": "2359db49c1d7e77cf93c1a5e83de42943581eff5b6597872a6bad15875d18ac2",
+   "provider": "google",
+   "endpoint": "chat_completions",
+   "model": "gemini-3-flash",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669,
+   "seat_fee": "2000000"
+  },
+  {
+   "template": "2nQQrHkh6YBL3KHm1b91BTPyMEjprssw8sfNjqTfPhWj",
+   "hash": "b02f78efd5250ccbcec2cf0c663614894a231598f5d046ab21ad028927ba8097",
+   "provider": "xai",
+   "endpoint": "chat_completions",
+   "model": "grok-4-3-mini",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669,
+   "seat_fee": "2500000"
+  },
+  {
+   "template": "5Mo5Ck3B8GiuZh6VS4khiYDoLR5JRTjB4mx6bAKw94ej",
+   "hash": "f7d4eea6a629ce1a9e580aa0a1f6031e47850405ef90815ddd6f39678382d869",
+   "provider": "openrouter",
+   "endpoint": "chat_completions",
+   "model": "meta-llama/llama-4-maverick",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669,
+   "seat_fee": "1500000"
+  }
+ ],
+ "clerks": [
+  {
+   "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
+   "owner": "C5tc5mCawtCmb48Aum5MaFHbTkgX94zWrZQmWmbfebG",
+   "bond": "100000000",
+   "providers": [
+    "anthropic"
+   ],
+   "region": "eu-central",
+   "answered": 41,
+   "on_time_bps": 9900,
+   "earned": "82000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
+   "owner": "9TtLwCkVc6iPy233iBC1DmAyqn3WRk4GHBDPg9y3MYuK",
+   "bond": "110000000",
+   "providers": [
+    "openai"
+   ],
+   "region": "us-east",
+   "answered": 33,
+   "on_time_bps": 9800,
+   "earned": "66000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "DEZqPhwWyXZFQRduCx6sNczBUn3JVnwWeaAjcoydFDUu",
+   "owner": "FCmaCTnD2MSef1V6aCosFtfDfXzQqPSCyUwbdFvSoZdh",
+   "bond": "120000000",
+   "providers": [
+    "google"
+   ],
+   "region": "ap-south",
+   "answered": 28,
+   "on_time_bps": 9600,
+   "earned": "56000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
+   "owner": "2fhkAqQLdRs2jaZkZzXywPFTSAscqayQAJuWb3nLPLRM",
+   "bond": "130000000",
+   "providers": [
+    "anthropic",
+    "openai"
+   ],
+   "region": "eu-west",
+   "answered": 25,
+   "on_time_bps": 10000,
+   "earned": "50000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
+   "owner": "7wt7CDsbxq79vMo5XdF6AGRCLsi8Cw8oveUpcBkoJFWW",
+   "bond": "140000000",
+   "providers": [
+    "xai"
+   ],
+   "region": "us-west",
+   "answered": 12,
+   "on_time_bps": 9400,
+   "earned": "30000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
+   "owner": "7ff4YAyMam9bmWTpKhHajYqAkZgTBJ3bbQ1K3Da5BfuX",
+   "bond": "150000000",
+   "providers": [
+    "openrouter"
+   ],
+   "region": "eu-central",
+   "answered": 9,
+   "on_time_bps": 9100,
+   "earned": "14000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
+   "owner": "4i2pwXareVEqaA17qd18cBCpLmiVtYVPBHWtuL6oJWDJ",
+   "bond": "160000000",
+   "providers": [
+    "google",
+    "anthropic"
+   ],
+   "region": "sa-east",
+   "answered": 7,
+   "on_time_bps": 10000,
+   "earned": "14000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
+   "owner": "9pY1hoZLF7WarySVVbHdANCA5RY1HWQ8r17S9FZUe5Jp",
+   "bond": "170000000",
+   "providers": [
+    "openai",
+    "google"
+   ],
+   "region": "us-east",
+   "answered": 4,
+   "on_time_bps": 8800,
+   "earned": "8000000",
+   "cheats": 1,
+   "misses": 0,
+   "status": "active"
+  },
+  {
+   "clerk": "3gPo4uu4K3PXCToe2zAhUdzXZUexQgGFWfEVXEX3t52A",
+   "owner": "919wTbkcMWP8rC3BvgKakexvcP3eJ4Kd2mVJmVzWCy3r",
+   "bond": "180000000",
+   "providers": [
+    "anthropic"
+   ],
+   "region": "ap-east",
+   "answered": 2,
+   "on_time_bps": 10000,
+   "earned": "4000000",
+   "cheats": 0,
+   "misses": 0,
+   "status": "exiting"
+  }
+ ],
+ "census": {
+  "window": {
+   "from_slot": 476254669,
+   "to_slot": 476470669,
+   "seats": 23
+  },
+  "pairs": [
+   {
+    "a": "claude-haiku-5-5",
+    "b": "gpt-6-mini",
+    "both": 7,
+    "agree": 6
+   },
+   {
+    "a": "claude-haiku-5-5",
+    "b": "gemini-3-flash",
+    "both": 7,
+    "agree": 5
+   },
+   {
+    "a": "gpt-6-mini",
+    "b": "gemini-3-flash",
+    "both": 7,
+    "agree": 5
+   },
+   {
+    "a": "claude-haiku-5-5",
+    "b": "grok-4-3-mini",
+    "both": 2,
+    "agree": 2
+   },
+   {
+    "a": "gpt-6-mini",
+    "b": "grok-4-3-mini",
+    "both": 2,
+    "agree": 1
+   },
+   {
+    "a": "gemini-3-flash",
+    "b": "grok-4-3-mini",
+    "both": 2,
+    "agree": 2
+   },
+   {
+    "a": "claude-haiku-5-5",
+    "b": "meta-llama/llama-4-maverick",
+    "both": 2,
+    "agree": 2
+   },
+   {
+    "a": "gpt-6-mini",
+    "b": "meta-llama/llama-4-maverick",
+    "both": 2,
+    "agree": 1
+   },
+   {
+    "a": "gemini-3-flash",
+    "b": "meta-llama/llama-4-maverick",
+    "both": 2,
+    "agree": 2
+   },
+   {
+    "a": "grok-4-3-mini",
+    "b": "meta-llama/llama-4-maverick",
+    "both": 2,
+    "agree": 2
+   }
+  ],
+  "overturned_by_template": [
+   {
+    "model": "claude-haiku-5-5",
+    "seats": 8,
+    "overturned": 1
+   },
+   {
+    "model": "gpt-6-mini",
+    "seats": 8,
+    "overturned": 1
+   },
+   {
+    "model": "gemini-3-flash",
+    "seats": 8,
+    "overturned": 0
+   }
+  ],
+  "no_finding_share": {
+   "cases": 7,
+   "no_finding": 1
+  },
+  "latency_by_provider": [
+   {
+    "provider": "anthropic",
+    "p50": 31,
+    "p90": 74
+   },
+   {
+    "provider": "openai",
+    "p50": 36,
+    "p90": 90
+   },
+   {
+    "provider": "google",
+    "p50": 29,
+    "p90": 61
+   },
+   {
+    "provider": "xai",
+    "p50": 44,
+    "p90": 120
+   },
+   {
+    "provider": "openrouter",
+    "p50": 52,
+    "p90": 140
+   }
+  ]
+ },
+ "cites": [
+  {
+   "program": "Ajz4gE4SfqC5cYmbFu8UWKzGwSDfughVagiwAV4yU2Ep",
+   "cites": 3,
+   "last_slot": 476469769
+  },
+  {
+   "program": "Dfxcu1x5NNG3bMECUtqCxTqDC8BvVpmxpVRF7e3SNH2i",
+   "cites": 1,
+   "last_slot": 476468669
+  },
+  {
+   "program": "EySWi8pdpYfhMDbYcddu3jWH1ps7TmDQtcH9wo6iAq2z",
+   "cites": 1,
+   "last_slot": 476457669
+  }
+ ],
+ "status": {
+  "slot": 476470669,
+  "lag_slots": 3,
+  "chain_match": true,
+  "program": "Fjt6rTmBtvNsePhK9TymZmCiJmBHwfS8V2e4PRQXUhv6",
+  "apostille_program": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym",
+  "notaries": [
+   {
+    "key": "8ZUNx71sxpfTvPF76hV77mebzWGSY5wyfe8qAmVi8bMo",
+    "grade": "B",
+    "reachable": true
+   }
+  ],
+  "clerks_by_provider": {
+   "anthropic": 3,
+   "openai": 3,
+   "google": 3,
+   "xai": 1,
+   "openrouter": 1
+  },
+  "benches": [
+   {
+    "id": 1,
+    "name": "Bench of Three",
+    "mode": "sealed",
+    "status": "active"
+   },
+   {
+    "id": 2,
+    "name": "Bench of Five",
+    "mode": "sealed",
+    "status": "active"
+   },
+   {
+    "id": 3,
+    "name": "Full Court",
+    "mode": "sealed",
+    "status": "active"
+   },
+   {
+    "id": 4,
+    "name": "Bench of Three, sealed or attested",
+    "mode": "sealed-or-attested",
+    "status": "active"
+   }
+  ]
+ }
+}

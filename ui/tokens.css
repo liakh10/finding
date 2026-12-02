@@ -1,0 +1,38 @@
+/* Finding of Fact, S1: harmonograph line figure on night ink (STYLE.md). One accent: cinnabar marks the finding and the
+   grades, nothing else. Alarm marks a proven cheat and nothing else. */
+@font-face { font-family: "Plex Mono"; src: url(/ui/fonts/plexmono-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url(/ui/fonts/plexmono-600.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
+
+:root {
+  --ground: #10161a;
+  --ground-2: #141c21;
+  --ground-3: #18222a;
+  --bone: #ece6d8;
+  --bone-2: #c9c3b6;
+  --mute: #7f8b8f;
+  --rule: #2a343a;
+  --grid: #1a2328;
+  --cinnabar: #e0452c;
+  --alarm: #ff8a3d;
+  --trace-op: .38;
+  --halo: #10161a;
+
+  --display: "Hahmlet", "Iowan Old Style", Georgia, serif;
+  --text: "Readex Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Plex Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace;
+
+  --gutter: clamp(16px, 4vw, 56px);
+  --max: 1240px;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ground: #f1ede3; --ground-2: #e9e4d8; --ground-3: #e1dbcd; --bone: #1b2226; --bone-2: #3a4348; --mute: #5f6a6e;
+    --rule: #cdc6b6; --grid: #e3ddd0; --trace-op: .46; --halo: #f1ede3; --alarm: #c2530f; color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --ground: #f1ede3; --ground-2: #e9e4d8; --ground-3: #e1dbcd; --bone: #1b2226; --bone-2: #3a4348; --mute: #5f6a6e;
+  --rule: #cdc6b6; --grid: #e3ddd0; --trace-op: .46; --halo: #f1ede3; --alarm: #c2530f; color-scheme: light;
+}
