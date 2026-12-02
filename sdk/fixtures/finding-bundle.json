@@ -36,7 +36,7 @@
     "locator": "\"content\":[{\"text\":\"",
     "stop_ok": "\"stop_reason\":\"end_turn\"",
     "close": ",\"type\":\"text\"}",
-    "template_hash": "54d78fd714de0e00597e2c3104bbb8b4ede6fdd4d76617c911f114c0d638378a"
+    "template_hash": "7c7cd7c00cbeb68e6147d2930243ca4f25b602c5d89a30ab01ff28a52413cf6f"
    },
    "option": 0,
    "grade": 1,
@@ -105,8 +105,8 @@
     "suffix": "\",\"role\":\"user\"}],\"model\":\"gpt-6-luna\",\"temperature\":0},\"endpoint\":\"chat.completions\",\"headers\":{},\"model\":\"gpt-6-luna\",\"provider\":\"openai\",\"query\":{},\"v\":1}",
     "locator": "\"content\":\"",
     "stop_ok": "\"finish_reason\":\"stop\"",
-    "close": "",
-    "template_hash": "8f9b0087d0c136a5d7833b6f865913f0cd2784e80b20100e4c4cedd45416a577"
+    "close": ",\"r",
+    "template_hash": "dd6c76f3ce68e2e5be78bca9e9bfce016e349848510d7978ecbe8d9330aa6edf"
    },
    "option": 0,
    "grade": 1,
@@ -176,7 +176,7 @@
     "locator": "\"parts\":[{\"text\":\"",
     "stop_ok": "\"finishReason\":\"STOP\"",
     "close": "}",
-    "template_hash": "e42b0755dcda17881328e3ef9f932b7e5af029f49a4bf32d281da33c38a5f014"
+    "template_hash": "718a3201668ca62c44d7c91034e14f88a7aaae9a5ed11da2ef65bc1b0ab39fbd"
    },
    "option": 1,
    "grade": 1,
