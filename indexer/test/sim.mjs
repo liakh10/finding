@@ -132,6 +132,9 @@ export class World {
   /** seats of one panel: returns [{option|null, kind, clerk, grade}] and emits their events */
   panel(caseKey, templates, nOpt, court, truth) {
     const r = this.r;
+    // the program's seat codes: 16.. for Full Court seats; half the time the sim sends the code, half the explicit flag
+    const codes = court && r.chance(0.5);
+    const seatArg = i => (codes ? { seat: 16 + i, court: false } : { seat: i, court });
     const seats = templates.map(() => null);
     const designated = templates.map(() => r.pick(this.clerks));
     this.emit([{ name: 'SeatsAssigned', data: { case: caseKey, court, clerks: designated, designated_until_slot: BigInt(this.c.slotNow + 300), ...this.crank } }]);
@@ -141,18 +144,18 @@ export class World {
       const option = r.chance(0.75) ? truth : r.int(nOpt);
       if (roll < 0.72) {
         const clerk = r.chance(0.85) ? designated[i] : r.pick(this.clerks);
-        const grade = r.chance(0.6) ? 1 : 0;
+        const grade = r.chance(0.6) ? 2 : 1; // seat grade = Apostille grade + 1 (0 is attested)
         const req = sha256('req', caseKey, String(i), clerk, String(court));
         this.emit([{ name: 'SealedAnswerPosted', data: {
-          case: caseKey, seat: i, court, clerk, designated: clerk === designated[i], template: t.key, option, grade, notary: keyFrom('notary', grade),
+          case: caseKey, ...seatArg(i), clerk, designated: clerk === designated[i], template: t.key, option, grade, notary: keyFrom('notary', grade),
           batch_seq: BigInt(this.n), leaf_index: i, leaf: sha256('leaf', req), before_slot: BigInt(this.c.slotNow), witnessed: true,
           request_commit: req, response_commit: sha256('resp', req), model_reported_hash: sha256(`${t.model}-v${r.int(2)}`), reasons_hash: sha256('why', req), usage_in: 900, usage_out: 60,
         } }]);
         this.clerkAcc[clerk].answered++;
-        if (grade >= 1) this.counters.seats_sealed_a++; else this.counters.seats_sealed_b++;
+        if (grade >= 2) this.counters.seats_sealed_a++; else this.counters.seats_sealed_b++;
         seats[i] = { option, kind: 'sealed', clerk, grade };
         if (r.chance(0.06)) {
-          this.emit([{ name: 'CherryPickProven', data: { case: caseKey, seat: i, court, clerk, prover: keyFrom('hunter'), counted_leaf: sha256('leaf', req), earlier_leaf: sha256('early', req), earlier_notary: keyFrom('notary', grade), earlier_batch_seq: BigInt(Math.max(0, this.n - 1)), earlier_leaf_index: 0, to_prover: 50_000_000n, to_fund: 50_000_000n } }]);
+          this.emit([{ name: 'CherryPickProven', data: { case: caseKey, ...seatArg(i), clerk, prover: keyFrom('hunter'), counted_leaf: sha256('leaf', req), earlier_leaf: sha256('early', req), earlier_notary: keyFrom('notary', grade), earlier_batch_seq: BigInt(Math.max(0, this.n - 1)), earlier_leaf_index: 0, to_prover: 50_000_000n, to_fund: 50_000_000n } }]);
           this.clerkAcc[clerk].cheats++;
           this.counters.cheats++;
           this.expect.voids++;
@@ -161,19 +164,19 @@ export class World {
       } else if (roll < 0.86) {
         const [a, b] = [r.pick(this.clerks), r.pick(this.clerks)];
         const pair = a === b ? [a, this.clerks[(this.clerks.indexOf(a) + 1) % this.clerks.length]] : [a, b];
-        for (const k of pair) this.emit([{ name: 'AttestedClerkDrawn', data: { case: caseKey, seat: i, court, clerk: k, third: false } }]);
-        for (const k of pair) this.emit([{ name: 'AttestedCommitted', data: { case: caseKey, seat: i, court, clerk: k, commit: sha256('commit', caseKey, k) } }]);
+        for (const k of pair) this.emit([{ name: 'AttestedClerkDrawn', data: { case: caseKey, ...seatArg(i), clerk: k, third: false } }]);
+        for (const k of pair) this.emit([{ name: 'AttestedCommitted', data: { case: caseKey, ...seatArg(i), clerk: k, commit: sha256('commit', caseKey, k) } }]);
         const miss = r.chance(0.1);
-        if (!miss) for (const k of pair) this.emit([{ name: 'AttestedRevealed', data: { case: caseKey, seat: i, court, clerk: k, option, reasons_hash: sha256('why', k) } }]);
+        if (!miss) for (const k of pair) this.emit([{ name: 'AttestedRevealed', data: { case: caseKey, ...seatArg(i), clerk: k, option, reasons_hash: sha256('why', k) } }]);
         if (miss) {
-          this.emit([{ name: 'AttestedSettled', data: { case: caseKey, seat: i, court, outcome: 2, option: 255, missed: pair, to_fund: 100_000n, ...this.crank } }]);
+          this.emit([{ name: 'AttestedSettled', data: { case: caseKey, ...seatArg(i), outcome: 2, option: 255, missed: pair, to_fund: 100_000n, ...this.crank } }]);
           this.expect.misses += 2; this.expect.voids++;
           seats[i] = { option: null, kind: 'void' };
         } else {
-          this.emit([{ name: 'AttestedSettled', data: { case: caseKey, seat: i, court, outcome: 0, option, missed: [], to_fund: 0n, ...this.crank } }]);
+          this.emit([{ name: 'AttestedSettled', data: { case: caseKey, ...seatArg(i), outcome: 0, option, missed: [], to_fund: 0n, ...this.crank } }]);
           this.counters.seats_attested++;
           for (const k of pair) this.clerkAcc[k].answered++;
-          seats[i] = { option, kind: 'attested', clerk: pair[0], grade: 254 };
+          seats[i] = { option, kind: 'attested', clerk: pair[0], grade: 0 };
         }
         this.expect.crank += this.crank.crank_fee;
       }
@@ -181,7 +184,7 @@ export class World {
     // pay counted seats
     seats.forEach((s, i) => {
       if (s && (s.kind === 'sealed' || s.kind === 'attested')) {
-        this.emit([{ name: 'SeatPaid', data: { case: caseKey, seat: i, court, clerk: s.clerk, amount: 2_000_000n } }]);
+        this.emit([{ name: 'SeatPaid', data: { case: caseKey, ...seatArg(i), clerk: s.clerk, amount: 2_000_000n } }]);
         this.counters.lamports_to_clerks += 2_000_000n;
       }
     });
@@ -191,7 +194,7 @@ export class World {
   static tally(seats, nOpt, standard) {
     const w = new Array(6).fill(0);
     let seated = 0, lowest = 255;
-    for (const s of seats) if (s && s.option !== null) { w[s.option]++; seated++; lowest = Math.min(lowest, s.grade ?? 254); }
+    for (const s of seats) if (s && s.option !== null) { w[s.option]++; seated++; lowest = Math.min(lowest, s.grade ?? 0); }
     const top = w.indexOf(Math.max(...w));
     const need = standard === 0 ? Math.floor(seated / 2) + 1 : standard === 1 ? Math.ceil((2 * seated) / 3) : seated;
     const ok = seated > 0 && w[top] >= need && w.filter(x => x === w[top]).length === 1;

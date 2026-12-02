@@ -3,13 +3,22 @@
    indexer started late, or a test feeds a slice) makes a stub marked `partial`, never a crash.
    Codes (unless the IDL defines enums, whose variant names are accepted the same way):
      standard 0 balance, 1 clear, 2 beyond · mode 0 sealed, 1 sealed_or_attested, 2 attested ·
-     finding status 1 provisional, 2 final, 3 overturned, 4 no_finding · grade 0 B, 1 A, 2 A+ (Apostille), 254 attested ·
+     finding status 1 provisional, 2 final, 3 overturned, 4 no_finding · grade 0 attested, 1 sealed B, 2 sealed A, 3 sealed A+
+     (Apostille grade + 1) · seat codes 0..8 bench seats, 16..24 Full Court seats (an explicit `court` flag also works) ·
      attested outcome 0 voted, 1 split, 2 void · refund reason 1 unanswered seats, 2 expired, 3 review deposit · option 255 none */
 
 export const STANDARD = ['balance', 'clear', 'beyond'];
 export const MODE = ['sealed', 'sealed_or_attested', 'attested'];
 export const STATUS = { 1: 'provisional', 2: 'final', 3: 'overturned', 4: 'no_finding' };
-export const GRADE = { 0: 'B', 1: 'A', 2: 'A+', 254: 'attested' };
+export const GRADE = { 0: 'attested', 1: 'B', 2: 'A', 3: 'A+' };
+export const ATTESTED = 0;
+export const COURT_BASE = 16;
+/** (index, court) from a seat code (0..8 bench, 16..24 Full Court) or an explicit court flag */
+export function seatCode(d) {
+  const code = Number(d.seat ?? 0);
+  if (code >= COURT_BASE) return [code - COURT_BASE, true];
+  return [code, !!d.court];
+}
 export const OUTCOME = ['voted', 'split', 'void'];
 export const REFUND = { 1: 'unanswered', 2: 'expired', 3: 'review_deposit' };
 export const NONE = 255;
@@ -153,7 +162,7 @@ const H = {
   },
   SealedAnswerPosted(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
-    const seat = seatOf(c, d.seat, !!d.court);
+    const seat = seatOf(c, ...seatCode(d));
     Object.assign(seat, {
       status: 'sealed', kind: 'sealed', clerk: d.clerk, template: d.template, option: opt(d.option), grade: d.grade,
       receipt: { notary: d.notary, batch_seq: String(d.batch_seq), leaf_index: d.leaf_index, leaf: hexOf(d.leaf), before_slot: String(d.before_slot), witnessed: !!d.witnessed },
@@ -162,33 +171,33 @@ const H = {
     });
     const k = clerkOf(s, d.clerk, ctx);
     k.answered++; if (d.designated) k.on_time++; k.last_slot = ctx.slot;
-    if (Number(d.grade) >= 1 && Number(d.grade) !== 254) s.counters.seats_sealed_a++; else s.counters.seats_sealed_b++;
+    if (Number(d.grade) >= 2) s.counters.seats_sealed_a++; else s.counters.seats_sealed_b++;
   },
   AttestedClerkDrawn(s, d, ctx) {
-    const seat = seatOf(caseOf(s, d.case, ctx), d.seat, !!d.court);
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
     seat.kind = 'attested';
     if (!seat.attested.find(a => a.clerk === d.clerk)) seat.attested.push({ clerk: d.clerk, third: !!d.third, commit: null, option: null, reasons_hash: null, drawn_slot: ctx.slot });
   },
   AttestedCommitted(s, d, ctx) {
-    const seat = seatOf(caseOf(s, d.case, ctx), d.seat, !!d.court);
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
     seat.kind = 'attested';
     let a = seat.attested.find(x => x.clerk === d.clerk);
     if (!a) { a = { clerk: d.clerk, third: false, commit: null, option: null, reasons_hash: null }; seat.attested.push(a); }
     a.commit = hexOf(d.commit); a.commit_slot = ctx.slot;
   },
   AttestedRevealed(s, d, ctx) {
-    const seat = seatOf(caseOf(s, d.case, ctx), d.seat, !!d.court);
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
     let a = seat.attested.find(x => x.clerk === d.clerk);
     if (!a) { a = { clerk: d.clerk, third: false, commit: null }; seat.attested.push(a); }
     a.option = opt(d.option); a.reasons_hash = hexOf(d.reasons_hash); a.reveal_slot = ctx.slot;
   },
   AttestedSettled(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
-    const seat = seatOf(c, d.seat, !!d.court);
+    const seat = seatOf(c, ...seatCode(d));
     const outcome = named(d.outcome, OUTCOME);
     seat.kind = 'attested';
     if (outcome === 'voted') {
-      seat.status = 'attested'; seat.option = opt(d.option); seat.grade = 254; seat.posted_slot = ctx.slot; seat.sig = ctx.sig;
+      seat.status = 'attested'; seat.option = opt(d.option); seat.grade = ATTESTED; seat.posted_slot = ctx.slot; seat.sig = ctx.sig;
       s.counters.seats_attested++;
       for (const a of seat.attested) if (a.option === seat.option) { const k = clerkOf(s, a.clerk, ctx); k.answered++; k.attested++; }
     } else if (outcome === 'split') seat.status = 'split';
@@ -199,7 +208,7 @@ const H = {
   },
   CherryPickProven(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
-    const seat = seatOf(c, d.seat, !!d.court);
+    const seat = seatOf(c, ...seatCode(d));
     const was = seat.status;
     seat.status = 'void'; seat.void_reason = 'cherry_pick';
     seat.cherry_pick = { prover: d.prover, counted_leaf: hexOf(d.counted_leaf), earlier_leaf: hexOf(d.earlier_leaf), earlier_notary: d.earlier_notary, earlier_batch_seq: String(d.earlier_batch_seq), earlier_leaf_index: d.earlier_leaf_index, to_prover: String(d.to_prover), to_fund: String(d.to_fund), slot: ctx.slot, sig: ctx.sig };
@@ -211,7 +220,7 @@ const H = {
   },
   SeatPaid(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
-    const seat = seatOf(c, d.seat, !!d.court);
+    const seat = seatOf(c, ...seatCode(d));
     add(seat, 'paid', d.amount);
     add(clerkOf(s, d.clerk, ctx), 'earned', d.amount);
     add(c.money, 'paid_to_clerks', d.amount);

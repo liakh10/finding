@@ -10,6 +10,7 @@ import { txEvents, programInstructions } from './events.mjs';
 import { Comparer, compareConfig, compareCase, compareFinding, compareClerk } from './compare.mjs';
 import { findPda, fromB58, dec, jsonReplacer } from './bytes.mjs';
 import { pick } from './compare.mjs';
+import { parseRecordAccount, parseAnswerPayload, answerView, isRecordAccount } from './layouts.mjs';
 
 /** PDA seeds (CONTRACT §1 notes; the program's IDL `pda` entries win when present) */
 export const SEEDS = {
@@ -48,6 +49,7 @@ export class Indexer {
     this.state = this.load();
     this.rent = new Map();
     this.touched = { cases: new Set(), clerks: new Set(), records: new Set() };
+    this.answersDir = stateFile ? path.join(path.dirname(stateFile), 'answers') : null;
   }
 
   load() {
@@ -85,6 +87,7 @@ export class Indexer {
     if (!tx || tx.meta?.err) return 0;
     const slot = tx.slot;
     const touched = this.touched;
+    const posts = [];
     // text first: `ask` args or Record chunks in this transaction, keyed by the case / record account
     for (const ix of programInstructions(tx, this.programId, this.coder)) {
       const acc = Object.fromEntries(ix.accounts.map((n, i) => [n, ix.keys[i]]));
@@ -93,6 +96,8 @@ export class Indexer {
         if (t && acc.case) (this.pendingText ||= new Map()).set(acc.case, t);
       }
       if (/record/.test(ix.name) && acc.record) touched.records.add(acc.record);
+      if (/answer.*chunk|chunk.*answer/.test(ix.name)) this.chunk(acc, ix.args);
+      if (/^post_sealed|^prove_cherry/.test(ix.name)) posts.push({ acc, args: ix.args, name: ix.name });
     }
     let n = 0;
     for (const ev of txEvents(tx, this.programId, this.coder)) {
@@ -102,9 +107,49 @@ export class Indexer {
       if (d.clerk) touched.clerks.add(d.clerk);
       if (ev.name === 'CaseAsked' && this.pendingText?.has(d.case)) { this.state.cases[d.case].text = this.pendingText.get(d.case); this.pendingText.delete(d.case); }
       if (Array.isArray(d.clerks)) d.clerks.forEach(k => touched.clerks.add(k));
+      if (ev.name === 'SealedAnswerPosted') this.attachAnswer(d, posts, sig);
       n++;
     }
     return n;
+  }
+
+  /* answer payloads, rebuilt from write_answer_chunk data (devx's bundle needs receipt, proof and response bytes) */
+  bufferKey(acc) { return acc.answer ?? acc.buffer ?? acc.answer_buffer ?? null; }
+  chunk(acc, args) {
+    const key = this.bufferKey(acc);
+    const data = args.data ?? args.bytes ?? args.chunk;
+    const off = Number(args.offset ?? args.at ?? 0);
+    if (!key || !data) return;
+    const b = (this.buffers ||= new Map()).get(key) || { parts: [] };
+    b.parts.push([off, Uint8Array.from(data)]);
+    this.buffers.set(key, b);
+  }
+  assemble(key) {
+    const b = this.buffers?.get(key);
+    if (!b) return null;
+    const len = Math.max(...b.parts.map(([o, d]) => o + d.length));
+    const out = new Uint8Array(len);
+    for (const [o, d] of b.parts) out.set(d, o);
+    return out;
+  }
+  attachAnswer(d, posts, sig) {
+    const post = posts.find(p => p.name.startsWith('post_sealed') && (!p.acc.case || p.acc.case === d.case)) || null;
+    const key = post && this.bufferKey(post.acc);
+    let payload = key ? this.assemble(key) : null;
+    if (!payload) return;
+    if (payload.length >= 80 && Buffer.from(payload.subarray(0, 8)).toString('latin1') === 'FOFANS01') payload = payload.subarray(80); // chunks counted from the account start
+    try {
+      const a = parseAnswerPayload(payload);
+      if (this.answersDir) {
+        const f = path.join(this.answersDir, `${d.case}.json`);
+        let cur = {};
+        try { cur = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* first */ }
+        cur[String(d.seat)] = { ...answerView(a), sig, clerk: d.clerk };
+        fs.mkdirSync(this.answersDir, { recursive: true });
+        fs.writeFileSync(f, JSON.stringify(cur));
+      }
+      this.buffers.delete(key);
+    } catch { /* a malformed payload: the program would have refused it; keep nothing */ }
   }
 
   async poll({ compare = true } = {}) {
@@ -130,13 +175,14 @@ export class Indexer {
   /** Record text for cases that still lack it: the Record account by address (once), while it exists */
   async texts() {
     const need = Object.values(this.state.cases).filter(c => !c.text && c.record && !c.text_tried);
-    if (!need.length || !this.coder.accounts.has('Record')) return;
+    if (!need.length) return;
     const accs = await this.rpc.accounts(need.map(c => c.record));
     need.forEach((c, i) => {
       c.text_tried = true;
       const a = accs[i];
       if (!a || a.owner !== this.programId) return;
-      try { c.text = recordText(this.coder.account('Record', a.data)); } catch { /* not a Record */ }
+      if (isRecordAccount(a.data)) { const r = parseRecordAccount(a.data); if (r) c.text = { question: r.question, options: r.options, record: r.record }; return; }
+      if (this.coder.accounts.has('Record')) { try { c.text = recordText(this.coder.account('Record', a.data)); } catch { /* not a Record */ } }
     });
   }
 
