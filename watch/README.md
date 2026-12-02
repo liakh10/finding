@@ -3,19 +3,24 @@
 Two watchers over the indexer's state (`../indexer`), read-only unless told to prove.
 
 ## The cherry-pick hunter (`hunt`)
-SPEC trust point 3: a seat counts only the earliest sealed answer under its request commit. The hunter reads Apostille's public log
-store (a local `log/.data` directory or an HTTP mirror; Apostille CONTRACT §6) once per closed batch into a receipt index by
-`request_commit` (`lib/receipts.mjs`), reads each notary's BatchLog ring and Epoch accounts by address (`lib/apostille-chain.mjs`,
-snapshots kept so an epoch hop can be rebuilt after a batch leaves the ring), and for every counted sealed seat looks for another
-receipt under the same commit with a different response commit that came earlier (same notary: smaller (seq, index); other notary:
-its batch posted before the counted one). Evidence = receipt bytes + inclusion path, checked against the on-chain root
-(`lib/hunter.mjs`). Policy: an earlier receipt with flags bit5 (upstream error: non-2xx, error event, cut stream) is an honest retry
-and never used (`--include-errors` overrides); another provider, endpoint or model under the same commit is never evidence.
+SPEC trust point 3, program vectors v2: with salt v2 a clerk has exactly one request commit per seat, so any other sealed receipt
+under a counted seat's commit is a redraw by that clerk. The hunter reads Apostille's public log store (a local `log/.data`
+directory or an HTTP mirror; Apostille CONTRACT §6) once per closed batch into a receipt index by `request_commit`
+(`lib/receipts.mjs`), reads each notary's BatchLog ring and Epoch accounts by address (`lib/apostille-chain.mjs`, ring snapshots kept
+so an epoch hop can be rebuilt after a batch leaves the ring), checks every extra receipt against the on-chain batch root and sorts
+it (`lib/hunter.mjs`, no ordering, FF-04):
+- **streamed** (bit0): slashable by itself (a counted seat is never streamed);
+- **different letter**: slashable when the response bytes are in the store's opt-in `published.jsonl`;
+- **same letter**: nothing;
+- **redraw**: the bytes are unknown; reported (and shown on `/state/cases/:case` as `redraws`), provable only if the program adopts
+  the proposed `void_redraw` kind (BOARD 2026-12-02).
+Never evidence: bit5 (upstream error, an honest retry; `--include-errors` overrides), another provider/endpoint/model, a batch whose
+stored leaves do not hash to the on-chain root, a batch not on chain yet (pending).
 ```sh
 node bin/watch.mjs hunt --state ../indexer/.data/state.json --log ../../apostille/log/.data --rpc http://127.0.0.1:34899 --once
 node bin/watch.mjs hunt ... --prove --key ~/.config/finding/watch.json   # sends prove_cherry_pick (local validators only)
 ```
-Report: `.data/hunt.json` (found, pending, skipped with reasons).
+Report: `.data/hunt.json` (found, redraws, pending, skipped with reasons).
 
 ## The review watcher (`rerun`)
 Reruns a deterministic sample of counted sealed seats of provisional findings still open to review, on the seat's exact template and
@@ -29,7 +34,7 @@ ANTHROPIC_API_KEY_FILE=~/.config/anthropic/api_key node bin/watch.mjs rerun --no
 ```
 
 ## Tests
-`npm test`: earliness rules, the hunter on a synthetic Apostille store (lucky draw found and its path verified against the on-chain
-root, honest 529 retry skipped, later re-draws and repeats ignored, cross-notary by posted slot, unposted batch pending, withheld
-data refused, another model never evidence, void seats not hunted), the ring parser and an epoch hop rebuilt from snapshots
+`npm test`: the hunter on a synthetic Apostille store (a redraw found with no ordering and its path verified against the on-chain
+root, a streamed receipt slashable, published bytes deciding different vs same letter, an honest 529 retry skipped, repeats ignored,
+cross-notary, unposted batch pending, withheld data refused, another model never evidence, void seats not hunted), the ring parser and an epoch hop rebuilt from snapshots
 (batch leaf equal to the vendored Apostille reference), and the review watcher (sample, flags, daily budget stop).

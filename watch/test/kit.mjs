@@ -40,7 +40,7 @@ export function stateWith(seats) {
   const cases = {};
   for (const s of seats) {
     const c = cases[s.case] ||= { case: s.case, seats: [], review: null };
-    c.seats[s.seat] = { seat: s.seat, status: s.status ?? 'sealed', clerk: s.clerk ?? keyOf('clerk'), template: keyOf('t'), request_commit: s.request_commit, response_commit: s.response_commit, receipt: { notary: s.notary, batch_seq: String(s.batch_seq), leaf_index: s.leaf_index, leaf: s.leaf, before_slot: String(s.before_slot) }, posted_slot: s.before_slot + 5 };
+    c.seats[s.seat] = { seat: s.seat, option: s.option ?? 0, status: s.status ?? 'sealed', clerk: s.clerk ?? keyOf('clerk'), template: keyOf('t'), request_commit: s.request_commit, response_commit: s.response_commit, receipt: { notary: s.notary, batch_seq: String(s.batch_seq), leaf_index: s.leaf_index, leaf: s.leaf, before_slot: String(s.before_slot) }, posted_slot: s.before_slot + 5 };
   }
   for (const c of Object.values(cases)) c.seats = Array.from(c.seats, (x, i) => x ?? { seat: i, status: 'open' });
   return { cases };

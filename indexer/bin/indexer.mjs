@@ -24,7 +24,7 @@ const logSpec = opt('apostille-log', process.env.APOSTILLE_LOG || null);
 
 if (opt('serve', false)) {
   const port = opt('serve') === true ? 5955 : Number(opt('serve'));
-  await serve({ file: stateFile, port, log: m => console.error(m) });
+  await serve({ file: stateFile, port, log: m => console.error(m), huntFile: opt('hunt', path.join(here, '../../watch/.data/hunt.json')) });
   console.log(`/state/* on 127.0.0.1:${port}`);
 }
 const interval = Number(opt('interval', 2000));

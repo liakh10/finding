@@ -21,6 +21,7 @@ const opt = (k, d) => { const i = args.indexOf(`--${k}`); if (i < 0) return d; c
 const data = opt('data', path.join(here, '../.data'));
 fs.mkdirSync(data, { recursive: true });
 const write = (f, v) => { const p = path.join(data, f); fs.writeFileSync(`${p}.tmp`, JSON.stringify(v, jsonReplacer, 1)); fs.renameSync(`${p}.tmp`, p); };
+const hexEv = e => ({ ...e, receipt: Buffer.from(e.receipt).toString('hex'), proof: e.proof.map(p => Buffer.from(p).toString('hex')), response: e.response ? Buffer.from(e.response).toString('base64') : undefined, epoch: e.epoch ? { ...e.epoch, signers_hash: Buffer.from(e.epoch.signers_hash).toString('hex'), path: e.epoch.path.map(p => Buffer.from(p).toString('hex')) } : null });
 const readState = () => JSON.parse(fs.readFileSync(opt('state', path.join(here, '../../indexer/.data/state.json')), 'utf8'));
 if (fs.existsSync(path.join(here, '../../../_x/flagship4/STOP'))) { console.error('STOP file present'); process.exit(1); }
 
@@ -42,9 +43,10 @@ if (cmd === 'hunt') {
     index.save();
     const r = await hunt({ state, index, apostille, store: index.store, includeErrors: !!opt('include-errors', false), done: new Set(done) });
     fs.writeFileSync(path.join(data, 'rings.json'), JSON.stringify(snaps));
-    write('hunt.json', { at_slot: state.head_slot ?? state.slot, receipts: index.data.count, seats: countedSeats(state).length, found: r.found.map(f => ({ ...f, evidence: { ...f.evidence, receipt: Buffer.from(f.evidence.receipt).toString('hex'), proof: f.evidence.proof.map(p => Buffer.from(p).toString('hex')) } })), pending: r.pending, skipped: r.skipped.slice(0, 200) });
+    write('hunt.json', { at_slot: state.head_slot ?? state.slot, receipts: index.data.count, seats: countedSeats(state).length, found: r.found.map(f => ({ ...f, evidence: hexEv(f.evidence) })), redraws: r.redraws.map(d => ({ ...d, evidence: hexEv(d.evidence) })), pending: r.pending, skipped: r.skipped.slice(0, 200) });
+    for (const d of r.redraws) console.log(`redraw: case ${d.case} seat ${d.seat}: another sealed answer ${d.notary}/${d.seq}/${d.index} (bytes not published)`);
     for (const f of r.found) {
-      console.log(`cherry-pick: case ${f.case} seat ${f.seat}: earlier ${f.earlier.notary}/${f.earlier.seq}/${f.earlier.index}`);
+      console.log(`cherry-pick (${f.kind}): case ${f.case} seat ${f.seat}: ${f.other.notary}/${f.other.seq}/${f.other.index}`);
       if (prover) {
         try { const sig = await prover.proveCherryPick({ rpcUrl: rpc.urls[0], keyFile: opt('key'), finding: f }); console.log(`proven: ${sig}`); done.push(f.id); fs.writeFileSync(doneFile, JSON.stringify(done)); }
         catch (e) { console.error(`prove ${f.id}: ${e.message}`); }

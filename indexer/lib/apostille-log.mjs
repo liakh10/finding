@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sha256, concat, dec, b58, hex } from './bytes.mjs';
 
-const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/\d{1,20}\/(receipts\.bin|leaves\.bin|head\.json)$/;
+const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/\d{1,20}\/(receipts\.bin|leaves\.bin|head\.json|published\.jsonl)$/;
 const batchPath = (notary, seq, file) => `${notary}/${BigInt(seq).toString()}/${file}`;
 
 export class DirStore {
