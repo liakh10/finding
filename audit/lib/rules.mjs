@@ -176,3 +176,22 @@ export function courtSplit(seatFees) {
   const r = fof.caseFees({ seat_fees: [seatFees], court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: false, callback: false });
   return { court: Number(r.court_fee), toFund: Number(r.to_review_fund), toTreasury: Number(r.to_treasury) };
 }
+
+// ---- the program's Rust constants (state.rs, the launch build: not the `quick` floors) ----
+export const STATE_RS = new URL('../../program/programs/finding/src/state.rs', import.meta.url);
+export function rustState() {
+  let src = '';
+  try { src = fs.readFileSync(STATE_RS, 'utf8'); } catch { return null; }
+  const launch = src.slice(src.indexOf('pub fn launch()'), src.indexOf('pub fn valid('));
+  const num = (re, text = launch) => { const m = text.match(re); return m ? Number(m[1].replace(/_/g, '')) : undefined; };
+  const field = name => num(new RegExp(`\\b${name}:\\s*([0-9_]+),`));
+  const floorsMod = src.slice(src.indexOf('#[cfg(not(feature = "quick"))]'), src.indexOf('#[cfg(feature = "quick")]'));
+  return {
+    src,
+    designated_slots: field('designated_slots'), min_answer_slots: field('min_answer_slots'), max_answer_slots: field('max_answer_slots'),
+    max_review_slots: field('max_review_slots'), exit_slots: field('exit_slots'), reveal_slots: field('reveal_slots'),
+    floor_designated: num(/pub const DESIGNATED: u64 = ([0-9_]+);/, floorsMod), floor_answer: num(/pub const ANSWER: u64 = ([0-9_]+);/, floorsMod),
+    floor_answer_witnessed: num(/pub const ANSWER_WITNESSED: u64 = ([0-9_]+);/, floorsMod),
+    roll_page: num(/pub const ROLL_PAGE: usize = ([0-9_]+);/, src), roll_pages: num(/pub const ROLL_PAGES: u16 = ([0-9_]+);/, src),
+  };
+}
