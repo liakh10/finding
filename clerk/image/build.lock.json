@@ -1,0 +1,6 @@
+{
+ "image": "ghcr.io/liakh10/finding-clerk@sha256:a7b56e910a09ff4e5cbe6a89b2b7f9f9e4beef3efcc1cf56c3e3633d60e29cf8",
+ "image_digest": "sha256:a7b56e910a09ff4e5cbe6a89b2b7f9f9e4beef3efcc1cf56c3e3633d60e29cf8",
+ "config_digest": "sha256:ca27eaf209b78ec91a82e7fe9d148e969f3500c87dc4f4ab42c2600f7be26284",
+ "app_layer_digest": "sha256:006b2d04ef1faad35ef764714701af49aed3bc382fb5b7ad2859d14948ddfeec"
+}
