@@ -8,9 +8,9 @@
  },
  "tags": {
   "record": "FOF-RECORD-1",
-  "salt": "FOF-SALT-1",
+  "salt": "FOF-SALT-2",
   "commit": "FOF-COMMIT-1",
-  "template": "FOF-TEMPLATE-1",
+  "template": "FOF-TEMPLATE-2",
   "req": "APOSTILLE-REQ-1",
   "resp": "APOSTILLE-RESP-1"
  },
@@ -44,10 +44,11 @@
    "model": "claude-haiku-5-5",
    "max_tokens": 400,
    "prefix": "{\"body\":{\"max_tokens\":400,\"messages\":[{\"content\":\"",
-   "suffix": "\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"system\":\"You are one seat of a bench of AI models deciding a stated case. Answer only from the user message. Reply with one JSON object and nothing else: {\\\"finding\\\":\\\"<letter>\\\",\\\"reasons\\\":\\\"<at most 120 words>\\\"}.\",\"temperature\":0},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+   "suffix": "\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\",\"system\":\"You are one seat of a bench of AI models deciding a stated case. Answer only from the user message. Reply with one JSON object and nothing else: {\\\"finding\\\":\\\"<letter>\\\",\\\"reasons\\\":\\\"<at most 120 words>\\\"}.\"},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
    "locator": "\"content\":[{\"text\":\"",
    "stop_ok": "\"stop_reason\":\"end_turn\"",
-   "hash": "8ee0f474e271c2b68faee4b67b9a29cd0ff3ba972a37464139dc9c1222106686",
+   "close": ",\"type\":\"text\"}",
+   "hash": "aff27ce2a28c48a08e648e10749cb86038939437f9816b50ed0ffb9df0ca3ecf",
    "model_hash": "26f6cf65acbd60862113d9e31ae957c4adf5fb966ae79f33a6fa8ac45e228e41"
   },
   {
@@ -60,7 +61,8 @@
    "suffix": "\",\"role\":\"user\"}],\"model\":\"gpt-test-mini\",\"temperature\":0},\"endpoint\":\"chat.completions\",\"headers\":{},\"model\":\"gpt-test-mini\",\"provider\":\"openai\",\"query\":{},\"v\":1}",
    "locator": "\"content\":\"",
    "stop_ok": "\"finish_reason\":\"stop\"",
-   "hash": "df75cee9c982864549a8c6eb452c74770ee535c060f811644e75385ed92dd191",
+   "close": ",\"r",
+   "hash": "5a9de4a99c22b66d416cca50087b91a5fba0414289e9101eb05156e4b3c57239",
    "model_hash": "f1fa1cef075eb73c7fac0ba8e948885479ce87e299ab891aa0594b262cca932f"
   },
   {
@@ -73,7 +75,8 @@
    "suffix": "\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":400,\"temperature\":0},\"systemInstruction\":{\"parts\":[{\"text\":\"You are one seat of a bench of AI models deciding a stated case. Answer only from the user message. Reply with one JSON object and nothing else: {\\\"finding\\\":\\\"<letter>\\\",\\\"reasons\\\":\\\"<at most 120 words>\\\"}.\"}]}},\"endpoint\":\"google.generateContent\",\"headers\":{},\"model\":\"gemini-test-flash\",\"provider\":\"google\",\"query\":{},\"v\":1}",
    "locator": "\"parts\":[{\"text\":\"",
    "stop_ok": "\"finishReason\":\"STOP\"",
-   "hash": "56776ef40afd877aafad8358b748a190ddc21694568ba5c96a6c7030a76a387a",
+   "close": "}",
+   "hash": "4e3fbe528a5b5204462b2df82c168fb38468fb1d21b52183d97b303db91d46a9",
    "model_hash": "85728de84878bb9f29ad3debfd64448bfe82668b370c1effb5d72f76fc2bb6b4"
   }
  ],
@@ -100,11 +103,13 @@
     "seat": 0,
     "template": "anthropic messages",
     "clerk": "8745508177239543e0d4dc976d0917f20962fa0411390756e322c6a6ac48d333",
-    "salt": "f72bba736c5780e2c8bdf10437e301785b6c8b625b35ed8dcb13971834d40790",
-    "canonical_request_len": 1471,
-    "request_commit": "c2e4c29dda542bd72e000e8bfdee5d92f2bcbb65897d47387efff3a9b9adbc78",
+    "secret": "ad5c074f228b5a937a17ca86196eb0899cb8e4a57da3080ccf1903ebcb12cf09",
+    "salt": "2704c6ac1e1168149a94584d0414168bf7f378ccf8fae8a0d06b4433b4c8b35b",
+    "salt_hash": "fb897e29d56645d8a9b866c121f2310aae69f9ae6d393ed7041affd8c2a89d84",
+    "canonical_request_len": 1455,
+    "request_commit": "4218cc0d0d1c945ed7d3c30891a18c57d8ea56a148bf8ed9003374fcea1c0004",
     "response_utf8": "{\"body\":{\"content\":[{\"text\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"The record shows the final report published in week 12 and the reviewer confirmed it as complete.\\\"}\",\"type\":\"text\"}],\"id\":\"msg_vec\",\"model\":\"claude-haiku-5-5-20261015\",\"role\":\"assistant\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":512,\"output_tokens\":60}},\"status\":200,\"v\":1}",
-    "response_commit": "01c5ee7390c1a046f0f7c106b55050515706be88b62811f4d3812b893a97ee5f",
+    "response_commit": "2306f607b5018b78293381fb7b7207b555f7a314f38253ecebc79040ef0c8a78",
     "answer": {
      "option": 0,
      "letter": "A",
@@ -117,11 +122,13 @@
     "seat": 1,
     "template": "openai chat completions",
     "clerk": "8745508177239543e0d4dc976d0917f20962fa0411390756e322c6a6ac48d333",
-    "salt": "e7a27c881edcc2354090bb40806d9156ba78465a03616b4a7b84da0768d29c22",
+    "secret": "ad5c074f228b5a937a17ca86196eb0899cb8e4a57da3080ccf1903ebcb12cf09",
+    "salt": "4e238f53906e000b377e70aafdcfbaaa70e5db21cde4d23ecf4778acf3d52be8",
+    "salt_hash": "2085e587487b95210705c45f514ed62c6ba9afa7f135693f441a8d2aa059f143",
     "canonical_request_len": 1458,
-    "request_commit": "8b4eb094f2df0fd53de72504e39e1b31931b96239fcee00e0448d8812d8ccf3e",
+    "request_commit": "d9f2f53cc84f54c80859b09c19f8618796c2f8faa3e901dc67e0fcaf274706bc",
     "response_utf8": "{\"body\":{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"logprobs\":null,\"message\":{\"content\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"The record shows the final report published in week 12 and the reviewer confirmed it as complete.\\\"}\",\"refusal\":null,\"role\":\"assistant\"}}],\"id\":\"chatcmpl-vec\",\"model\":\"gpt-test-mini-2026-10-01\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":60,\"prompt_tokens\":512}},\"status\":200,\"v\":1}",
-    "response_commit": "bcde4d600ac6195edfc63330004deb233534269caeb8e15d4a82ee2100869674",
+    "response_commit": "b648ce21fb07c110fad8df86273862f5f0e6bebdafea1b4a1454b0f468d6efd3",
     "answer": {
      "option": 0,
      "letter": "A",
@@ -134,11 +141,13 @@
     "seat": 2,
     "template": "google generateContent",
     "clerk": "8745508177239543e0d4dc976d0917f20962fa0411390756e322c6a6ac48d333",
-    "salt": "72c65947f4fbbe13f796404cac289119d7051e917a6ffb8b81f2f648e0aad00b",
+    "secret": "ad5c074f228b5a937a17ca86196eb0899cb8e4a57da3080ccf1903ebcb12cf09",
+    "salt": "af088074c03b518aae33be87558509c246ee0870b148d436be4eb8358090042d",
+    "salt_hash": "cd312a9811296d41988b913d808284266af3dc99ae6ca08f191d966f8a317ac8",
     "canonical_request_len": 1481,
-    "request_commit": "ace1b94939f8fb910aae9bcee30c7f06b50f74049294ddde58d1620307cd2a29",
+    "request_commit": "79208c9e23e07764db4f65156808de2cb8b957792ac32900dcde69963c1137bd",
     "response_utf8": "{\"body\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"finding\\\":\\\"B\\\",\\\"reasons\\\":\\\"The log says \\\\\\\"published\\\\\\\", but the reviewer note is undated within week 12; I read it as late.\\\\nSee clause 4.\\\"}\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-test-flash-001\",\"responseId\":\"vec\",\"usageMetadata\":{\"candidatesTokenCount\":60,\"promptTokenCount\":512}},\"status\":200,\"v\":1}",
-    "response_commit": "823dfeb8f5783561a3dc2efde3a2418439e6b6bfb93108106b375b1734952770",
+    "response_commit": "b31c3b43bcd769d289a38ddbb5290e7e3f86c3d70ab8a96cc7edcdabbb913a3f",
     "answer": {
      "option": 1,
      "letter": "B",
@@ -212,6 +221,13 @@
    "n_options": 3,
    "response_utf8": "{\"body\":{\"content\":[{\"text\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"x\\\"}\",\"type\":\"text\"}],\"id\":\"msg_vec\",\"model\":\"claude-haiku-5-5-20261015\",\"role\":\"assistant\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":512,\"output_tokens\":60}},\"error\":{\"type\":\"overloaded_error\"},\"status\":200,\"v\":1}",
    "error": "NotOk"
+  },
+  {
+   "label": "a thought part before the text (Google shape, close \"}\")",
+   "template": "google generateContent",
+   "n_options": 3,
+   "response_utf8": "{\"body\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"finding\\\":\\\"A\\\",\\\"reasons\\\":\\\"x\\\"}\",\"thought\":true},{\"text\":\"{\\\"finding\\\":\\\"B\\\",\\\"reasons\\\":\\\"y\\\"}\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"g\"},\"status\":200,\"v\":1}",
+   "error": "NoAnswer"
   },
   {
    "label": "a non-JSON answer (body_b64)",
@@ -308,6 +324,7 @@
      0
     ],
     "seated": 3,
+    "total": 3,
     "answered": 3,
     "lowest_grade": 1
    }
@@ -346,6 +363,7 @@
      0
     ],
     "seated": 3,
+    "total": 3,
     "answered": 3,
     "lowest_grade": 1
    }
@@ -384,6 +402,7 @@
      0
     ],
     "seated": 3,
+    "total": 3,
     "answered": 3,
     "lowest_grade": 1
    }
@@ -422,6 +441,7 @@
      0
     ],
     "seated": 3,
+    "total": 3,
     "answered": 3,
     "lowest_grade": 1
    }
@@ -460,6 +480,7 @@
      0
     ],
     "seated": 5,
+    "total": 5,
     "answered": 3,
     "lowest_grade": 1
    }
@@ -498,6 +519,7 @@
      0
     ],
     "seated": 2,
+    "total": 3,
     "answered": 2,
     "lowest_grade": 2
    }
@@ -536,12 +558,13 @@
      0
     ],
     "seated": 1,
+    "total": 3,
     "answered": 1,
     "lowest_grade": 2
    }
   },
   {
-   "label": "one seat answered, min 1, beyond",
+   "label": "one seat answered, min 1, beyond: the empty seats count against it (FF-05)",
    "seats": [
     {
      "weight": 1,
@@ -563,8 +586,8 @@
    "min_seats": 1,
    "n_options": 3,
    "result": {
-    "option": 2,
-    "standard_met": true,
+    "option": 255,
+    "standard_met": false,
     "weights": [
      0,
      0,
@@ -574,8 +597,87 @@
      0
     ],
     "seated": 1,
+    "total": 3,
     "answered": 1,
     "lowest_grade": 1
+   }
+  },
+  {
+   "label": "withholding cannot strengthen: 2 of 3 answered agree, beyond fails",
+   "seats": [
+    {
+     "weight": 1,
+     "option": 0,
+     "grade": 2
+    },
+    {
+     "weight": 1,
+     "option": 0,
+     "grade": 2
+    },
+    {
+     "weight": 1,
+     "option": null,
+     "grade": 0
+    }
+   ],
+   "standard": 2,
+   "min_seats": 2,
+   "n_options": 3,
+   "result": {
+    "option": 255,
+    "standard_met": false,
+    "weights": [
+     2,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "seated": 2,
+    "total": 3,
+    "answered": 2,
+    "lowest_grade": 2
+   }
+  },
+  {
+   "label": "2 of 3 answered agree, balance holds over the full weight",
+   "seats": [
+    {
+     "weight": 1,
+     "option": 0,
+     "grade": 2
+    },
+    {
+     "weight": 1,
+     "option": 0,
+     "grade": 2
+    },
+    {
+     "weight": 1,
+     "option": null,
+     "grade": 0
+    }
+   ],
+   "standard": 0,
+   "min_seats": 2,
+   "n_options": 3,
+   "result": {
+    "option": 0,
+    "standard_met": true,
+    "weights": [
+     2,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "seated": 2,
+    "total": 3,
+    "answered": 2,
+    "lowest_grade": 2
    }
   },
   {
@@ -612,6 +714,7 @@
      0
     ],
     "seated": 3,
+    "total": 3,
     "answered": 3,
     "lowest_grade": 0
    }
@@ -670,6 +773,7 @@
      0
     ],
     "seated": 7,
+    "total": 7,
     "answered": 7,
     "lowest_grade": 2
    }
@@ -728,6 +832,7 @@
      0
     ],
     "seated": 7,
+    "total": 7,
     "answered": 7,
     "lowest_grade": 2
    }
@@ -754,8 +859,9 @@
    "to_review_fund": "1080000",
    "to_treasury": "720000",
    "crank_reserve": "40000",
-   "escrow": "18040000",
-   "payer_pays": "19840000"
+   "finding_bond": "18000000",
+   "escrow": "36040000",
+   "payer_pays": "37840000"
   },
   "case_holder_exempt_with_callback": {
    "seat_fees": "18000000",
@@ -763,8 +869,9 @@
    "to_review_fund": "0",
    "to_treasury": "0",
    "crank_reserve": "60000",
-   "escrow": "18060000",
-   "payer_pays": "18060000"
+   "finding_bond": "18000000",
+   "escrow": "36060000",
+   "payer_pays": "36060000"
   },
   "case_odd_rounding": {
    "seat_fees": "1234574",
@@ -772,8 +879,9 @@
    "to_review_fund": "74074",
    "to_treasury": "49383",
    "crank_reserve": "40000",
-   "escrow": "1274574",
-   "payer_pays": "1398031"
+   "finding_bond": "10000000",
+   "escrow": "11274574",
+   "payer_pays": "11398031"
   },
   "review_deposit": {
    "court_fees": "38000000",
@@ -821,6 +929,28 @@
    "bond": 500000000,
    "slash": "50000000"
   },
+  "case_no_review_window": {
+   "seat_fees": "18000000",
+   "court_fee": "1800000",
+   "to_review_fund": "1080000",
+   "to_treasury": "720000",
+   "crank_reserve": "40000",
+   "finding_bond": "0",
+   "escrow": "18040000",
+   "payer_pays": "19840000"
+  },
+  "overturn_paid_by_bond": {
+   "pay": "19080000",
+   "from_bond": "18000000",
+   "from_fund": "1080000",
+   "bond_to_fund": "0"
+  },
+  "overturn_small": {
+   "pay": "3000000",
+   "from_bond": "3000000",
+   "from_fund": "0",
+   "bond_to_fund": "15000000"
+  },
   "attested_pay_2": [
    "4000001",
    "4000000"
@@ -830,6 +960,48 @@
    "2666666",
    "2666666"
   ]
+ },
+ "cherry_pick": [
+  {
+   "label": "a valid answer with another letter",
+   "flags": 0,
+   "letter": 1,
+   "counted": 0,
+   "proves": true
+  },
+  {
+   "label": "the same letter (an honest repeat)",
+   "flags": 0,
+   "letter": 0,
+   "counted": 0,
+   "proves": false
+  },
+  {
+   "label": "an upstream error (bit5)",
+   "flags": 32,
+   "letter": 1,
+   "counted": 0,
+   "proves": false
+  },
+  {
+   "label": "streamed (bit0), any letter",
+   "flags": 1,
+   "letter": 0,
+   "counted": 0,
+   "proves": true
+  },
+  {
+   "label": "unreadable (no letter)",
+   "flags": 0,
+   "letter": null,
+   "counted": 0,
+   "proves": false
+  }
+ ],
+ "salt_inputs": {
+  "domain": "4d5581ff336a408309b1caf6ef5727971549ed34f242e8cdb0a51be517f0ebd6",
+  "program_id": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p",
+  "secret": "ad5c074f228b5a937a17ca86196eb0899cb8e4a57da3080ccf1903ebcb12cf09"
  },
  "attested": {
   "case": "ab47db7c64ed392457916171f5fd13ebdaed8c95e97a3b02ac5857af70b558dd",

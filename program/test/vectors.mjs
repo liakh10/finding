@@ -18,18 +18,18 @@ const key = s => F.sha256('vector key ' + s); // stand-in 32-byte keys (the case
 /* example system text for the vectors (the clerk part owns the real per-template text) */
 const SYSTEM = 'You are one seat of a bench of AI models deciding a stated case. Answer only from the user message. Reply with one JSON object and nothing else: {"finding":"<letter>","reasons":"<at most 120 words>"}.';
 const MAX = 400;
-const tpl = (label, provider, endpoint, model, body, headers, locator, stop_ok) => {
+const tpl = (label, provider, endpoint, model, body, headers, locator, stop_ok, close) => {
   const env = canon.requestEnvelope({ provider, endpoint, model, headers, query: '', body });
   const { prefix, suffix } = F.splitEnvelope(jcs(env));
-  const t = { label, provider, endpoint, provider_id: { anthropic: 1, openai: 2, google: 3, xai: 4, openrouter: 5 }[provider], endpoint_id: { 'anthropic.messages': 1, 'chat.completions': 2, responses: 3, 'google.generateContent': 4 }[endpoint], model, max_tokens: MAX, prefix, suffix, locator: Buffer.from(locator), stop_ok: Buffer.from(stop_ok) };
+  const t = { label, provider, endpoint, provider_id: { anthropic: 1, openai: 2, google: 3, xai: 4, openrouter: 5 }[provider], endpoint_id: { 'anthropic.messages': 1, 'chat.completions': 2, responses: 3, 'google.generateContent': 4 }[endpoint], model, max_tokens: MAX, prefix, suffix, locator: Buffer.from(locator), stop_ok: Buffer.from(stop_ok), close: Buffer.from(close) };
   return t;
 };
 const templates = [
-  tpl('anthropic messages', 'anthropic', 'anthropic.messages', 'claude-haiku-5-5', { model: 'claude-haiku-5-5', max_tokens: MAX, temperature: 0, system: SYSTEM, messages: [{ role: 'user', content: F.SENTINEL }] }, { 'anthropic-version': '2023-06-01' }, '"content":[{"text":"', '"stop_reason":"end_turn"'),
-  tpl('openai chat completions', 'openai', 'chat.completions', 'gpt-test-mini', { model: 'gpt-test-mini', max_completion_tokens: MAX, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: F.SENTINEL }] }, {}, '"content":"', '"finish_reason":"stop"'),
-  tpl('google generateContent', 'google', 'google.generateContent', 'gemini-test-flash', { contents: [{ role: 'user', parts: [{ text: F.SENTINEL }] }], systemInstruction: { parts: [{ text: SYSTEM }] }, generationConfig: { maxOutputTokens: MAX, temperature: 0 } }, {}, '"parts":[{"text":"', '"finishReason":"STOP"'),
+  tpl('anthropic messages', 'anthropic', 'anthropic.messages', 'claude-haiku-5-5', { model: 'claude-haiku-5-5', max_tokens: MAX, system: SYSTEM, messages: [{ role: 'user', content: F.SENTINEL }] }, { 'anthropic-version': '2023-06-01' }, '"content":[{"text":"', '"stop_reason":"end_turn"', ',"type":"text"}'),
+  tpl('openai chat completions', 'openai', 'chat.completions', 'gpt-test-mini', { model: 'gpt-test-mini', max_completion_tokens: MAX, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: F.SENTINEL }] }, {}, '"content":"', '"finish_reason":"stop"', ',"r'),
+  tpl('google generateContent', 'google', 'google.generateContent', 'gemini-test-flash', { contents: [{ role: 'user', parts: [{ text: F.SENTINEL }] }], systemInstruction: { parts: [{ text: SYSTEM }] }, generationConfig: { maxOutputTokens: MAX, temperature: 0 } }, {}, '"parts":[{"text":"', '"finishReason":"STOP"', '}'),
 ];
-const tview = t => ({ label: t.label, provider_id: t.provider_id, endpoint_id: t.endpoint_id, model: t.model, max_tokens: t.max_tokens, prefix: t.prefix.toString('utf8'), suffix: t.suffix.toString('utf8'), locator: t.locator.toString('utf8'), stop_ok: t.stop_ok.toString('utf8'), hash: hex(F.templateHash(t)), model_hash: hex(F.sha256(t.model)) });
+const tview = t => ({ label: t.label, provider_id: t.provider_id, endpoint_id: t.endpoint_id, model: t.model, max_tokens: t.max_tokens, prefix: t.prefix.toString('utf8'), suffix: t.suffix.toString('utf8'), locator: t.locator.toString('utf8'), stop_ok: t.stop_ok.toString('utf8'), close: t.close.toString('utf8'), hash: hex(F.templateHash(t)), model_hash: hex(F.sha256(t.model)) });
 
 /* the responses the models give, as Apostille commits them: JCS({v:1,status:200,body}) */
 const reply = (letter, reasons) => JSON.stringify({ finding: letter, reasons });
@@ -42,6 +42,7 @@ const respBytes = (t, text, o = {}) => Buffer.from(jcs({ v: 1, status: o.status 
 
 /* the example case */
 const caseKey = key('case 1'), clerk = key('clerk 1'), clerk2 = key('clerk 2');
+const DOMAIN = F.sha256('vector cluster genesis hash'), PROGRAM = F.b58decode('spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p'), SECRET = F.sha256('vector clerk secret');
 const rec = {
   question: 'Did the grant recipient deliver the "milestone 2" report described in the record before the deadline it states?',
   options: ['Yes, delivered on time', 'No, not delivered on time', 'Cannot be determined from record'],
@@ -52,7 +53,7 @@ const promptBytes = F.prompt(caseKey, rec);
 const esc = F.jsonEscape(promptBytes);
 if (esc.toString('utf8') !== JSON.stringify(promptBytes.toString('utf8')).slice(1, -1)) throw Error('jsonEscape differs from JSON.stringify');
 const seats = templates.map((t, i) => {
-  const s = F.salt(caseKey, i, clerk);
+  const s = F.salt(DOMAIN, PROGRAM, caseKey, i, clerk, SECRET);
   const req = F.canonicalRequest(t, esc);
   // the full envelope through Apostille's canonicaliser gives the same bytes (proves prefix || escape || suffix = JCS)
   const body = JSON.parse(JSON.stringify(jcsBodyWith(t, promptBytes.toString('utf8'))));
@@ -61,10 +62,10 @@ const seats = templates.map((t, i) => {
   const text = reply(['A', 'A', 'B'][i], i === 2 ? 'The log says "published", but the reviewer note is undated within week 12; I read it as late.\nSee clause 4.' : 'The record shows the final report published in week 12 and the reviewer confirmed it as complete.');
   const resp = respBytes(t, text);
   const a = F.readAnswer(resp, t, 3);
-  return { seat: i, template: t.label, clerk: hex(clerk), salt: hex(s), canonical_request_len: req.length, request_commit: hex(F.requestCommit(s, t, esc)), response_utf8: resp.toString('utf8'), response_commit: hex(F.responseCommit(s, resp)), answer: { option: a.option, letter: F.LETTERS[a.option], text_start: a.text_start, text_end: a.text_end, reasons_hash: hex(a.reasons_hash) } };
+  return { seat: i, template: t.label, clerk: hex(clerk), secret: hex(SECRET), salt: hex(s), salt_hash: hex(F.saltHash(s)), canonical_request_len: req.length, request_commit: hex(F.requestCommit(s, t, esc)), response_utf8: resp.toString('utf8'), response_commit: hex(F.responseCommit(s, resp)), answer: { option: a.option, letter: F.LETTERS[a.option], text_start: a.text_start, text_end: a.text_end, reasons_hash: hex(a.reasons_hash) } };
 });
 function jcsBodyWith(t, p) {
-  if (t.endpoint === 'anthropic.messages') return { model: t.model, max_tokens: MAX, temperature: 0, system: SYSTEM, messages: [{ role: 'user', content: p }] };
+  if (t.endpoint === 'anthropic.messages') return { model: t.model, max_tokens: MAX, system: SYSTEM, messages: [{ role: 'user', content: p }] };
   if (t.endpoint === 'chat.completions') return { model: t.model, max_completion_tokens: MAX, temperature: 0, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: p }] };
   return { contents: [{ role: 'user', parts: [{ text: p }] }], systemInstruction: { parts: [{ text: SYSTEM }] }, generationConfig: { maxOutputTokens: MAX, temperature: 0 } };
 }
@@ -81,8 +82,9 @@ const refusals = [
   ['a non-200 status', respBytes(tA, reply('A', 'x'), { status: 529 }), 'NotOk'],
   ['an incomplete stream', respBytes(tA, reply('A', 'x'), { incomplete: true }), 'NotOk'],
   ['an error event after the body', respBytes(tA, reply('A', 'x'), { error: { type: 'overloaded_error' } }), 'NotOk'],
+  ['a thought part before the text (Google shape, close "}")', null, 'NoAnswer'],
   ['a non-JSON answer (body_b64)', Buffer.from(jcs({ v: 1, status: 200, body_b64: Buffer.from('<html>').toString('base64') })), 'NotOk'],
-].map(([label, resp, error]) => { const a = F.readAnswer(resp, tA, 3); if (a.error !== error) throw Error(`refusal "${label}": got ${a.error}`); return { label, template: tA.label, n_options: 3, response_utf8: resp.toString('utf8'), error }; });
+].map(([label, resp, error]) => { const tt = resp ? tA : templates[2]; if (!resp) resp = Buffer.from(jcs({ v: 1, status: 200, body: { candidates: [{ content: { role: 'model', parts: [{ text: reply('A', 'x'), thought: true }, { text: reply('B', 'y') }] }, finishReason: 'STOP', index: 0 }], modelVersion: 'g' } })); const a = F.readAnswer(resp, tt, 3); if (a.error !== error) throw Error(`refusal "${label}": got ${a.error}`); return { label, template: tt.label, n_options: 3, response_utf8: resp.toString('utf8'), error }; });
 
 /* a reply whose reasons quote the locator: the escaped quotes keep it from matching (exactly one honest position) */
 const tricky = respBytes(tA, '{"finding":"B","reasons":"the record quotes \\"content\\":[{\\"text\\":\\"{\\"finding\\":\\"A\\" verbatim"}');
@@ -106,7 +108,9 @@ const tallies = [
   ['weighted 2+1 vs 2 under balance', [[2, 0, 2], [1, 0, 2], [2, 1, 1]], S.balance, 2],
   ['tie 1-1 with a seat empty: no finding', [[1, 0, 2], [1, 1, 2], [1, null, 0]], S.balance, 2],
   ['under min_seats: no finding', [[1, 0, 2], [1, null, 0], [1, null, 0]], S.balance, 2],
-  ['one seat answered, min 1, beyond', [[1, 2, 1], [1, null, 0], [1, null, 0]], S.beyond, 1],
+  ['one seat answered, min 1, beyond: the empty seats count against it (FF-05)', [[1, 2, 1], [1, null, 0], [1, null, 0]], S.beyond, 1],
+  ['withholding cannot strengthen: 2 of 3 answered agree, beyond fails', [[1, 0, 2], [1, 0, 2], [1, null, 0]], S.beyond, 2],
+  ['2 of 3 answered agree, balance holds over the full weight', [[1, 0, 2], [1, 0, 2], [1, null, 0]], S.balance, 2],
   ['attested seat lowers the grade', [[1, 0, 0], [1, 0, 2], [1, 0, 3]], S.beyond, 3],
   ['Full Court 7: 5 of 7 clear', [[1, 0, 2], [1, 0, 2], [1, 0, 2], [1, 0, 2], [1, 0, 2], [1, 1, 2], [1, 1, 2]], S.clear, 6],
   ['Full Court 7: 4 of 7 clear fails', [[1, 0, 2], [1, 0, 2], [1, 0, 2], [1, 0, 2], [1, 1, 2], [1, 1, 2], [1, 2, 2]], S.clear, 6],
@@ -135,11 +139,18 @@ const fees = {
   cheat_small_bond: str(F.cheatSlash({ bond: 100_000_000, cheat_bps: 5000, cheat_cap: 1_000_000_000 })),
   cheat_capped: str(F.cheatSlash({ bond: 5_000_000_000, cheat_bps: 5000, cheat_cap: 1_000_000_000 })),
   miss: str({ bond: 500_000_000, slash: F.missSlash({ bond: 500_000_000, miss_bps: 1000 }) }),
+  case_no_review_window: str(F.caseFees({ seat_fees: benchFees, court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: false, callback: false, review_slots: 0 })),
+  overturn_paid_by_bond: str(F.overturnPay({ court_fees_spent: 38_000_000, reward: 36_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })),
+  overturn_small: str(F.overturnPay({ court_fees_spent: 2_000_000, reward: 1_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })),
   attested_pay_2: str(F.attestedPay(8_000_001, 2)),
   attested_pay_3: str(F.attestedPay(8_000_000, 3)),
 };
 
 /* attested commit and draws */
+const cherry = [
+  ['a valid answer with another letter', 0, 1, 0, true], ['the same letter (an honest repeat)', 0, 0, 0, false], ['an upstream error (bit5)', 32, 1, 0, false],
+  ['streamed (bit0), any letter', 1, 0, 0, true], ['unreadable (no letter)', 0, null, 0, false],
+].map(([label, flags, letter, counted, proves]) => { if (F.cherryEvidence({ flags, letter, counted }) !== proves) throw Error('cherry ' + label); return { label, flags, letter, counted, proves }; });
 const nonce = F.sha256('nonce 1');
 const attested = { case: hex(caseKey), seat: 1, clerk: hex(clerk2), option: 0, reasons_hash: seats[0].answer.reasons_hash, nonce: hex(nonce), commit: hex(F.attestedCommit(caseKey, 1, clerk2, 0, Buffer.from(seats[0].answer.reasons_hash, 'hex'), nonce)) };
 const slotHash = F.sha256('slot hash 1');
@@ -164,6 +175,8 @@ const vectors = {
   text_rules: textRules,
   tally: tallies,
   fees,
+  cherry_pick: cherry,
+  salt_inputs: { domain: hex(DOMAIN), program_id: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', secret: hex(SECRET) },
   attested,
   draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws },
 };

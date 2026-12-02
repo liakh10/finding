@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 
 export const TAGS = {
-  record: 'FOF-RECORD-1', salt: 'FOF-SALT-1', commit: 'FOF-COMMIT-1', template: 'FOF-TEMPLATE-1',
+  record: 'FOF-RECORD-1', salt: 'FOF-SALT-2', commit: 'FOF-COMMIT-1', template: 'FOF-TEMPLATE-2',
   req: 'APOSTILLE-REQ-1', resp: 'APOSTILLE-RESP-1',
 };
 export const LIMITS = { question: 1024, options_min: 2, options_max: 6, label: 32, record: 8192, model: 64, template_body: 4096, locator: 96, stop: 64, response: 9216, name: 32, seats: 9, callback_accounts: 3 };
@@ -119,14 +119,18 @@ export function jsonEscape(buf) {
 }
 export const escapedPrompt = (caseKey, rec) => jsonEscape(prompt(caseKey, rec));
 
-/* salt = sha256("FOF-SALT-1" || case || u8 seat_code || clerk): one request commit per (case, seat, clerk) (§5) */
-export const salt = (caseKey, seat, clerk) => sha256(TAGS.salt, pk(caseKey), u8(seat), pk(clerk));
+/* salt v2 (§5, audit FF-01/FF-17): salt = sha256("FOF-SALT-2" || domain || program_id || case || u8 seat_code || clerk || secret), where
+   domain = the cluster's genesis hash (Config.domain) and secret = 32 bytes only the clerk knows. The clerk commits salt_hash =
+   sha256(salt) on chain with take_seat BEFORE it calls the model (one Take per (case, seat, clerk), never replaced), and reveals
+   `secret` in post_sealed_answer; nobody else can seal a receipt under the seat's request commit, and the clerk has one commit only. */
+export const salt = (domain, programId, caseKey, seat, clerk, secret) => sha256(TAGS.salt, B(domain), pk(programId), pk(caseKey), u8(seat), pk(clerk), B(secret));
+export const saltHash = saltBytes => sha256(B(saltBytes));
 
 /* templates (§4 shapes, the clerk part owns them; the bytes and the hash are here) */
 export function templateHash(t) {
-  const model = Buffer.from(t.model, 'utf8'), locator = B(t.locator), stop = B(t.stop_ok), prefix = B(t.prefix), suffix = B(t.suffix);
+  const model = Buffer.from(t.model, 'utf8'), locator = B(t.locator), stop = B(t.stop_ok), prefix = B(t.prefix), suffix = B(t.suffix), close = B(t.close || '');
   return sha256(TAGS.template, u16(t.provider_id), u16(t.endpoint_id), u8(model.length), model, u32(t.max_tokens), u32(prefix.length), prefix,
-    u32(suffix.length), suffix, u8(locator.length), locator, u8(stop.length), stop);
+    u32(suffix.length), suffix, u8(locator.length), locator, u8(stop.length), stop, u8(close.length), close);
 }
 /** prefix/suffix from a request envelope (Apostille's canonicaliser): the prompt string goes where SENTINEL stands. */
 export const SENTINEL = '@@FOF-PROMPT@@';
@@ -177,6 +181,9 @@ export function readAnswer(resp, t, nOptions) {
     if (k % 2 === 0) { end = i; break; }
   }
   if (end < 0) return { error: 'NoAnswer' };
+  // FF-12: the bytes right after the reply's closing quote must be the template's `close` (e.g. `}` for Google: no thought part)
+  const close = B(t.close || '');
+  if (!r.subarray(end + 1, end + 1 + close.length).equals(close)) return { error: 'NoAnswer' };
   return { option: letter - 0x41, text_start: textStart, text_end: end, reasons_hash: sha256(r.subarray(textStart, end)) };
 }
 
@@ -187,9 +194,11 @@ export const attestedCommit = (caseKey, seat, clerk, option, reasonsHash, nonce)
 const bps = (x, b) => (BigInt(x) * BigInt(b)) / 10000n;
 const min = (...a) => a.reduce((m, x) => (x < m ? x : m));
 const max = (...a) => a.reduce((m, x) => (x > m ? x : m));
-/** seats: [{ weight, option (0..5 or null when it did not vote), grade }] */
+/** seats: [{ weight, option (0..5 or null when it did not vote), grade }]. Audit FF-05: the standards are measured against the FULL
+    bench weight (an empty or void seat counts against every option), so withholding a seat can only weaken a finding. */
 export function tally({ seats, standard, min_seats, n_options }) {
   const weights = Array(6).fill(0);
+  const total = seats.reduce((a, s) => a + s.weight, 0);
   let seated = 0, answered = 0, lowest = 255;
   for (const s of seats) {
     if (s.option === null || s.option === undefined || s.option === NONE) continue;
@@ -200,15 +209,28 @@ export function tally({ seats, standard, min_seats, n_options }) {
   let top = 0, topW = 0, tie = false;
   for (let k = 0; k < 6; k++) { if (weights[k] > topW) { top = k; topW = weights[k]; tie = false; } else if (weights[k] === topW && topW > 0) tie = true; }
   const enough = answered > 0 && answered >= min_seats;
-  const met = enough && !tie && (standard === STANDARD.balance ? 2 * topW > seated : standard === STANDARD.clear ? 3 * topW >= 2 * seated : topW === seated);
-  return { option: met ? top : NONE, standard_met: met, weights, seated, answered, lowest_grade: answered ? lowest : 255 };
+  const met = enough && !tie && (standard === STANDARD.balance ? 2 * topW > total : standard === STANDARD.clear ? 3 * topW >= 2 * total : topW === total);
+  return { option: met ? top : NONE, standard_met: met, weights, seated, total, answered, lowest_grade: answered ? lowest : 255 };
 }
-export function caseFees({ seat_fees, court_fee_bps, review_fund_share_bps, crank_fee, exempt, callback }) {
+/** FF-02: a case with a review window also escrows a finding bond = max(finding_bond_min, seat fees * finding_bond_bps); it comes back
+    at close unless the finding is overturned, when it pays the reviewer (with at most this case's own Review Fund inflow). */
+export function caseFees({ seat_fees, court_fee_bps, review_fund_share_bps, crank_fee, exempt, callback, review_slots = 1, finding_bond_min = 10_000_000, finding_bond_bps = 10000 }) {
   const total = seat_fees.reduce((a, x) => a + BigInt(x), 0n);
   const court = exempt ? 0n : bps(total, court_fee_bps);
   const toFund = bps(court, review_fund_share_bps);
   const crankReserve = BigInt(crank_fee) * (callback ? 3n : 2n);
-  return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crankReserve, escrow: total + crankReserve, payer_pays: total + court + crankReserve };
+  const bond = BigInt(review_slots) > 0n ? max(BigInt(finding_bond_min), bps(total, finding_bond_bps)) : 0n;
+  return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crankReserve, finding_bond: bond, escrow: total + crankReserve + bond, payer_pays: total + court + crankReserve + bond };
+}
+/** FF-02: what an overturn pays the reviewer beyond the stake (and the unused court fees, refunded from the review's own escrow):
+    min(court fees spent + reward, finding bond + this case's Review Fund inflow), from the finding bond first, then the fund (never more
+    than the case put in). The rest of the bond goes to the Review Fund. A Full Court with no finding is never an overturn. */
+export function overturnPay({ court_fees_spent, reward: rw, finding_bond, case_to_fund }) {
+  const want = BigInt(court_fees_spent) + BigInt(rw);
+  const pay = min(want, BigInt(finding_bond) + BigInt(case_to_fund));
+  const fromBond = min(pay, BigInt(finding_bond));
+  const fromFund = pay - fromBond;
+  return { pay, from_bond: fromBond, from_fund: fromFund, bond_to_fund: BigInt(finding_bond) - fromBond };
 }
 export function reviewDeposit({ court_seat_fees, case_seat_fees, case_court_fee, review_stake_min, review_stake_mult_bps, crank_fee }) {
   const fees = court_seat_fees.reduce((a, x) => a + BigInt(x), 0n);
@@ -226,11 +248,18 @@ export function cheatSlash({ bond, cheat_bps, cheat_cap }) {
   const toProver = min(slash, BigInt(cheat_cap));
   return { slash, to_prover: toProver, to_fund: slash - toProver };
 }
+/** FF-03/FF-04: an earlier (or later) receipt under a counted seat's request commit proves a cherry pick only when it is a valid answer
+    with a different letter (bit5 upstream_error clear, its response bytes hash to its response commit and readAnswer reads a letter
+    other than the counted one), or when it is streamed (bit0: a seat call is never streamed). No order between the two receipts. */
+export const cherryEvidence = ({ flags, letter, counted }) => (flags & 32) === 0 && ((flags & 1) === 1 || (letter !== undefined && letter !== null && letter !== counted));
 export const missSlash = ({ bond, miss_bps }) => bps(bond, miss_bps);
 /** an attested seat's fee split among the clerks whose reveals opened their commits, in commit order; the first takes the dust */
 export function attestedPay(fee, n) { if (!n) return []; const each = BigInt(fee) / BigInt(n); return [BigInt(fee) - each * BigInt(n - 1), ...Array(n - 1).fill(each)]; }
-/** seat draw: h = sha256(slot_hash || case || u8 seat_code || u8 k); index = u64_le(h[0..8]) mod len; k = 0 designated, 1 second, 2 third;
-    a second or third equal to an earlier pick of this seat takes the next index (mod len) until distinct */
+/** seat draw (FF-06/FF-07): seed = the SlotHashes hash of the first held slot >= ask_slot + 2 (+ 512k, the smallest k still held, if
+    `assign` comes late), fixed in the case by `assign`; h = sha256(seed || case || u8 seat_code || u8 k); index = u64_le(h[0..8]) mod
+    total. Sealed seats: phase p = (slot - assigned_slot) / designated_slots, k = p mod 64; only that phase's clerk may take_seat.
+    Attested seats: the pair of phase p is k = 64 + 2(p mod 32) and 65 + 2(p mod 32) (the second moves to the next index while equal);
+    after a split the third is k = 192 + (p mod 64). */
 export function draw(slotHash, caseKey, seat, k, len) { return Number(sha256(B(slotHash), pk(caseKey), u8(seat), u8(k)).readBigUInt64LE(0) % BigInt(len)); }
 
 export { u8, u16, u32, u64 };
