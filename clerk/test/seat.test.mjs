@@ -17,7 +17,7 @@ const t = loadTemplate('anthropic-messages-claude-haiku-5-5');
 const caseKey = crypto.randomBytes(32), clerk = crypto.randomBytes(32);
 const rec = { question: 'Is 17 prime?', options: ['Yes', 'No', 'Undeterminable from the record'], record: '' };
 const prompt = promptBytes({ caseKey, ...rec });
-const salt = seatSalt(caseKey, 0, clerk);
+const salt = seatSalt({ domain: crypto.randomBytes(32), programId: crypto.randomBytes(32), caseKey, seat: 0, clerk, secret: crypto.randomBytes(32) });
 const ROOT = crypto.randomBytes(32);
 const answer = txt => ({ model: 'claude-haiku-5-5', id: 'msg_' + crypto.randomBytes(6).toString('hex'), type: 'message', role: 'assistant', content: [{ type: 'text', text: txt }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
 
@@ -118,4 +118,18 @@ test('a notary refusal before sealing (429) is retried; a request commit mismatc
   m = await mockNotary(['badcommit']); posts = []; c = ctx(posts);
   r = await runSealedSeat(seat(m.url), c);
   assert.equal(r.state, 'gave_up'); assert.equal(posts.length, 0); await m.close();
+});
+
+test('salt v2: take_seat goes on chain once, before the first call; a refused take gives the seat up without a call', async () => {
+  let m = await mockNotary(['error529', 'ok:A']); const posts = []; let c = ctx(posts);
+  const takes = [];
+  c.take = async h => { takes.push({ h: h.toString('hex'), calls: m.seen.length }); return 'take-sig'; };
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'posted'); assert.equal(takes.length, 1); assert.equal(takes[0].calls, 0, 'take before any call');
+  assert.equal(takes[0].h, crypto.createHash('sha256').update(salt).digest('hex'));
+  await m.close();
+  m = await mockNotary(['ok:A']); c = ctx([]);
+  c.take = async () => { throw new Error('NotYourPhase'); };
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 0);
+  await m.close();
 });

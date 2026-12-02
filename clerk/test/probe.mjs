@@ -35,7 +35,7 @@ for (const id of want) {
   try {
     const caseKey = crypto.randomBytes(32), clerk = crypto.randomBytes(32), seat = 0;
     const prompt = promptBytes({ caseKey, ...rec });
-    const salt = seatSalt(caseKey, seat, clerk);
+    const salt = seatSalt({ domain: crypto.randomBytes(32), programId: crypto.randomBytes(32), caseKey, seat, clerk, secret: crypto.randomBytes(32) });
     const rc = requestCommit(t, salt, prompt);
     const apiKey = keyOf(t);
     if (!apiKey) throw new Error(`no ${PROVIDER_KEY_ENV[t.provider]}`);

@@ -1,76 +1,9 @@
 [
-  {
-    "id": "anthropic-messages-claude-haiku-5-5",
-    "status": "tested",
-    "provider": "anthropic", "endpoint": "anthropic.messages", "route": "/anthropic/v1/messages",
-    "model": "claude-haiku-5-5", "max_tokens": 400, "system_version": 1,
-    "headers": { "anthropic-version": "2023-06-01" }, "query": "",
-    "body": { "model": "claude-haiku-5-5", "max_tokens": 400, "output_config": { "effort": "low" }, "system": "$SYSTEM",
-              "messages": [{ "role": "user", "content": "$PROMPT" }] },
-    "locator": "\"content\":[{\"text\":\"", "stop_ok": "\"stop_reason\":\"end_turn\""
-  },
-  {
-    "id": "anthropic-chat-claude-haiku-5-5",
-    "status": "tested",
-    "provider": "anthropic", "endpoint": "chat.completions", "route": "/anthropic/v1/chat/completions",
-    "model": "claude-haiku-5-5", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "model": "claude-haiku-5-5", "max_tokens": 400,
-              "messages": [{ "role": "system", "content": "$SYSTEM" }, { "role": "user", "content": "$PROMPT" }] },
-    "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\""
-  },
-  {
-    "id": "openai-chat-gpt-6-luna",
-    "status": "draft",
-    "note": "model string and token field to confirm with a live call (owner decision SPEC 14.4)",
-    "provider": "openai", "endpoint": "chat.completions", "route": "/openai/v1/chat/completions",
-    "model": "gpt-6-luna", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "model": "gpt-6-luna", "max_completion_tokens": 400, "temperature": 0,
-              "messages": [{ "role": "system", "content": "$SYSTEM" }, { "role": "user", "content": "$PROMPT" }] },
-    "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\""
-  },
-  {
-    "id": "openai-responses-gpt-6-luna",
-    "status": "draft",
-    "note": "the Responses API echoes instructions; the locator needs \"text\":\" right before the finding key, so the echo never matches",
-    "provider": "openai", "endpoint": "responses", "route": "/openai/v1/responses",
-    "model": "gpt-6-luna", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "model": "gpt-6-luna", "max_output_tokens": 400, "temperature": 0, "instructions": "$SYSTEM", "input": "$PROMPT", "store": false },
-    "locator": "\"text\":\"", "stop_ok": "\"incomplete_details\":null"
-  },
-  {
-    "id": "google-generate-gemini-3-8-flash",
-    "status": "draft",
-    "note": "Gemini answered 402 on 12-02; vectors only until the top-up",
-    "provider": "google", "endpoint": "google.generateContent", "route": "/google/v1beta/models/gemini-3.8-flash:generateContent",
-    "model": "gemini-3.8-flash", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "systemInstruction": { "parts": [{ "text": "$SYSTEM" }] },
-              "contents": [{ "role": "user", "parts": [{ "text": "$PROMPT" }] }],
-              "generationConfig": { "temperature": 0, "maxOutputTokens": 400 } },
-    "locator": "\"parts\":[{\"text\":\"", "stop_ok": "\"finishReason\":\"STOP\""
-  },
-  {
-    "id": "xai-chat-grok-4-3",
-    "status": "draft",
-    "provider": "xai", "endpoint": "chat.completions", "route": "/xai/v1/chat/completions",
-    "model": "grok-4.3", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "model": "grok-4.3", "max_tokens": 400, "temperature": 0,
-              "messages": [{ "role": "system", "content": "$SYSTEM" }, { "role": "user", "content": "$PROMPT" }] },
-    "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\""
-  },
-  {
-    "id": "openrouter-chat-qwen3-max",
-    "status": "draft",
-    "note": "the open-weight seat; OpenRouter reports model@provider",
-    "provider": "openrouter", "endpoint": "chat.completions", "route": "/openrouter/v1/chat/completions",
-    "model": "qwen/qwen3-max", "max_tokens": 400, "system_version": 1,
-    "headers": {}, "query": "",
-    "body": { "model": "qwen/qwen3-max", "max_tokens": 400, "temperature": 0,
-              "messages": [{ "role": "system", "content": "$SYSTEM" }, { "role": "user", "content": "$PROMPT" }] },
-    "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\""
-  }
+  {"id": "anthropic-messages-claude-haiku-5-5", "status": "tested", "provider": "anthropic", "endpoint": "anthropic.messages", "route": "/anthropic/v1/messages", "model": "claude-haiku-5-5", "max_tokens": 400, "system_version": 1, "headers": {"anthropic-version": "2023-06-01"}, "query": "", "body": {"model": "claude-haiku-5-5", "max_tokens": 400, "output_config": {"effort": "low"}, "system": "$SYSTEM", "messages": [{"role": "user", "content": "$PROMPT"}]}, "locator": "\"content\":[{\"text\":\"", "stop_ok": "\"stop_reason\":\"end_turn\"", "close": ",\"type\":\"text\"}"},
+  {"id": "anthropic-chat-claude-haiku-5-5", "status": "tested", "provider": "anthropic", "endpoint": "chat.completions", "route": "/anthropic/v1/chat/completions", "model": "claude-haiku-5-5", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"model": "claude-haiku-5-5", "max_tokens": 400, "messages": [{"role": "system", "content": "$SYSTEM"}, {"role": "user", "content": "$PROMPT"}]}, "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\"", "close": ",\"role\":\"assistant\"}"},
+  {"id": "openai-chat-gpt-6-luna", "status": "draft", "note": "model string and token field to confirm with a live call (owner decision SPEC 14.4)", "provider": "openai", "endpoint": "chat.completions", "route": "/openai/v1/chat/completions", "model": "gpt-6-luna", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"model": "gpt-6-luna", "max_completion_tokens": 400, "temperature": 0, "messages": [{"role": "system", "content": "$SYSTEM"}, {"role": "user", "content": "$PROMPT"}]}, "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\"", "close": ",\"r"},
+  {"id": "openai-responses-gpt-6-luna", "status": "draft", "note": "the Responses API echoes instructions; the locator needs \"text\":\" right before the finding key, so the echo never matches", "provider": "openai", "endpoint": "responses", "route": "/openai/v1/responses", "model": "gpt-6-luna", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"model": "gpt-6-luna", "max_output_tokens": 400, "temperature": 0, "instructions": "$SYSTEM", "input": "$PROMPT", "store": false}, "locator": "\"text\":\"", "stop_ok": "\"incomplete_details\":null", "close": ",\"type\":\"output_text\"}"},
+  {"id": "google-generate-gemini-3-8-flash", "status": "draft", "note": "Gemini answered 402 on 12-02; vectors only until the top-up", "provider": "google", "endpoint": "google.generateContent", "route": "/google/v1beta/models/gemini-3.8-flash:generateContent", "model": "gemini-3.8-flash", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"systemInstruction": {"parts": [{"text": "$SYSTEM"}]}, "contents": [{"role": "user", "parts": [{"text": "$PROMPT"}]}], "generationConfig": {"temperature": 0, "maxOutputTokens": 400}}, "locator": "\"parts\":[{\"text\":\"", "stop_ok": "\"finishReason\":\"STOP\"", "close": "}"},
+  {"id": "xai-chat-grok-4-3", "status": "draft", "provider": "xai", "endpoint": "chat.completions", "route": "/xai/v1/chat/completions", "model": "grok-4.3", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"model": "grok-4.3", "max_tokens": 400, "temperature": 0, "messages": [{"role": "system", "content": "$SYSTEM"}, {"role": "user", "content": "$PROMPT"}]}, "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\"", "close": ",\"r"},
+  {"id": "openrouter-chat-qwen3-max", "status": "draft", "note": "the open-weight seat; OpenRouter reports model@provider", "provider": "openrouter", "endpoint": "chat.completions", "route": "/openrouter/v1/chat/completions", "model": "qwen/qwen3-max", "max_tokens": 400, "system_version": 1, "headers": {}, "query": "", "body": {"model": "qwen/qwen3-max", "max_tokens": 400, "temperature": 0, "messages": [{"role": "system", "content": "$SYSTEM"}, {"role": "user", "content": "$PROMPT"}]}, "locator": "\"content\":\"", "stop_ok": "\"finish_reason\":\"stop\"", "close": ",\"r"}
 ]

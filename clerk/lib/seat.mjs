@@ -6,6 +6,7 @@
 import { canonicalResponse, responseCommit, requestCommit, readAnswer, AnswerError, replyText } from './template.mjs';
 import { notaryCall, receiptView, waitPosted } from './apostille.mjs';
 import { scrub } from './vault.mjs';
+import { saltHash } from './case.mjs';
 
 export const MAX_CALLS = 3;
 const hex = b => Buffer.from(b).toString('hex');
@@ -34,7 +35,11 @@ export async function runSealedSeat(s, ctx) {
       J({ kind: 'not_sent', call: c.call, id: c.id, why: v ? 'sealed upstream error' : 'no receipt at the notary' });
       continue;
     }
-    // action 'call'
+    // action 'call': the salt hash goes on chain first (take_seat, salt v2): one commit per (case, seat, clerk), set before any call
+    if (ctx.take && !journal.read(s.caseKey, s.seat).some(e => e.kind === 'taken')) {
+      try { J({ kind: 'taken', sig: await ctx.take(saltHash(s.salt)), salt_hash: hex(saltHash(s.salt)) }); }
+      catch (e) { J({ kind: 'gave_up', why: `take_seat refused: ${scrub(e.message).slice(0, 160)}` }); return { state: 'gave_up', why: 'take_seat' }; }
+    }
     if (next.attempts >= MAX_CALLS) { J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors or unreadable answers` }); return { state: 'gave_up' }; }
     const call = next.attempts + 1;
     J({ kind: 'call', call, notary: s.notary, template: s.template.id, request_commit: hex(rc) });

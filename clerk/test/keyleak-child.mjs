@@ -22,7 +22,7 @@ for (const id of ids) {
   const t = loadTemplate(id);
   const caseKey = crypto.randomBytes(32), clerk = crypto.randomBytes(32);
   const prompt = promptBytes({ caseKey, question: 'Is 17 a prime number?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Divisors of 17 checked: 1 and 17 only.' });
-  const r = await runSealedSeat({ caseKey: caseKey.toString('hex'), seat: 0, template: t, prompt, salt: seatSalt(caseKey, 0, clerk), nOptions: 3, notary: process.env.FOF_NOTARY_URL },
+  const r = await runSealedSeat({ caseKey: caseKey.toString('hex'), seat: 0, template: t, prompt, salt: seatSalt({ domain: crypto.randomBytes(32), programId: crypto.randomBytes(32), caseKey, seat: 0, clerk, secret: crypto.randomBytes(32) }), nOptions: 3, notary: process.env.FOF_NOTARY_URL },
     { journal, vault, ap, log: m => console.log(m), post: async x => { console.log(`would post ${x.answer.letter} (${x.response.length} bytes)`); return 'local'; } });
   console.log(JSON.stringify({ id, state: r.state, letter: r.letter }));
   results.push(r.state);

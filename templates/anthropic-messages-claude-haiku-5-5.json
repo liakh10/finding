@@ -27,6 +27,7 @@
  },
  "locator": "\"content\":[{\"text\":\"",
  "stop_ok": "\"stop_reason\":\"end_turn\"",
+ "close": ",\"type\":\"text\"}",
  "provider_id": 1,
  "endpoint_id": 1,
  "prefix": "{\"body\":{\"max_tokens\":400,\"messages\":[{\"content\":\"",
@@ -36,5 +37,5 @@
  "model_hash": "26f6cf65acbd60862113d9e31ae957c4adf5fb966ae79f33a6fa8ac45e228e41",
  "prefix_sha256": "7c881515b7f16d94db224517fe1229b18e7f8e2313bc38f04bcafd97e15bde10",
  "suffix_sha256": "90e15787133245ef51132105e76875b5e41bc3b36fb3d33e8a2c7b65e347521a",
- "template_hash": "54d78fd714de0e00597e2c3104bbb8b4ede6fdd4d76617c911f114c0d638378a"
+ "template_hash": "7c7cd7c00cbeb68e6147d2930243ca4f25b602c5d89a30ab01ff28a52413cf6f"
 }

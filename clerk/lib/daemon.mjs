@@ -10,7 +10,7 @@ import { ApostilleChain } from './apostille.mjs';
 import { Journal } from './journal.mjs';
 import { runSealedSeat } from './seat.mjs';
 import { attestedCommitPhase, attestedRevealPhase } from './attested.mjs';
-import { seatSalt, b58encode, promptBytes } from './case.mjs';
+import { seatSalt, seatSecret, b58encode, promptBytes } from './case.mjs';
 import { jsonEscape } from './template.mjs';
 import { matchTemplate, allTemplates } from './templates.mjs';
 import { encodePayload } from './payload.mjs';
@@ -119,10 +119,13 @@ export class Clerk {
     const s = { caseKey, seat, template: L.template, prompt: L.prompt, nOptions: L.nOptions, notary: this.o.notary, tab: this.o.tab, clerk: this.me };
     if (L.st.status === S_OPEN && L.mode !== MODE_ATTESTED) {
       job.state = 'sealing';
-      s.salt = seatSalt(caseKey, seat, this.me);
+      this.domain ??= Buffer.from((await this.fc.readConfig()).domain);
+      const secret = seatSecret(this.o.signer.secretKey, caseKey, seat);
+      s.salt = seatSalt({ domain: this.domain, programId: this.fc.program, caseKey, seat, clerk: this.me, secret });
       const r = await runSealedSeat(s, {
         journal: this.journal, vault: this.o.vault, ap: this.ap, log: this.log,
-        post: async x => tx.postSealed(this, { caseKey, seat, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
+        take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes }),
+        post: async x => tx.postSealed(this, { caseKey, seat, secret, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
       });
       job.state = r.state; job.result = r;
       if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); } else this.stats.gave_up++;

@@ -124,6 +124,9 @@ export function readAnswer(t, canon, nOptions) {
     if (k % 2 === 0) { end = i; break; }
   }
   if (end < 0) throw new AnswerError(9, 'NoAnswer', 'the reply string never ends');
+  // FF-12: the template's `close` bytes must follow the reply's closing quote (no other key, e.g. a thought flag, in that object)
+  const close = Buffer.from(t.close || '', 'utf8');
+  if (!r.subarray(end + 1, end + 1 + close.length).equals(close)) throw new AnswerError(9, 'NoAnswer', 'the reply is not closed by the template\'s close bytes');
   const text = r.subarray(textStart, end);
   return { option, letter, text, reasons: text, reasonsHash: sha256(text), textStart, textEnd: end };
 }
@@ -131,12 +134,12 @@ export function readAnswer(t, canon, nOptions) {
 /** the reply as the model wrote it (the JSON string unescaped) */
 export const replyText = a => JSON.parse(`"${Buffer.from(a.text).toString('utf8')}"`);
 
-/** template hash = sha256("FOF-TEMPLATE-1" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖
- *  u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok)   (program/lib/bytes.mjs templateHash) */
+/** template hash = sha256("FOF-TEMPLATE-2" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖
+ *  u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok ‖ u8 len ‖ close)   (program/lib/bytes.mjs templateHash) */
 export function templateHash(t) {
   const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }, u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
-  const model = Buffer.from(t.model, 'utf8'), prefix = Buffer.from(t.prefix, 'utf8'), suffix = Buffer.from(t.suffix, 'utf8'), loc = Buffer.from(t.locator, 'utf8'), stop = Buffer.from(t.stop_ok, 'utf8');
-  return sha256('FOF-TEMPLATE-1', u16(t.provider_id), u16(t.endpoint_id), Buffer.from([model.length]), model, u32(t.max_tokens), u32(prefix.length), prefix, u32(suffix.length), suffix, Buffer.from([loc.length]), loc, Buffer.from([stop.length]), stop);
+  const model = Buffer.from(t.model, 'utf8'), prefix = Buffer.from(t.prefix, 'utf8'), suffix = Buffer.from(t.suffix, 'utf8'), loc = Buffer.from(t.locator, 'utf8'), stop = Buffer.from(t.stop_ok, 'utf8'), close = Buffer.from(t.close || '', 'utf8');
+  return sha256('FOF-TEMPLATE-2', u16(t.provider_id), u16(t.endpoint_id), Buffer.from([model.length]), model, u32(t.max_tokens), u32(prefix.length), prefix, u32(suffix.length), suffix, Buffer.from([loc.length]), loc, Buffer.from([stop.length]), stop, Buffer.from([close.length]), close);
 }
 
 /** Fills the generated fields of a template spec (prefix, suffix, hashes). */
@@ -150,7 +153,8 @@ export function buildTemplate(spec) {
   if (mt !== t.max_tokens) throw new Error(`${spec.id}: max_tokens ${t.max_tokens} is not the body's token limit ${mt}`);
   if (Buffer.byteLength(t.model) > LIMITS.model) throw new Error(`${spec.id}: model string over 64 bytes`);
   if (prefix.length + suffix.length > LIMITS.template_body) throw new Error(`${spec.id}: prefix + suffix over ${LIMITS.template_body} bytes`);
-  if (Buffer.byteLength(t.locator) > LIMITS.locator || Buffer.byteLength(t.stop_ok) > LIMITS.stop) throw new Error(`${spec.id}: locator or stop check too long`);
+  if (typeof t.close !== 'string') throw new Error(`${spec.id}: close bytes missing (FF-12)`);
+  if (Buffer.byteLength(t.locator) > LIMITS.locator || Buffer.byteLength(t.stop_ok) > LIMITS.stop || Buffer.byteLength(t.close) > 64) throw new Error(`${spec.id}: locator or stop check too long`);
   const out = {
     ...t,
     prefix: prefix.toString('utf8'), suffix: suffix.toString('utf8'),

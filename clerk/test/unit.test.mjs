@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promptBytes, checkRecord, seatSalt, attestedCommit, recordHash, LIMITS, b58decode } from '../lib/case.mjs';
+import { promptBytes, checkRecord, seatSalt, seatSecret, saltHash, attestedCommit, recordHash, LIMITS, b58decode } from '../lib/case.mjs';
 import { canonicalRequest, requestCommit, readAnswer, AnswerError, canonicalResponse, responseCommit, jsonEscape, splitTemplate } from '../lib/template.mjs';
 import { loadTemplate, allTemplates } from '../lib/templates.mjs';
 import { jcs, parseStrict } from '../lib/json.mjs';
@@ -34,7 +34,8 @@ test('vectors: prompts, salts, request commits, record hashes', () => {
     const rec = { caseKey: c.case, seat: c.seat, clerk: c.clerk, question: c.question, options: c.options, record: c.record };
     const prompt = promptBytes(rec);
     assert.equal(prompt.toString('utf8'), c.prompt);
-    assert.equal(seatSalt(c.case, c.seat, c.clerk).toString('hex'), c.salt);
+    const si = c.salt_inputs;
+    assert.equal(seatSalt({ domain: Buffer.from(si.domain, 'hex'), programId: Buffer.from(si.program_id, 'hex'), caseKey: c.case, seat: c.seat, clerk: c.clerk, secret: Buffer.from(si.secret, 'hex') }).toString('hex'), c.salt);
     assert.equal(recordHash(rec).toString('hex'), c.record_hash);
     for (const [id, r] of Object.entries(c.requests)) {
       const t = loadTemplate(id);
@@ -74,11 +75,13 @@ test('record limits and text rules (§3)', () => {
 
 test('salt is one per (case, seat, clerk)', () => {
   const c = Buffer.alloc(32, 1), k = Buffer.alloc(32, 2);
-  const s = seatSalt(c, 0, k);
+  const base = { domain: Buffer.alloc(32, 4), programId: Buffer.alloc(32, 5), caseKey: c, seat: 0, clerk: k, secret: Buffer.alloc(32, 6) };
+  const s = seatSalt(base);
   assert.equal(s.length, 32);
-  assert.ok(s.equals(seatSalt(c, 0, k)));
-  assert.ok(!s.equals(seatSalt(c, 1, k)));
-  assert.ok(!s.equals(seatSalt(c, 0, Buffer.alloc(32, 3))));
+  assert.ok(s.equals(seatSalt({ ...base })));
+  for (const ch of [{ seat: 1 }, { clerk: Buffer.alloc(32, 3) }, { domain: Buffer.alloc(32, 8) }, { programId: Buffer.alloc(32, 8) }, { secret: Buffer.alloc(32, 8) }]) assert.ok(!s.equals(seatSalt({ ...base, ...ch })));
+  assert.ok(seatSecret(Buffer.alloc(64, 1), c, 0).equals(seatSecret(Buffer.alloc(64, 1), c, 0)));
+  assert.ok(!seatSecret(Buffer.alloc(64, 1), c, 0).equals(seatSecret(Buffer.alloc(64, 1), c, 1)));
 });
 
 test('every template: the prompt is one whole JSON string, prefix and suffix rebuild the request', () => {
@@ -134,8 +137,10 @@ test('program vectors replay through the clerk\'s own code', { skip: !fs.existsS
   if (c.prompt_utf8) assert.equal(prompt.toString('utf8'), c.prompt_utf8);
   for (const s of c.seats || []) {
     const t = pv.templates.find(x => x.label === s.template);
-    const salt = seatSalt(Buffer.from(c.key, 'hex'), s.seat, Buffer.from(s.clerk, 'hex'));
+    const si = pv.salt_inputs;
+    const salt = seatSalt({ domain: Buffer.from(si.domain, 'hex'), programId: si.program_id, caseKey: Buffer.from(c.key, 'hex'), seat: s.seat, clerk: Buffer.from(s.clerk, 'hex'), secret: Buffer.from(s.secret || si.secret, 'hex') });
     assert.equal(salt.toString('hex'), s.salt, `salt seat ${s.seat}`);
+    if (s.salt_hash) assert.equal(saltHash(salt).toString('hex'), s.salt_hash);
     assert.equal(rcRaw(t, salt, prompt).toString('hex'), s.request_commit, `request commit seat ${s.seat}`);
     assert.equal(responseCommit(salt, Buffer.from(s.response_utf8, 'utf8')).toString('hex'), s.response_commit);
     const a = readAnswer(t, Buffer.from(s.response_utf8, 'utf8'), c.options.length);

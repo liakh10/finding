@@ -49,6 +49,7 @@ function apCommit(t, salt, prompt) {
 }
 
 // --- cases for vectors
+const DOMAIN = det('fof-domain'); const PROGRAM_ID = det('fof-program');
 const CASES = [
   { name: 'plain', caseKey: det('fof-case-1'), seat: 0, clerk: det('fof-clerk-1'),
     question: 'Did the bounty submission fix the bug described in the record?', options: ['Yes', 'No', 'Cannot be determined'],
@@ -71,10 +72,11 @@ for (const t of templates) out.templates[t.id] = { template_hash: t.template_has
 
 for (const c of CASES) {
   const prompt = promptBytes(c);
-  const salt = seatSalt(c.caseKey, c.seat, c.clerk);
+  const secret = det(`secret-${c.name}`);
+  const salt = seatSalt({ domain: DOMAIN, programId: PROGRAM_ID, caseKey: c.caseKey, seat: c.seat, clerk: c.clerk, secret });
   const row = { name: c.name, case: b58encode(c.caseKey), seat: c.seat, clerk: b58encode(c.clerk), question: c.question, options: c.options, record: c.record,
     record_bytes_sha256: h(recordBytes(c)).toString('hex'), record_hash: recordHash(c).toString('hex'), prompt: prompt.toString('utf8'), prompt_len: prompt.length,
-    prompt_sha256: h(prompt).toString('hex'), json_escape_sha256: h(jsonEscape(prompt)).toString('hex'), salt: salt.toString('hex'), requests: {} };
+    prompt_sha256: h(prompt).toString('hex'), json_escape_sha256: h(jsonEscape(prompt)).toString('hex'), salt: salt.toString('hex'), salt_inputs: { domain: DOMAIN.toString('hex'), program_id: PROGRAM_ID.toString('hex'), secret: secret.toString('hex') }, requests: {} };
   for (const t of templates) {
     const canon = canonicalRequest(t, prompt);
     const ours = requestCommit(t, salt, prompt);
@@ -100,7 +102,7 @@ for (const t of templates) {
     const rec = { caseKey: h(Buffer.from([i, 1])), seat: i % 9, clerk: h(Buffer.from([i, 2])), question: randText(LIMITS.question, false) || 'q', options: Array.from({ length: nOpt }, () => (randText(LIMITS.label, false).replace(/[\n]/g, ' ') || 'x')), record: randText(LIMITS.record, true) };
     let prompt;
     try { prompt = promptBytes(rec); } catch (e) { rejected[e.message.split(':').slice(-1)[0].trim().slice(0, 30)] = (rejected[e.message.split(':').slice(-1)[0].trim().slice(0, 30)] || 0) + 1; continue; }
-    const salt = seatSalt(rec.caseKey, rec.seat, rec.clerk);
+    const salt = seatSalt({ domain: DOMAIN, programId: PROGRAM_ID, caseKey: rec.caseKey, seat: rec.seat, clerk: rec.clerk, secret: h(Buffer.from([i, 3])) });
     const a = apCommit(t, salt, prompt);
     if (!canonicalRequest(t, prompt).equals(a.jcs) || !requestCommit(t, salt, prompt).equals(a.commit)) { fail(`${t.id}: random prompt ${i}`); break; }
     nr++;
@@ -129,6 +131,8 @@ for (const [endpoint, t] of Object.entries(byEndpoint)) {
     ['truncated', 200, shapes[endpoint](text('B').slice(0, 30), endpoint === 'anthropic.messages' ? 'max_tokens' : endpoint === 'google.generateContent' ? 'MAX_TOKENS' : endpoint === 'responses' ? 'max_output_tokens' : 'length'), 3, { step: 7 }],
     ['upstream-error', 429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }, 3, { step: 7 }],
     ['lowercase-letter', 200, shapes[endpoint](text('b')), 3, { step: 8 }],
+    ...(endpoint === 'google.generateContent' ? [['thought-part-first (FF-12)', 200, { candidates: [{ content: { role: 'model', parts: [{ text: text('B'), thought: true }, { text: text('A') }] }, finishReason: 'STOP', index: 0 }], modelVersion: 'gemini-3.8-flash' }, 3, { step: 9 }]] : []),
+    ...(endpoint === 'anthropic.messages' ? [['thinking-block-first (not countable: templates never enable thinking)', 200, { ...shapes[endpoint](text('A')), content: [{ type: 'thinking', thinking: text('B'), signature: 'x' }, { type: 'text', text: text('A') }] }, 3, { step: 8 }]] : []),
   ];
   for (const [name, status, body, nOptions, want] of cases) {
     const raw = Buffer.from(JSON.stringify(body));

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { b58encode, b58decode } from './b58.mjs';
 
 export const TAG = {
-  SALT: 'FOF-SALT-1', COMMIT: 'FOF-COMMIT-1', RECORD: 'FOF-RECORD-1', PROMPT: 'FOF-PROMPT-1', RULE: 'FOF-RULE-1',
+  SALT: 'FOF-SALT-2', SALT_V1: 'FOF-SALT-1', COMMIT: 'FOF-COMMIT-1', RECORD: 'FOF-RECORD-1', PROMPT: 'FOF-PROMPT-1', RULE: 'FOF-RULE-1',
 };
 export const LIMITS = { question: 1024, label: 32, record: 8192, minOptions: 2, maxOptions: 6 };
 export const LETTERS = 'ABCDEF';
@@ -74,8 +74,20 @@ export function promptBytes({ caseKey, question, options, record = '', rule = 1 
   return Buffer.concat(parts.map(asBytes));
 }
 
-/** salt = sha256("FOF-SALT-1" ‖ case ‖ u8 seat ‖ clerk): one request commit per (case, seat, clerk), so every retry shares it. */
-export const seatSalt = (caseKey, seat, clerk) => sha256(TAG.SALT, key32(caseKey), u8(seat), key32(clerk));
+/** salt v1 (superseded by v2, kept for old vectors): sha256("FOF-SALT-1" ‖ case ‖ u8 seat ‖ clerk) */
+export const seatSaltV1 = (caseKey, seat, clerk) => sha256(TAG.SALT_V1, key32(caseKey), u8(seat), key32(clerk));
+/** salt v2 (audit FF-01/FF-17): sha256("FOF-SALT-2" ‖ domain ‖ program_id ‖ case ‖ u8 seat ‖ clerk ‖ secret32). The clerk commits
+ *  sha256(salt) with take_seat before it calls the model and reveals `secret` in post_sealed_answer: nobody else can seal under the
+ *  seat's request commit, and every retry of this clerk shares the one commit. */
+export const seatSalt = ({ domain, programId, caseKey, seat, clerk, secret }) => {
+  const s = Buffer.from(secret), d = Buffer.from(domain);
+  if (s.length !== 32 || d.length !== 32) throw new Error('salt v2: domain and secret are 32 bytes');
+  return sha256(TAG.SALT, d, key32(programId), key32(caseKey), u8(seat), key32(clerk), s);
+};
+export const saltHash = salt => sha256(salt);
+/** the seat secret, deterministic per (case, seat) from the clerk's own secret key so a restart rebuilds the same salt; it leaves the
+ *  machine only in post_sealed_answer (a one-way hash: the key cannot be recovered from it) */
+export const seatSecret = (clerkSecretKey, caseKey, seat) => sha256('FOF-CLERK-SECRET-1', Buffer.from(clerkSecretKey).subarray(0, 32), key32(caseKey), u8(seat));
 
 /** attested commit = sha256("FOF-COMMIT-1" ‖ case ‖ u8 seat ‖ clerk ‖ u8 option ‖ reasons_hash[32] ‖ nonce[32]) */
 export function attestedCommit({ caseKey, seat, clerk, option, reasonsHash, nonce }) {
