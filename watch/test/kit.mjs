@@ -17,7 +17,7 @@ export class KitStore {
       notary: Buffer.from(fromB58(notary, 32)), batch_seq: seq, leaf_index: i, provider_id: r.provider_id ?? 1, endpoint_id: r.endpoint_id ?? 1,
       model_requested: r.model ?? 'claude-haiku-5-5', model_reported: r.model ?? 'claude-haiku-5-5-20261015',
       request_commit: Buffer.from(r.request_commit, 'hex'), response_commit: Buffer.from(r.response_commit, 'hex'), usage_in: 900, usage_out: 50,
-      provider_request_id_hash: Buffer.alloc(32), tls_spki_hash: Buffer.alloc(32, 1), after_blockhash: Buffer.alloc(32, 2), after_slot: 100 + seq,
+      provider_request_id_hash: Buffer.alloc(32), tls_spki_hash: Buffer.alloc(32, 1), after_blockhash: Buffer.alloc(32, 2), after_slot: r.after_slot ?? 100 + seq,
       t_start_ms: 0, t_end_ms: 1, tab: Buffer.alloc(32), flags: (r.flags ?? 2) | (1 << 3),
     }));
     const dir = path.join(this.root, notary, String(seq));

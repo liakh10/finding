@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IdlCoder } from '../lib/idl.mjs';
 import { Indexer } from '../lib/indexer.mjs';
-import { FakeChain, World, prng } from './sim.mjs';
+import { FakeChain, World, prng, keyFrom } from './sim.mjs';
 import { stats, findingStatus } from '../lib/fold.mjs';
 import { census } from '../lib/census.mjs';
 
@@ -107,6 +107,24 @@ test('failed and not-yet-visible transactions: skipped, and polling resumes at t
   const paused = ix.state.feed.filter(e => e.name === 'PausedSet').map(e => e.data.flags);
   assert.deepEqual(paused, [2], 'the failed one never, the late one once');
   assert.equal(ix.state.chain_match, true, JSON.stringify(ix.state.mismatches));
+});
+
+test('FF-19: a cite at top level is not a citing program; repeats count once per (program, case)', async () => {
+  const chain = new FakeChain(idl);
+  const w = new World(chain, 44);
+  w.setup(); w.play(3);
+  const c = w.cases[0].caseKey;
+  const before = (await (async () => { const ix = new Indexer({ rpc: chain, coder: new IdlCoder(idl), programId: idl.address }); await ix.poll({ compare: false }); return ix.state; })());
+  const by = keyFrom('signer-not-program');
+  chain.push([{ name: 'Cited', data: { case: c, finding: c, by, status: 1 } }], { form: 'log' });
+  const p = keyFrom('consumer-x');
+  for (let i = 0; i < 3; i++) chain.push([{ name: 'Cited', data: { case: c, finding: c, by: p, status: 1 } }], { form: 'log', caller: p });
+  const ix = new Indexer({ rpc: chain, coder: new IdlCoder(idl), programId: idl.address });
+  await ix.poll({ compare: false });
+  assert.equal(ix.state.cites[by], undefined);
+  assert.equal(ix.state.counters.cites_top_level, 1);
+  assert.equal(ix.state.cites[p].cites, 3);
+  assert.equal(ix.state.counters.cites_distinct - (before.counters.cites_distinct || 0), 1);
 });
 
 test('finality by slot: provisional becomes final after final_after_slot unless a review is open', async () => {

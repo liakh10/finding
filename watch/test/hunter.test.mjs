@@ -61,7 +61,7 @@ test('published bytes decide: a different letter is slashable, the same letter i
   const b = k.batch('np', 1, [{ request_commit: req, response_commit: counted }], { posted_slot: 60 });
   const ix = new ReceiptIndex({ store: k.root });
   await ix.update();
-  const st = stateWith([{ case: keyOf('c9'), seat: 0, request_commit: req, response_commit: counted, notary: b.notary, batch_seq: 1, leaf_index: 0, leaf: b.leaves[0], before_slot: 60 }]);
+  const st = stateWith([{ case: keyOf('c9'), seat: 0, request_commit: req, response_commit: counted, notary: b.notary, batch_seq: 1, leaf_index: 0, leaf: b.leaves[0], before_slot: 600 }]);
   st.cases[keyOf('c9')].seats[0].option = 0;
   const readLetter = async ({ response }) => JSON.parse(Buffer.from(response).toString()).body.letter.charCodeAt(0) - 65;
   let r = await hunt({ state: st, index: ix, apostille: k.apostille(), store: ix.store, readLetter });
@@ -96,10 +96,22 @@ test('another model under the same commit is never evidence; void seats are not 
   const b = k.batch('n1', 1, [{ request_commit: req, response_commit: counted }], { posted_slot: 20 });
   const ix = new ReceiptIndex({ store: k.root });
   await ix.update();
-  const st = stateWith([{ case: keyOf('c3'), seat: 0, request_commit: req, response_commit: counted, notary: b.notary, batch_seq: 1, leaf_index: 0, leaf: b.leaves[0], before_slot: 20 }]);
+  const st = stateWith([{ case: keyOf('c3'), seat: 0, request_commit: req, response_commit: counted, notary: b.notary, batch_seq: 1, leaf_index: 0, leaf: b.leaves[0], before_slot: 600 }]);
   let r = await hunt({ state: st, index: ix, apostille: k.apostille(), store: ix.store });
   assert.equal(r.found.length + r.redraws.length, 0); assert.ok(r.skipped.some(s => /other provider/.test(s.why)));
   st.cases[keyOf('c3')].seats[0].status = 'void';
   r = await hunt({ state: st, index: ix, apostille: k.apostille(), store: ix.store });
   assert.equal(r.found.length + r.skipped.length + r.redraws.length, 0);
+});
+
+test('FF-23: a receipt sealed after the reveal is never evidence', async () => {
+  const k = new KitStore();
+  const req = commit('reveal'), counted = commit('counted');
+  const b = k.batch('nr', 0, [{ request_commit: req, response_commit: counted, after_slot: 900 }, { request_commit: req, response_commit: commit('griefer streamed'), flags: 2 | 1, after_slot: 1000 }, { request_commit: req, response_commit: commit('griefer'), after_slot: 950 }], { posted_slot: 1100 });
+  const ix = new ReceiptIndex({ store: k.root });
+  await ix.update();
+  const st = stateWith([{ case: keyOf('c10'), seat: 0, request_commit: req, response_commit: counted, notary: b.notary, batch_seq: 0, leaf_index: 0, leaf: b.leaves[0], before_slot: 1000 }]); // posted at 1005
+  const r = await hunt({ state: st, index: ix, apostille: k.apostille(), store: ix.store });
+  assert.equal(r.found.length + r.redraws.length, 0);
+  assert.equal(r.skipped.filter(s => /FF-23/.test(s.why)).length, 2);
 });

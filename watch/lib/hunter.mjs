@@ -6,7 +6,7 @@
      different letter        → slashable, when the response bytes are in the store's opt-in published.jsonl
      same letter             → nothing to prove
      redraw (bytes unknown)  → reported; provable only by a `void_redraw` kind if the program adopts it (BOARD 2026-12-02)
-   Never evidence: a receipt with bit5 (upstream_error: honest retry after a provider error, unless `includeErrors`), another
+   Never evidence: a receipt sealed after the post revealed the salt (after_slot + 64 ≥ the post's slot, FF-23), a receipt with bit5 (upstream_error: honest retry after a provider error, unless `includeErrors`), another
    provider/endpoint/model, a batch whose stored leaves do not hash to the on-chain root, a batch not on chain yet (pending). */
 import { readBatch, inclusionPath, rootFromPath, FLAG_UPSTREAM_ERROR, leafOf, decodeReceipt } from '../../indexer/lib/apostille-log.mjs';
 export const FLAG_STREAMED = 1;
@@ -49,7 +49,7 @@ export function countedSeats(state) {
  * @param readLetter optional async ({seat, response, receipt}) → option number | null (the program's readAnswer on the seat's template)
  * @returns {found, redraws, pending, skipped}; found items carry `kind` ('streamed' | 'different_letter') and `evidence`
  */
-export async function hunt({ state, index, apostille, store, includeErrors = false, done = new Set(), readLetter = null }) {
+export async function hunt({ state, index, apostille, store, includeErrors = false, done = new Set(), readLetter = null, revealMargin = 64 }) {
   const found = [], redraws = [], pending = [], skipped = [];
   for (const seat of countedSeats(state)) {
     const id = `${seat.case}/${seat.code}`;
@@ -62,6 +62,8 @@ export async function hunt({ state, index, apostille, store, includeErrors = fal
       if (x === counted) continue;
       if (x.response_commit === seat.response_commit && !(x.flags & FLAG_STREAMED)) continue; // the same answer again
       if (counted && (x.provider_id !== counted.provider_id || x.endpoint_id !== counted.endpoint_id || x.model_hash !== counted.model_hash)) { skipped.push({ id, why: 'other provider, endpoint or model', x: pos(x) }); continue; }
+      // FF-23: once the post reveals the salt anyone can seal under the commit; only receipts sealed before the reveal are the clerk's
+      if (seat.posted_slot !== null && seat.posted_slot !== undefined && x.after_slot + BigInt(revealMargin) >= BigInt(seat.posted_slot)) { skipped.push({ id, why: 'sealed after the reveal (FF-23): anyone could have made it', x: pos(x) }); continue; }
       if ((x.flags & FLAG_UPSTREAM_ERROR) && !includeErrors) { skipped.push({ id, why: 'upstream error receipt (honest retry)', x: pos(x) }); continue; }
       const b = await apostille.batch(x.notary, x.seq);
       if (!b) { pending.push({ id, why: 'batch not on chain yet', x: pos(x) }); continue; }

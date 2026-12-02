@@ -282,10 +282,12 @@ const H = {
   },
   Cited(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
+    // FF-19: a cite emitted at top level (no calling program in the log frame) is not a program relying on a finding
+    if (ctx.via === 'log' && !ctx.caller) { s.counters.cites_top_level = (s.counters.cites_top_level || 0) + 1; return; }
     c.cited++;
     const p = s.cites[d.by] || (s.cites[d.by] = { program: d.by, cites: 0, cases: [], first_slot: ctx.slot, last_slot: ctx.slot });
     p.cites++; p.last_slot = ctx.slot;
-    if (!p.cases.includes(d.case) && p.cases.length < 1000) p.cases.push(d.case);
+    if (!p.cases.includes(d.case)) { if (p.cases.length < 1000) p.cases.push(d.case); s.counters.cites_distinct = (s.counters.cites_distinct || 0) + 1; }
     s.counters.cites++;
   },
   CaseClosed(s, d, ctx) { const c = caseOf(s, d.case, ctx); c.closed = true; c.closed_slot = ctx.slot; },
@@ -334,7 +336,7 @@ export function stats(state, extra = {}) {
     slot, cases: k.cases,
     findings: { final: fin, provisional: prov, overturned: over, no_finding: none },
     seats: { sealed_a: k.seats_sealed_a, sealed_b: k.seats_sealed_b, attested: k.seats_attested, void: k.seats_void },
-    lamports_to_clerks: k.lamports_to_clerks, reviews: k.reviews, overturned: k.overturned, cites: k.cites,
+    lamports_to_clerks: k.lamports_to_clerks, reviews: k.reviews, overturned: k.overturned, cites: k.cites, cites_distinct: k.cites_distinct || 0,
     citing_programs: Object.keys(state.cites).length,
     clerks_active: Object.values(state.clerks).filter(c => c.status === 'active' && !c.partial).length,
     cheats: k.cheats, misses: k.misses,

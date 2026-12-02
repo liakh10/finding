@@ -116,7 +116,7 @@ export class Indexer {
     }
     let n = 0;
     for (const ev of txEvents(tx, this.programId, this.coder)) {
-      apply(this.state, ev, { sig, slot });
+      apply(this.state, ev, { sig, slot, via: ev.via, caller: ev.caller ?? null });
       const d = ev.data || {};
       if (d.case) touched.cases.add(d.case);
       if (d.clerk) touched.clerks.add(d.clerk);

@@ -27,26 +27,28 @@ export class FakeChain {
     this.hidden = new Set(); // signatures whose getTransaction returns null (not visible yet)
   }
   /** one transaction: events emitted by `form` ('log' | 'cpi'), optional instruction, optional noise frames */
-  push(events, { form = 'log', ix = null, apostilleNoise = true, failed = false, slotStep = 1 } = {}) {
+  push(events, { form = 'log', ix = null, apostilleNoise = true, failed = false, slotStep = 1, caller = null } = {}) {
     this.slotNow += slotStep;
     const sig = b58(sha256('sig', String(this.sigs.length), String(this.slotNow)));
     const keys = [keyFrom('payer'), this.programId, APOSTILLE, SYSTEM, ...(ix?.keys || [])];
-    const logs = [`Program ${this.programId} invoke [1]`];
+    const d = caller ? 2 : 1; // a consumer program CPIs into finding (cite)
+    const logs = caller ? [`Program ${caller} invoke [1]`, `Program ${this.programId} invoke [2]`] : [`Program ${this.programId} invoke [1]`];
     const inner = [];
     if (ix) logs.push(`Program log: Instruction: ${ix.name}`);
     if (apostilleNoise) {
       // a CPI into Apostille that logs a "Program data" line carrying one of OUR discriminators: never ours
       const fake = events[0] ? this.coder.encodeEvent(events[0].name, events[0].data) : new Uint8Array(8);
-      logs.push(`Program ${APOSTILLE} invoke [2]`, `Program data: ${Buffer.from(fake).toString('base64')}`, `Program ${APOSTILLE} success`);
+      logs.push(`Program ${APOSTILLE} invoke [${d + 1}]`, `Program data: ${Buffer.from(fake).toString('base64')}`, `Program ${APOSTILLE} success`);
     }
     for (const e of events) {
       const bytes = this.coder.encodeEvent(e.name, e.data);
       if (form === 'cpi') {
-        logs.push(`Program ${this.programId} invoke [2]`, `Program ${this.programId} success`);
+        logs.push(`Program ${this.programId} invoke [${d + 1}]`, `Program ${this.programId} success`);
         inner.push({ programIdIndex: 1, accounts: [], data: b58(concat(EVENT_IX_TAG, bytes)), stackHeight: 2 });
       } else logs.push(`Program data: ${Buffer.from(bytes).toString('base64')}`);
     }
     logs.push(`Program ${this.programId} success`);
+    if (caller) logs.push(`Program ${caller} success`);
     const instructions = [];
     if (ix) instructions.push({ programIdIndex: 1, accounts: ix.keys.map((_, i) => 4 + i), data: b58(ix.data) });
     else instructions.push({ programIdIndex: 1, accounts: [], data: b58(new Uint8Array(8)) });
@@ -257,7 +259,7 @@ export class World {
     const nc = r.chance(0.3) ? 1 + r.int(3) : 0;
     for (let j = 0; j < nc; j++) {
       const by = keyFrom('consumer', r.int(4));
-      this.emit([{ name: 'Cited', data: { case: caseKey, finding, by, status: final.status } }]);
+      this.emit([{ name: 'Cited', data: { case: caseKey, finding, by, status: final.status } }], { caller: by });
       this.counters.cites++;
       this.expect.cites_by[by] = (this.expect.cites_by[by] || 0) + 1;
     }
