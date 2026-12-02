@@ -55,9 +55,10 @@ t("every seat: salt, request commit, response commit, letter, reasons hash", asy
   const prompt = sdk.assemblePrompt(c.key_base58, text);
   for (const s of c.seats) {
     const tpl = tplOf(s.template);
-    const clerk = s.clerk.length === 64 ? sdk.encodeBase58(sdk.fromHex(s.clerk)) : s.clerk;
-    const salt = await sdk.seatSalt(c.key_base58, s.seat, clerk);
+    const si = V.salt_inputs;
+    const salt = await sdk.seatSalt({ domain: si.domain, programId: si.program_id, case: c.key, seat: s.seat, clerk: s.clerk, secret: s.secret });
     assert.equal(hex(salt), s.salt, `seat ${s.seat} salt`);
+    assert.equal(hex(await sdk.saltHash(salt)), s.salt_hash);
     const canon = sdk.canonicalRequest(tpl, prompt);
     assert.equal(canon.length, Number(s.canonical_request_len));
     assert.equal(hex(await sdk.requestCommit(salt, canon)), s.request_commit, `seat ${s.seat} request`);
@@ -115,12 +116,32 @@ t("fees and payouts", () => {
   assert.deepEqual(str(sdk.cheatSlash({ bond: 100_000_000, params })), F.cheat_small_bond);
   assert.deepEqual(str(sdk.cheatSlash({ bond: 5_000_000_000, params })), F.cheat_capped);
   assert.equal(String(sdk.missSlash({ bond: F.miss.bond, params })), F.miss.slash);
+  assert.deepEqual(str(sdk.caseFees({ seat_fees: bench, review_slots: 0, params })), F.case_no_review_window);
+  assert.deepEqual(str(sdk.overturnPay({ court_fees_spent: 38_000_000, reward: 36_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })), F.overturn_paid_by_bond);
+  assert.deepEqual(str(sdk.overturnPay({ court_fees_spent: 2_000_000, reward: 1_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })), F.overturn_small);
   assert.deepEqual(str(sdk.attestedPay(8_000_001, 2)), F.attested_pay_2);
   assert.deepEqual(str(sdk.attestedPay(8_000_000, 3)), F.attested_pay_3);
+});
+
+t("cherry-pick evidence rule", () => {
+  for (const x of V.cherry_pick) assert.equal(sdk.cherryEvidence(x), x.proves, x.label);
 });
 
 t("attested commit and seat draw", async () => {
   const a = V.attested;
   assert.equal(hex(await sdk.attestedCommit({ case: a.case, seat: a.seat, clerk: a.clerk, option: a.option, reasonsHash: a.reasons_hash, nonce: a.nonce })), a.commit);
   for (const d of V.draw.draws) assert.equal(await sdk.drawIndex(V.draw.slot_hash, V.draw.case, d.seat, d.k, d.len), d.index, JSON.stringify(d));
+});
+
+test("the clerk's committed templates hash like the program", async () => {
+  const fs = await import("node:fs");
+  const dir = new URL("../../templates/", import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !["specs.json", "vectors.json"].includes(f));
+  assert.ok(files.length >= 3);
+  for (const f of files) {
+    const t = JSON.parse(fs.readFileSync(new URL(f, dir), "utf8"));
+    if (t.close === undefined) continue; // FOF-TEMPLATE-1 file: the clerk regenerates with `close` (FOF-TEMPLATE-2)
+    const tpl = { close: t.close, provider_id: Number(t.provider_id), endpoint_id: Number(t.endpoint_id), model: t.model, max_tokens: Number(t.max_tokens), prefix: t.prefix, suffix: t.suffix, locator: t.locator, stop_ok: t.stop_ok };
+    assert.equal(hex(await sdk.templateHash(tpl)), t.template_hash, f);
+  }
 });

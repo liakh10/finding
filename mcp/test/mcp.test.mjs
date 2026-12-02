@@ -7,9 +7,9 @@ import { mcpHttp } from "../http.js";
 import { memorySource } from "../../api/v1/_source.js";
 import { fixtureState } from "../../api/v1/_fixture.js";
 
-const state = await fixtureState();
-const [A, S] = state.cases.cases.map((c) => c.case);
-const backend = await localBackend(memorySource(state), { site: "https://example.test", wallet: state[`cases/${A}`].asker }, {});
+const fx = await fixtureState();
+const [A, S] = fx.cases;
+const backend = await localBackend(memorySource(fx), { site: "https://example.test", wallet: fx.state.cases[A].asker }, { FINDING_PROGRAM_ID: fx.program_id, FINDING_DOMAIN: fx.domain });
 const call = async (name, args) => (await handlePayload({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, backend)).result;
 
 test("initialize and tools/list", async () => {

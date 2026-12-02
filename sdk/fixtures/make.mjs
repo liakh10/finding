@@ -14,37 +14,18 @@ export function templateFrom(envelope, model, locator, stopOk) {
   return { ...sdk.splitEnvelope(A.jcs(envelope(sdk.SENTINEL))), model, max_tokens: 400, locator, stop_ok: stopOk };
 }
 
+// the clerk's committed templates (finding/templates/*.json), so bundles resolve them by hash like the API does
+const fsx = await import("node:fs");
+// FF-12 close bytes for templates generated before FOF-TEMPLATE-2 (the clerk adds them to the JSON)
+const CLOSE = { "anthropic-messages-claude-haiku-5-5": ',"type":"text"}', "google-generate-gemini-3-8-flash": "}", "openai-chat-gpt-6-luna": "" };
+const loadTpl = (id) => {
+  const t = JSON.parse(fsx.readFileSync(new URL(`../../templates/${id}.json`, import.meta.url), "utf8"));
+  return { id: t.id, provider_id: Number(t.provider_id), endpoint_id: Number(t.endpoint_id), model: t.model, max_tokens: Number(t.max_tokens), prefix: t.prefix, suffix: t.suffix, locator: t.locator, stop_ok: t.stop_ok, close: t.close ?? CLOSE[t.id] ?? "", template_hash: t.template_hash };
+};
 export const TEMPLATES = {
-  anthropic: {
-    provider_id: 1,
-    endpoint_id: 1,
-    ...templateFrom(
-      (p) => ({ v: 1, provider: "anthropic", endpoint: "anthropic.messages", model: "claude-haiku-5-5", headers: { "anthropic-version": "2023-06-01" }, query: {}, body: { model: "claude-haiku-5-5", max_tokens: 400, temperature: 0, system: "You are one seat of a bench.", messages: [{ role: "user", content: p }] } }),
-      "claude-haiku-5-5",
-      '"content":[{"text":"',
-      '"stop_reason":"end_turn"',
-    ),
-  },
-  openai: {
-    provider_id: 2,
-    endpoint_id: 2,
-    ...templateFrom(
-      (p) => ({ v: 1, provider: "openai", endpoint: "chat.completions", model: "gpt-5-nano", headers: {}, query: {}, body: { model: "gpt-5-nano", max_completion_tokens: 400, temperature: 0, messages: [{ role: "system", content: "You are one seat of a bench." }, { role: "user", content: p }] } }),
-      "gpt-5-nano",
-      '"message":{"content":"',
-      '"finish_reason":"stop"',
-    ),
-  },
-  google: {
-    provider_id: 3,
-    endpoint_id: 4,
-    ...templateFrom(
-      (p) => ({ v: 1, provider: "google", endpoint: "google.generateContent", model: "gemini-3-flash-lite", headers: {}, query: {}, body: { contents: [{ role: "user", parts: [{ text: p }] }], generationConfig: { maxOutputTokens: 400, temperature: 0 }, systemInstruction: { parts: [{ text: "You are one seat of a bench." }] } } }),
-      "gemini-3-flash-lite",
-      '"parts":[{"text":"',
-      '"finishReason":"STOP"',
-    ),
-  },
+  anthropic: loadTpl("anthropic-messages-claude-haiku-5-5"),
+  openai: loadTpl("openai-chat-gpt-6-luna"),
+  google: loadTpl("google-generate-gemini-3-8-flash"),
 };
 
 const reply = (letter, reasons) => JSON.stringify({ finding: letter, reasons });
@@ -67,15 +48,16 @@ function key(n) {
 }
 
 const NOTARY_SEED = new Uint8Array(32).fill(7);
+export const DOMAIN = "4d5581ff336a408309b1caf6ef5727971549ed34f242e8cdb0a51be517f0ebd6";
 export const APOSTILLE_PROGRAM = sdk.APOSTILLE_PROGRAM_ID;
 export const FINDING_PROGRAM = key(1);
 
 /**
  * Build the fixture. `answers` = per seat [letter, reasons]; `tamper` lets tests break one thing.
  */
-export async function makeFixture({ answers = [["A", 'The record says "paid in full" on the invoice.'], ["A", "The invoice shows full payment."], ["B", "The record is unclear."]], standard = "clear", tamper = {} } = {}) {
+export async function makeFixture({ caseN = 9, answers = [["A", 'The record says "paid in full" on the invoice.'], ["A", "The invoice shows full payment."], ["B", "The record is unclear."]], standard = "clear", tamper = {} } = {}) {
   const notary = sdk.encodeBase58(await sdk.apostille.ed25519PublicKey(NOTARY_SEED));
-  const c = key(9);
+  const c = key(caseN);
   const text = {
     question: "Did the buyer pay the invoice in full before the due date?",
     options: ["Yes", "No", "Cannot be determined"],
@@ -89,7 +71,8 @@ export async function makeFixture({ answers = [["A", 'The record says "paid in f
     const p = providers[i];
     const tpl = TEMPLATES[p];
     const clerk = key(20 + i);
-    const salt = await sdk.seatSalt(c, i, clerk);
+    const secret = sdk.toHex(await sdk.sha256(`fixture secret ${i}`));
+    const salt = await sdk.seatSalt({ domain: DOMAIN, programId: FINDING_PROGRAM, case: c, seat: i, clerk, secret });
     const canon = sdk.canonicalRequest(tpl, prompt);
     const [letter, reasons] = answers[i];
     const resp = responseFor(p, tpl.model, reply(letter, reasons));
@@ -116,7 +99,7 @@ export async function makeFixture({ answers = [["A", 'The record says "paid in f
       flags: A.encodeFlags({ salted: true, grade: "B" }),
     };
     receipts.push(receipt);
-    seats.push({ seat: i, clerk, kind: "sealed", weight: 1, template: tpl, option: letter.charCodeAt(0) - 65, grade: 1, response_b64: sdk.toBase64(resp), _resp: resp });
+    seats.push({ seat: i, clerk, secret, salt: sdk.toHex(salt), kind: "sealed", weight: 1, template: tpl, option: letter.charCodeAt(0) - 65, grade: 1, response_b64: sdk.toBase64(resp), _resp: resp });
   }
   const leaves = [];
   for (const r of receipts) leaves.push(await A.leafOf(r));
@@ -143,6 +126,7 @@ export async function makeFixture({ answers = [["A", 'The record says "paid in f
   const bundle = {
     format: sdk.FINDING_BUNDLE_FORMAT,
     program_id: FINDING_PROGRAM,
+    domain: DOMAIN,
     apostille_program_id: APOSTILLE_PROGRAM,
     case: c,
     text,
@@ -164,6 +148,6 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   const fs = await import("node:fs");
   const out = new URL("./", import.meta.url);
   fs.writeFileSync(new URL("finding-bundle.json", out), JSON.stringify(await makeFixture(), null, 1) + "\n");
-  fs.writeFileSync(new URL("finding-bundle-split.json", out), JSON.stringify(await makeFixture({ standard: "beyond" }), null, 1) + "\n");
+  fs.writeFileSync(new URL("finding-bundle-split.json", out), JSON.stringify(await makeFixture({ standard: "beyond", caseN: 5 }), null, 1) + "\n");
   console.log("fixtures written");
 }

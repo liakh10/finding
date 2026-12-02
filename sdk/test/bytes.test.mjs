@@ -86,17 +86,17 @@ test("locator refuses: letter out of range, no opening, truncation, error status
   assert.equal((await sdk.locateAnswer(err, tpl, 3)).error, "NotOk");
 });
 
-test("salt and attested commit are domain-separated and position-bound", async () => {
+test("salt v2 and attested commit are domain-separated and position-bound", async () => {
   const c = sdk.encodeBase58(new Uint8Array(32).fill(1));
   const k = sdk.encodeBase58(new Uint8Array(32).fill(2));
-  const s0 = sdk.toHex(await sdk.seatSalt(c, 0, k));
-  assert.notEqual(s0, sdk.toHex(await sdk.seatSalt(c, 1, k)));
-  assert.notEqual(s0, sdk.toHex(await sdk.seatSalt(k, 0, c)));
-  assert.equal(s0, sdk.toHex(await sdk.sha256(sdk.utf8("FOF-SALT-1"), sdk.toAddressBytes(c), Uint8Array.of(0), sdk.toAddressBytes(k))));
+  const base = { domain: "aa".repeat(32), programId: sdk.encodeBase58(new Uint8Array(32).fill(3)), case: c, seat: 0, clerk: k, secret: "bb".repeat(32) };
+  const s0 = sdk.toHex(await sdk.seatSalt(base));
+  for (const change of [{ seat: 1 }, { clerk: c }, { case: k }, { domain: "ab".repeat(32) }, { secret: "bc".repeat(32) }, { programId: k }])
+    assert.notEqual(s0, sdk.toHex(await sdk.seatSalt({ ...base, ...change })), JSON.stringify(change));
   const z = new Uint8Array(32);
   const a = await sdk.attestedCommit({ case: c, seat: 0, clerk: k, option: 1, reasonsHash: z, nonce: z });
-  const b = await sdk.attestedCommit({ case: c, seat: 0, clerk: k, option: 2, reasonsHash: z, nonce: z });
-  assert.notEqual(sdk.toHex(a), sdk.toHex(b));
+  const b2 = await sdk.attestedCommit({ case: c, seat: 0, clerk: k, option: 2, reasonsHash: z, nonce: z });
+  assert.notEqual(sdk.toHex(a), sdk.toHex(b2));
 });
 
 test("tally: standards, min seats, ties, lowest grade", () => {
@@ -139,6 +139,11 @@ test("offline verification catches every tamper", async () => {
   await broken("options reordered", (f) => f.text.options.reverse());
   await broken("recorded vote changed", (f) => (f.seats[2].option = 0));
   await broken("other clerk (salt)", (f) => (f.seats[0].clerk = f.seats[1].clerk));
+  await broken("other secret (salt)", (f) => (f.seats[0].secret = "00".repeat(32)));
+  await broken("salt without secret, wrong", (f) => {
+    delete f.seats[0].secret;
+    f.seats[0].salt = "00".repeat(32);
+  });
   await broken("other seat index", (f) => (f.seats[0].seat = 5));
   await broken("response byte flipped", (f) => {
     const b = sdk.fromBase64(f.seats[1].response_b64);
@@ -146,7 +151,7 @@ test("offline verification catches every tamper", async () => {
     f.seats[1].response_b64 = sdk.toBase64(b);
   });
   await broken("template model swapped", (f) => (f.seats[0].template = { ...f.seats[0].template, model: "claude-opus-5-5" }));
-  await broken("template suffix changed", (f) => (f.seats[0].template = { ...f.seats[0].template, suffix: f.seats[0].template.suffix.replace('"temperature":0', '"temperature":1') }));
+  await broken("template suffix changed", (f) => (f.seats[0].template = { ...f.seats[0].template, suffix: f.seats[0].template.suffix.replace('claude-haiku-5-5', 'claude-haiku-5-6') }));
   await broken("finding claims another option", (f) => (f.finding.option = 1));
   await broken("rule text changed", (f) => (f.rule_text += "."));
   await broken("record hash mismatch", (f) => (f.record_hash = "00".repeat(32)));
@@ -160,4 +165,27 @@ test("a split bench gives no finding under beyond and the verifier agrees", asyn
   const r = await sdk.verifyFinding(f);
   assert.equal(r.ok, true);
   assert.equal(r.letter, null);
+});
+
+test("chain-form receipts (receipt bytes + proof from the answer payload) verify offline", async () => {
+  const f = await makeFixture({
+    tamper: {
+      fn: async (b) => {
+        for (const s of b.seats) {
+          const r = s.receipt;
+          s.leaf = r.leaf;
+          s.receipt = { receipt_hex: sdk.toHex(A.encodeReceipt(r.receipt)), proof: r.proof.path, batch_size: r.batch.size, root: r.batch.root };
+        }
+      },
+    },
+  });
+  const v = await sdk.verifyFinding(f);
+  assert.equal(v.ok, true, JSON.stringify(v.seats.flatMap((s) => s.checks).filter((c) => !c.ok)));
+  assert.deepEqual(v.seats.map((s) => s.receipt_level), ["proof", "proof", "proof"]);
+  f.seats[1].receipt.proof = [...f.seats[1].receipt.proof].reverse();
+  f.seats[1].receipt.proof[0] = "00".repeat(32);
+  assert.equal((await sdk.verifyFinding(f)).ok, false);
+  delete f.seats[1].receipt.root;
+  f.seats[1].leaf = "11".repeat(32);
+  assert.equal((await sdk.verifyFinding(f)).ok, false);
 });

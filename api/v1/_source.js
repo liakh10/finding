@@ -1,67 +1,80 @@
-// Where /v1 reads from (CONTRACT §8–§9): the verifier's `/state/*` feed (HTTP on 127.0.0.1:5955 locally, or any URL in
-// FINDING_STATE), a state file, or the fixture state built from sdk/fixtures (tests, site work before the local stack runs).
-// Never scans accounts; never holds a key.
+// Where /v1 reads from (CONTRACT §8–§9): the verifier's `/state/*` — over HTTP (127.0.0.1:5955 locally, or any URL in
+// FINDING_STATE), or in-process through the indexer's own router (indexer/lib/server.mjs `route`) over a state file or an
+// in-memory state, so every mode serves the very same shapes. Template bytes come from the clerk's committed `templates/*.json`
+// (matched by template hash). Never scans accounts; never holds a key.
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { route, stateSource } from "../../indexer/lib/server.mjs";
+import { jsonReplacer } from "../../indexer/lib/bytes.mjs";
 
-/** A source answers `get(path, query)` with the /state JSON (or null for 404). */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const TEMPLATE_DIR = path.resolve(here, "../../templates");
+
+/** The committed template files by template hash (prefix, suffix, locator, stop_ok, close). */
+let templateFiles = null;
+export function templatesByHash(dir = TEMPLATE_DIR) {
+  if (templateFiles) return templateFiles;
+  templateFiles = {};
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith(".json") || f === "specs.json" || f === "vectors.json") continue;
+      try {
+        const t = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+        if (t.template_hash && t.prefix !== undefined) templateFiles[t.template_hash] = t;
+      } catch {
+        /* skip a malformed file */
+      }
+    }
+  } catch {
+    /* no templates folder */
+  }
+  return templateFiles;
+}
+
+const clean = (x) => JSON.parse(JSON.stringify(x, jsonReplacer));
+const qs = (query) => new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
+
+/** A source answers `get(path, query)` with the /state JSON, or null for a 404. */
 export function httpSource(base, f = fetch) {
   const root = base.replace(/\/+$/, "").replace(/\/state$/, "");
   return {
     kind: "http",
-    async get(path, query = {}) {
-      const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
-      const res = await f(`${root}/state/${path}${qs ? `?${qs}` : ""}`, { headers: { accept: "application/json" } });
+    async get(p, query = {}) {
+      const q = qs(query);
+      const res = await f(`${root}/state/${p}${q ? `?${q}` : ""}`, { headers: { accept: "application/json" } });
       if (res.status === 404) return null;
-      if (!res.ok) throw Object.assign(new Error(`state ${path}: HTTP ${res.status}`), { upstream: true });
+      if (!res.ok) throw Object.assign(new Error(`state ${p}: HTTP ${res.status}`), { upstream: true });
       return res.json();
     },
   };
 }
 
-/**
- * A source over an in-memory map `{ "stats": {...}, "cases": {...}, "cases/<case>": {...}, ... }` (the /state paths without the
- * prefix). List routes take the query into account the way the indexer does (status, bench, asker, limit, before).
- */
-export function memorySource(map) {
+/** In-process over a state object (`getState()`), with the answers either in a folder or a map {case: {seat: answer}}. */
+export function routerSource(getState, { answersDir = null, answers = null, kind = "memory" } = {}) {
   return {
-    kind: "memory",
-    async get(path, query = {}) {
-      if (path === "cases" && map.cases) {
-        let rows = map.cases.cases ?? map.cases;
-        if (query.status) rows = rows.filter((r) => r.status === query.status);
-        if (query.bench !== undefined && query.bench !== "") rows = rows.filter((r) => String(r.bench_id) === String(query.bench));
-        if (query.asker) rows = rows.filter((r) => r.asker === query.asker);
-        if (query.before) {
-          const i = rows.findIndex((r) => r.case === query.before);
-          rows = i >= 0 ? rows.slice(i + 1) : rows;
-        }
-        return { cases: rows.slice(0, Number(query.limit ?? 25)) };
+    kind,
+    async get(p, query = {}) {
+      const m = /^cases\/([1-9A-HJ-NP-Za-km-z]{32,44})\/answers$/.exec(p);
+      if (m && answers) {
+        const s = getState();
+        if (!s?.cases?.[m[1]]) return null;
+        return { case: m[1], seats: answers[m[1]] ?? {} };
       }
-      if (path === "events" && map.events) {
-        const after = Number(query.after ?? 0);
-        return { events: (map.events.events ?? map.events).filter((e) => e.n > after).slice(0, Number(query.limit ?? 100)) };
-      }
-      return map[path] ?? null;
+      const q = qs(query);
+      const [code, body] = route(getState(), "GET", `/state/${p}${q ? `?${q}` : ""}`, { answersDir });
+      if (code === 404) return null;
+      if (code >= 400) throw Object.assign(new Error(`state ${p}: ${code}`), { upstream: code >= 500 });
+      return clean(body);
     },
   };
 }
 
-export function fileSource(file) {
-  let cache = null;
-  let mtime = 0;
-  const load = () => {
-    const st = fs.statSync(file);
-    if (!cache || st.mtimeMs !== mtime) {
-      cache = memorySource(JSON.parse(fs.readFileSync(file, "utf8")));
-      mtime = st.mtimeMs;
-    }
-    return cache;
-  };
-  return { kind: "file", get: (p, q) => load().get(p, q) };
-}
+export const memorySource = ({ state, answers }) => routerSource(() => state, { answers, kind: "memory" });
+export const fileSource = (file) => routerSource(stateSource(file), { answersDir: path.join(path.dirname(file), "answers"), kind: "file" });
 
 /**
- * FINDING_STATE = http(s)://… (the verifier's feed) | a path to a JSON map | "fixture" (sdk/fixtures as /state).
+ * FINDING_STATE = http(s)://… (the verifier's feed) | a path to the indexer's state.json | "fixture" (sdk/fixtures as an indexer state).
  * Default: the local feed on 127.0.0.1:5955.
  */
 export async function sourceFromEnv(env = process.env) {

@@ -39,7 +39,7 @@ export function parseCaseBody(b) {
     text,
     bench: u(b.bench, "bench", 0, 65535) ?? 1,
     standard,
-    answer_slots: u(b.answer_slots, "answer_slots", 300, 216_000) ?? 1500,
+    answer_slots: u(b.answer_slots, "answer_slots", 1500, 216_000) ?? 1500,
     review_slots: u(b.review_slots, "review_slots", 0, 216_000) ?? 9000,
     callback: b.callback ?? null,
     nonce: b.nonce !== undefined ? BigInt(b.nonce) : null,

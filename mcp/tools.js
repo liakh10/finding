@@ -27,7 +27,7 @@ export const TOOLS = [
         bench: { type: "integer", minimum: 0, maximum: 65535, default: 1, description: "bench id (1 = Bench of Three)" },
         standard: { type: "string", enum: ["balance", "clear", "beyond"], default: "clear" },
         payer: { ...ADDR, description: "the wallet that signs and pays (defaults to this server's configured wallet)" },
-        answer_slots: { type: "integer", minimum: 300, maximum: 216000 },
+        answer_slots: { type: "integer", minimum: 1500, maximum: 216000 },
         review_slots: { type: "integer", minimum: 0, maximum: 216000 },
       },
       required: ["question", "options"],
@@ -46,7 +46,7 @@ export const TOOLS = [
     name: "list_docket",
     title: "List the docket",
     description: "Recent cases, newest first: question, options, status, the finding letter, seat votes.",
-    inputSchema: { type: "object", properties: { status: { type: "string", enum: ["open", "provisional", "final", "overturned", "no_finding"] }, bench: { type: "integer" }, limit: { type: "integer", minimum: 1, maximum: 50, default: 10 }, before: CASE }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { status: { type: "string", enum: ["open", "provisional", "final", "overturned", "no_finding"] }, bench: { type: "integer" }, limit: { type: "integer", minimum: 1, maximum: 50, default: 10 }, before: { type: "integer", description: "the next cursor from a previous page" } }, additionalProperties: false },
     annotations: { title: "List the docket", ...READ_ONLY },
   },
   {

@@ -105,9 +105,8 @@
       "in": "query",
       "required": false,
       "schema": {
-       "type": "string",
-       "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
-       "description": "base58 address"
+       "type": "integer",
+       "description": "the `next` cursor of the previous page (an ask slot)"
       }
      }
     ],
@@ -129,7 +128,8 @@
            "type": [
             "string",
             "null"
-           ]
+           ],
+           "description": "pass as before= for the next page"
           }
          }
         }
@@ -1451,9 +1451,10 @@
      },
      "answer_slots": {
       "type": "integer",
-      "minimum": 300,
+      "minimum": 1500,
       "maximum": 216000,
-      "default": 1500
+      "default": 1500,
+      "description": "≥ 2,000 when the bench requires witnessed receipts"
      },
      "review_slots": {
       "type": "integer",

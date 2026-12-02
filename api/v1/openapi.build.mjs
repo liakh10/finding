@@ -73,7 +73,7 @@ const schemas = {
       record: { type: "string", description: "≤ 8,192 UTF-8 bytes of evidence; the models see it fenced as quoted material" },
       bench: { type: "integer", default: 1 },
       standard: { ...standard, default: "clear" },
-      answer_slots: { type: "integer", minimum: 300, maximum: 216000, default: 1500 },
+      answer_slots: { type: "integer", minimum: 1500, maximum: 216000, default: 1500, description: "≥ 2,000 when the bench requires witnessed receipts" },
       review_slots: { type: "integer", minimum: 0, maximum: 216000, default: 9000 },
       callback: { ...addr, description: "optional program to call with the finding" },
       nonce: u64s,
@@ -94,7 +94,7 @@ const paths = {
   "/v1": { get: { summary: "Index", operationId: "index", responses: ok({ type: "object" }) } },
   "/v1/stats": { get: { summary: "Counters: findings, seats sealed, SOL paid to clerks, overturns, cites, clerks", operationId: "stats", responses: ok(ref("Stats")) } },
   "/v1/cases": {
-    get: { summary: "The docket, newest first", operationId: "listCases", parameters: [p("status", "query", status), p("bench", "query", { type: "integer" }), p("asker", "query", addr), p("limit", "query", { type: "integer", minimum: 1, maximum: 100, default: 25 }), p("before", "query", addr)], responses: { ...ok({ type: "object", properties: { cases: { type: "array", items: ref("DocketRow") }, next: { type: ["string", "null"] } } }), ...errs } },
+    get: { summary: "The docket, newest first", operationId: "listCases", parameters: [p("status", "query", status), p("bench", "query", { type: "integer" }), p("asker", "query", addr), p("limit", "query", { type: "integer", minimum: 1, maximum: 100, default: 25 }), p("before", "query", { type: "integer", description: "the `next` cursor of the previous page (an ask slot)" })], responses: { ...ok({ type: "object", properties: { cases: { type: "array", items: ref("DocketRow") }, next: { type: ["string", "null"], description: "pass as before= for the next page" } } }), ...errs } },
     post: {
       summary: "State a case (x402 upto): 402 quotes the transactions; pay by signing them",
       operationId: "stateCase",

@@ -17,15 +17,34 @@ export interface SeatBundle {
     option: number;
     grade: number;
     reasons_hash?: string;
-    /** Apostille receipt bundle (`apostille-bundle-1`, or the gateway's /r/:id view) */
-    receipt?: Bundle | any;
+    /**
+     * The seat's Apostille receipt: a full bundle (`apostille-bundle-1` or the gateway's /r/:id view, with the notary's signatures), or
+     * the chain form the program verified (`{receipt_hex, proof[], epoch_proof?, batch_size?, root?}`, from the answer payload).
+     */
+    receipt?: Bundle | ChainReceipt | any;
+    /** the leaf the program recorded (SealedAnswerPosted), hex */
+    leaf?: string;
+    /** the clerk's revealed secret (post_sealed_answer), hex: with the bundle's domain and program id it rebuilds the salt */
+    secret?: string;
+    /** the salt the seat stores after the post, hex */
+    salt?: string;
     /** the canonical response bytes the clerk posted (base64) */
     response_b64?: string;
     court?: boolean;
 }
+export interface ChainReceipt {
+    receipt_hex: string;
+    proof: string[];
+    epoch_proof?: unknown;
+    /** batch size and root, when known (Apostille's log or the BatchLog ring); the chain check fills them */
+    batch_size?: number;
+    root?: string;
+}
 export interface FindingBundle {
     format?: string;
     program_id?: string;
+    /** the cluster's genesis hash (Config.domain), hex: part of salt v2 */
+    domain?: string;
     apostille_program_id?: string;
     case: string;
     text: CaseText;
@@ -63,10 +82,14 @@ export interface FindingVerifyResult {
 export declare function verifySeat(f: FindingBundle, s: SeatBundle): Promise<SeatCheck>;
 /** Verify a whole finding bundle offline. */
 export declare function verifyFinding(f: FindingBundle): Promise<FindingVerifyResult>;
-/** The offline checks plus the chain: each sealed receipt's batch root on chain and the notary's registered grade (Apostille). */
+/**
+ * The offline checks plus the chain (Apostille's program by address, no scans): each sealed receipt's batch root and size in its
+ * notary's BatchLog ring (or the full bundle's chain check), the notary's registered grade + 1 equal to the seat's grade, the notary
+ * not faulted for that batch.
+ */
 export declare function verifyFindingOnChain(f: FindingBundle, opts: {
     rpc: Rpc;
 }): Promise<FindingVerifyResult>;
-/** sha256 of a reasons text as the program hashes the escaped bytes (helper for tests and fixtures). */
+/** sha256 of a reasons text (helper for tests and fixtures). */
 export declare function hashText(t: string): Promise<string>;
 export type { AddressLike };

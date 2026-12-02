@@ -44,13 +44,15 @@ export interface TallyResult {
     standard_met: boolean;
     weights: number[];
     seated: number;
+    /** the full bench weight (FF-05: empty and void seats count against every option) */
+    total: number;
     answered: number;
     lowest_grade: number;
     reason: string;
 }
 /**
- * balance: the top option holds more than half of the seated weight; clear: at least two thirds; beyond: every seated seat.
- * A tie for the top is never met. Seated weight counts only seats that voted; fewer than `min_seats` votes is "no finding".
+ * balance: the top option holds more than half of the FULL bench weight; clear: at least two thirds; beyond: every seat (FF-05:
+ * a seat that did not vote counts against every option). A tie for the top is never met; fewer than `min_seats` votes is "no finding".
  */
 export declare function tally(seats: SeatVote[], standard: Standard | number, minSeats: number, nOptions?: number): TallyResult;
 /** Status of a Finding as programs should read it: provisional becomes final only after `final_after_slot` with no open review. */
@@ -73,14 +75,20 @@ export interface FeeParams {
     cheat_bps: number;
     cheat_cap: N;
     miss_bps: number;
+    finding_bond_min: N;
+    finding_bond_bps: number;
 }
 /** launch defaults (CONTRACT §2 / vectors `fees.params`) */
 export declare const DEFAULT_PARAMS: FeeParams;
-/** What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback). */
+/**
+ * What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback) + the finding bond (FF-02:
+ * max(finding_bond_min, seat fees × finding_bond_bps) when the case has a review window; back at close unless overturned).
+ */
 export declare function caseFees(a: {
     seat_fees: N[];
     exempt?: boolean;
     callback?: boolean;
+    review_slots?: N;
     params?: Partial<FeeParams>;
 }): {
     seat_fees: bigint;
@@ -88,8 +96,21 @@ export declare function caseFees(a: {
     to_review_fund: bigint;
     to_treasury: bigint;
     crank_reserve: bigint;
+    finding_bond: bigint;
     escrow: bigint;
     payer_pays: bigint;
+};
+/** FF-02: what an overturn pays the reviewer: min(court fees spent + reward, finding bond + this case's Review Fund inflow), bond first. */
+export declare function overturnPay(a: {
+    court_fees_spent: N;
+    reward: N;
+    finding_bond: N;
+    case_to_fund: N;
+}): {
+    pay: bigint;
+    from_bond: bigint;
+    from_fund: bigint;
+    bond_to_fund: bigint;
 };
 export declare function reviewDeposit(a: {
     court_seat_fees: N[];

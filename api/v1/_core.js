@@ -4,6 +4,7 @@
 // Never scans accounts; never touches keys.
 import * as sdk from "../../sdk/dist/index.js";
 import { prepareCase, x402Challenge, x402Settle, CaseInputError } from "./_cases.js";
+import { templatesByHash } from "./_source.js";
 
 export const API_VERSION = "1.0.0";
 const PROVIDERS = { 1: "anthropic", 2: "openai", 3: "google", 4: "xai", 5: "openrouter" };
@@ -77,11 +78,15 @@ function allow(ip, kind, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- mapping /state → /v1
-export const letter = (o) => (o === null || o === undefined || o === 255 || o === "none" ? null : typeof o === "number" ? (sdk.LETTERS[o] ?? null) : o);
+// The verifier's /state views (indexer/lib/views.mjs) carry program codes and names; /v1 serves the public shapes of CONTRACT §11:
+// option letters, grade and standard names, effective finality, seat reasons decoded from the posted bytes and checked.
+
+export const letter = (o) => (o === null || o === undefined || o === 255 ? null : typeof o === "number" ? (sdk.LETTERS[o] ?? null) : o);
 export const standardName = (s) => (typeof s === "number" ? (sdk.STANDARDS[s] ?? `standard#${s}`) : (s ?? null));
-const gradeName = (g, kind) => (typeof g === "string" ? g : sdk.gradeLabel(g, kind));
-const providerName = (id) => (typeof id === "string" ? id : (PROVIDERS[id] ?? (id === undefined ? null : `provider#${id}`)));
+const gradeName = (g) => (typeof g === "string" ? g : sdk.gradeLabel(g));
+const providerName = (id) => (typeof id === "string" ? id : (PROVIDERS[id] ?? (id === undefined || id === null ? null : `provider#${id}`)));
 const isAddr = (s) => typeof s === "string" && sdk.isAddress(s);
+const rows = (r, k) => r?.rows ?? r?.[k] ?? [];
 
 function intParam(q, name, def, min, max) {
   if (q[name] === undefined || q[name] === "") return def;
@@ -92,28 +97,28 @@ function intParam(q, name, def, min, max) {
 
 async function currentSlot(src) {
   const h = await src.get("health").catch(() => null);
-  if (h?.slot !== undefined) return Number(h.slot);
+  if (h) return Number(h.head_slot ?? h.slot);
   const s = await src.get("stats").catch(() => null);
   return s?.slot !== undefined ? Number(s.slot) : null;
 }
 
-/** provisional → final once slot ≥ final_after_slot with no open review (finality is derived, CONTRACT §8) */
-function effective(status, finalAfter, reviewOpen, slot) {
-  return sdk.effectiveStatus({ status, final_after_slot: finalAfter ?? undefined, review_open: reviewOpen }, slot ?? 0);
+/** template account → the bytes (committed templates/*.json by hash) + the public fields */
+async function templateTable(src) {
+  const files = templatesByHash();
+  const out = {};
+  for (const t of rows(await src.get("templates"), "templates")) {
+    const f = t.hash ? files[t.hash] : null;
+    out[t.template] = { ...t, provider: providerName(t.provider_id), file: f ? f.id : null, bytes: f ? { prefix: f.prefix, suffix: f.suffix, locator: f.locator, stop_ok: f.stop_ok, close: f.close ?? "" } : null };
+  }
+  return out;
 }
 
-async function templatesByKey(src) {
-  const t = await src.get("templates");
-  const list = t?.templates ?? t ?? [];
-  return Object.fromEntries(list.map((x) => [x.template, x]));
-}
-
-/** The reasons text of a seat: given by the feed, or decoded from the posted response bytes and checked against reasons_hash. */
-async function seatReasons(seat, tpl, nOptions) {
+/** The seat's reasons text, decoded from the posted response bytes and checked against reasons_hash and the recorded option. */
+async function seatReasons(seat, ans, tpl, nOptions) {
   if (typeof seat.reasons === "string") return seat.reasons;
-  if (!seat.response_b64 || !tpl?.locator || !tpl?.stop_ok) return null;
+  if (!ans?.response_b64 || !tpl?.bytes) return null;
   try {
-    const loc = await sdk.locateAnswer(sdk.fromBase64(seat.response_b64), tpl, nOptions);
+    const loc = await sdk.locateAnswer(sdk.fromBase64(ans.response_b64), tpl.bytes, nOptions);
     if (!loc.ok || loc.option !== seat.option) return null;
     if (seat.reasons_hash && loc.reasons_hash !== String(seat.reasons_hash).toLowerCase()) return null;
     return loc.reasons_text ?? null;
@@ -122,139 +127,176 @@ async function seatReasons(seat, tpl, nOptions) {
   }
 }
 
+function reviewOpen(c) {
+  return !!(c?.review && c.review.requested_slot !== null && c.review.requested_slot !== undefined && !c.review.result);
+}
+
 function findingView(c, f, slot) {
   if (!f) return null;
-  const reviewOpen = !!(c?.review && !["tallied", "done", "closed"].includes(c.review.status));
-  const opts = c?.options ?? [];
+  const opts = c?.text?.options ?? [];
+  const status = f.status_now ?? sdk.effectiveStatus({ status: f.status, final_after_slot: f.final_after_slot, review_open: reviewOpen(c) }, slot ?? 0);
+  const opt = status === "overturned" ? (f.overturned_by?.option ?? null) : f.option;
   return {
     case: c?.case ?? f.case,
-    option: letter(f.option),
-    label: f.label ?? (typeof f.option === "number" && f.option !== 255 ? (opts[f.option] ?? null) : null),
-    status: effective(f.status, f.final_after_slot, reviewOpen, slot),
+    option: letter(opt),
+    label: typeof opt === "number" && opt !== 255 ? (opts[opt] ?? f.label ?? null) : null,
+    status,
     standard: standardName(f.standard ?? c?.standard),
-    standard_met: f.standard_met ?? null,
-    votes: (f.weights ?? f.votes ?? []).slice(0, Math.max(opts.length, 2)),
+    standard_met: f.standard_met ?? (status === "no_finding" ? false : opt !== null && opt !== undefined),
+    votes: (f.weights ?? []).slice(0, Math.max(opts.length, 2)),
     seated_weight: f.seated_weight ?? null,
-    lowest_grade: gradeName(f.lowest_grade, f.lowest_kind),
+    answered: f.answered ?? null,
+    lowest_grade: gradeName(f.lowest_grade),
     provisional_slot: f.provisional_slot ?? null,
     final_after_slot: f.final_after_slot ?? null,
+    original_option: status === "overturned" ? letter(f.option) : undefined,
     overturned_by: f.overturned_by ?? null,
+    finding_account: f.finding ?? null,
   };
 }
 
-async function caseView(src, c, slot) {
-  const tpls = await templatesByKey(src);
-  const n = (c.options ?? []).length;
-  const seats = [];
-  for (const s of c.seats ?? []) {
+async function seatsView(list, { answers, tpls, nOptions, court }) {
+  const out = [];
+  for (const s of list ?? []) {
+    const code = court ? sdk.COURT + s.seat : s.seat;
     const tpl = tpls[s.template];
-    const r = s.receipt ?? null;
-    seats.push({
-      index: s.index ?? s.seat,
-      court: !!s.court,
+    const ans = answers?.[String(code)];
+    const voted = s.option !== null && s.option !== undefined && s.option !== 255;
+    out.push({
+      index: s.seat,
+      code,
+      court: !!court,
       provider: providerName(s.provider_id ?? tpl?.provider_id),
       model: s.model ?? tpl?.model ?? null,
       template: s.template ?? null,
-      weight: s.weight ?? 1,
-      status: s.status ?? s.kind ?? "waiting",
+      status: s.status === "open" ? (s.designated ? "assigned" : "waiting") : s.status,
       option: letter(s.option),
-      grade: s.option === null || s.option === undefined || s.option === 255 ? null : gradeName(s.grade, s.kind),
-      reasons: await seatReasons(s, tpl, n),
+      grade: voted ? gradeName(s.grade) : null,
+      reasons: voted ? await seatReasons(s, ans, tpl, nOptions) : null,
       reasons_hash: s.reasons_hash ?? null,
-      receipt: r ? { id: r.id ?? r.leaf ?? null, notary: r.notary, batch_seq: r.batch_seq, leaf_index: r.leaf_index, leaf: r.leaf, request_commit: r.request_commit, response_commit: r.response_commit, before_slot: r.before_slot ?? null } : null,
+      receipt: s.receipt ? { id: s.receipt.leaf ?? null, notary: s.receipt.notary, batch_seq: s.receipt.batch_seq, leaf_index: s.receipt.leaf_index, leaf: s.receipt.leaf, request_commit: s.request_commit ?? null, response_commit: s.response_commit ?? null, before_slot: s.receipt.before_slot ?? null, witnessed: s.receipt.witnessed ?? null } : null,
       clerk: s.clerk ?? null,
       designated: s.designated ?? null,
       posted_slot: s.posted_slot ?? null,
-      attested: s.attested ?? null,
+      usage: s.usage ?? null,
+      attested: s.attested?.length ? s.attested : undefined,
+      void_reason: s.void_reason ?? undefined,
     });
   }
+  return out;
+}
+
+async function caseView(src, c, slot) {
+  const tpls = await templateTable(src);
+  const answers = (await src.get(`cases/${c.case}/answers`).catch(() => null))?.seats ?? {};
+  const n = c.text?.options?.length ?? c.n_options ?? 6;
   const finding = findingView(c, c.finding, slot);
+  const review = c.review ? { ...c.review, seats: await seatsView(c.review.seats, { answers, tpls, nOptions: n, court: true }), result: c.review.result ? { ...c.review.result, original_option: letter(c.review.result.original_option), court_option: letter(c.review.result.court_option) } : null } : null;
   return {
     case: c.case,
     asker: c.asker,
     payer: c.payer ?? c.asker,
     bench_id: c.bench_id,
-    bench_name: c.bench_name ?? null,
+    bench_name: c.bench?.name ?? null,
     standard: standardName(c.standard),
-    status: finding ? finding.status : c.status,
-    question: c.question,
-    options: c.options,
-    record: c.record_text ?? c.record ?? "",
+    mode: c.mode ?? null,
+    status: finding ? finding.status : (c.status_now ?? c.status),
+    question: c.text?.question ?? null,
+    options: c.text?.options ?? [],
+    record: c.text?.record ?? null,
     record_hash: c.record_hash ?? null,
     ask_slot: c.ask_slot ?? null,
     answer_end_slot: c.answer_end_slot ?? null,
     review_slots: c.review_slots ?? null,
-    seats,
+    seats: await seatsView(c.seats, { answers, tpls, nOptions: n, court: false }),
     finding,
-    review: c.review ?? null,
-    cites: c.cites ?? 0,
-    fees: c.fees ?? null,
-    events: c.events ?? undefined,
+    review,
+    cites: c.cited ?? 0,
+    callback: c.callback ?? null,
+    fees: { seat_fees: c.seat_fees ?? "0", court_fee: c.court_fee ?? "0", fee_exempt: !!c.fee_exempt },
+    money: c.money ?? null,
+    events: c.events ?? [],
+    partial: c.partial || undefined,
   };
 }
 
-function docketRow(r, slot) {
-  const opts = r.options ?? [];
-  const reviewOpen = !!r.review_open;
+async function docketRow(src, r, slot) {
+  // the feed's row plus what the docket shows (options, seat votes, lowest grade), from the case view when the row lacks them
+  let c = null;
+  if (r.options === undefined || r.seat_votes === undefined) c = await src.get(`cases/${r.case}`).catch(() => null);
+  const opts = r.options ?? c?.text?.options ?? [];
+  const status = r.status;
   return {
     case: r.case,
     asker: r.asker,
     bench_id: r.bench_id,
+    bench_name: r.bench ?? null,
     standard: standardName(r.standard),
     question: r.question,
     options: opts,
-    status: effective(r.status, r.final_after_slot, reviewOpen, slot),
+    status,
     option: letter(r.option),
     label: typeof r.option === "number" && r.option !== 255 ? (opts[r.option] ?? null) : null,
-    lowest_grade: gradeName(r.lowest_grade, r.lowest_kind),
+    lowest_grade: gradeName(r.lowest_grade ?? c?.finding?.lowest_grade ?? null),
     seats: r.seats,
     seats_answered: r.seats_answered,
-    seat_votes: (r.seat_votes ?? []).map(letter),
+    seat_votes: (r.seat_votes ?? c?.seats?.map((s) => s.option) ?? []).map(letter),
+    review: r.review ?? null,
     ask_slot: r.ask_slot,
     last_slot: r.last_slot,
   };
 }
 
-/** Everything `verifyFinding` needs offline (CONTRACT §10 finding-bundle-1), built from the feed (chain data) alone. */
+/** Everything `verifyFinding` needs offline (CONTRACT §10 finding-bundle-1), from the feed (chain data) alone. */
 async function bundleOf(src, c, programs) {
-  const tpls = await templatesByKey(src);
+  const tpls = await templateTable(src);
+  const answers = (await src.get(`cases/${c.case}/answers`).catch(() => null))?.seats ?? {};
   const seats = [];
   for (const s of c.seats ?? []) {
     const t = tpls[s.template];
-    const r = s.receipt ?? {};
-    const kind = s.kind ?? (s.status === "sealed" || s.status === "attested" ? s.status : s.option === 255 || s.option === null ? "empty" : "sealed");
+    const a = answers[String(s.seat)];
+    const voted = s.option !== null && s.option !== undefined && s.option !== 255;
     seats.push({
-      seat: s.index ?? s.seat,
+      seat: s.seat,
       clerk: s.clerk,
-      kind,
-      court: !!s.court,
-      weight: s.weight ?? 1,
-      template: t ? { address: t.template, provider_id: t.provider_id, endpoint_id: t.endpoint_id, model: t.model, prefix: t.prefix, suffix: t.suffix, locator: t.locator, stop_ok: t.stop_ok } : undefined,
-      option: typeof s.option === "number" ? s.option : 255,
-      grade: s.grade,
-      reasons_hash: s.reasons_hash,
-      receipt: r.bundle ?? (r.receipt_b64 ? { receipt_b64: r.receipt_b64, proof: r.proof, batch: r.batch } : undefined),
-      response_b64: s.response_b64,
+      kind: s.kind ?? (voted ? "sealed" : "empty"),
+      weight: s.weight ?? c.bench?.seats?.[s.seat]?.weight ?? 1,
+      template: t?.bytes ? { address: t.template, provider_id: t.provider_id, endpoint_id: t.endpoint_id, model: t.model, max_tokens: t.max_tokens, ...t.bytes } : undefined,
+      option: voted ? s.option : 255,
+      grade: s.grade ?? 255,
+      reasons_hash: s.reasons_hash ?? undefined,
+      leaf: s.receipt?.leaf ?? undefined,
+      salt: s.salt ?? undefined,
+      secret: s.secret ?? undefined,
+      receipt: a ? { receipt_hex: a.receipt_hex, proof: a.proof, epoch_proof: a.epoch_proof ?? null } : undefined,
+      response_b64: a?.response_b64,
     });
   }
   return {
     format: sdk.FINDING_BUNDLE_FORMAT,
     program_id: programs.program,
+    domain: programs.domain ?? undefined,
     apostille_program_id: programs.apostille,
     case: c.case,
-    text: { question: c.question, options: c.options, record: c.record_text ?? "" },
+    text: c.text ?? null,
     record_hash: c.record_hash,
     standard: typeof c.standard === "number" ? c.standard : sdk.STANDARDS.indexOf(c.standard),
-    min_seats: c.min_seats,
-    rule_text: c.rule_text,
+    min_seats: c.bench?.min_seats ?? c.min_seats ?? 1,
+    rule_text: sdk.RULE_TEXT_1,
     seats,
-    finding: { option: c.finding?.option ?? 255, status: c.finding?.status, weights: c.finding?.weights },
+    finding: { option: c.finding?.option ?? 255, status: c.finding?.status ?? null, weights: c.finding?.weights ?? [] },
   };
 }
 
 function clerkView(c) {
   const caps = BigInt(c.caps ?? 0);
   return { ...c, providers: Object.entries(PROVIDERS).filter(([id]) => (caps >> BigInt(id)) & 1n).map(([, n]) => n) };
+}
+
+async function byProvider(src) {
+  const out = {};
+  for (const c of rows(await src.get("clerks").catch(() => null), "clerks")) if (c.status === "active") for (const p of clerkView(c).providers) out[p] = (out[p] ?? 0) + 1;
+  return out;
 }
 
 const need = async (p, what) => {
@@ -271,7 +313,7 @@ export async function handleV1(ctx) {
   if (method === "OPTIONS") return { status: 204, headers: { ...CORS }, body: "" };
   if (!["GET", "HEAD", "POST"].includes(method)) return json(405, { error: { code: "method_not_allowed", message: "GET, POST" } });
   if (!allow(ip, method === "POST" ? "write" : "read")) return json(429, { error: { code: "rate_limited", message: "slow down" } }, "no-store", { "retry-after": "5" });
-  const programs = { program: env.FINDING_PROGRAM_ID ?? null, apostille: env.APOSTILLE_PROGRAM_ID ?? sdk.APOSTILLE_PROGRAM_ID };
+  const programs = { program: env.FINDING_PROGRAM_ID ?? null, apostille: env.APOSTILLE_PROGRAM_ID ?? sdk.APOSTILLE_PROGRAM_ID, domain: env.FINDING_DOMAIN ?? null };
   try {
     const seg = path.split("/").slice(2).map(decodeURIComponent); // ["cases", "<id>"]
     if (method === "POST") {
@@ -294,68 +336,67 @@ export async function handleV1(ctx) {
         return json(200, ctx.openapi ?? {}, FINAL);
       case "stats": {
         const s = await need(src.get("stats"), "stats");
-        const clerks = await src.get("clerks").catch(() => null);
-        const byProvider = {};
-        for (const c of clerks?.clerks ?? []) if (c.status === "active") for (const p of clerkView(c).providers) byProvider[p] = (byProvider[p] ?? 0) + 1;
-        return json(200, { ...s, slot: slot ?? s.slot ?? null, clerks_by_provider: s.clerks_by_provider ?? byProvider }, ITEM);
+        return json(200, { ...s, slot: slot ?? s.slot ?? null, clerks_by_provider: s.clerks_by_provider ?? (await byProvider(src)) }, ITEM);
       }
       case "cases": {
         if (seg.length === 1) {
           const limit = intParam(query, "limit", 25, 1, 100);
           if (query.asker && !isAddr(query.asker)) throw new HttpError(400, "bad_param", "asker must be a base58 address");
-          if (query.status && !["open", "provisional", "final", "overturned", "no_finding"].includes(query.status)) throw new HttpError(400, "bad_param", "status: open|provisional|final|overturned|no_finding");
-          const r = await src.get("cases", { status: query.status, bench: query.bench, asker: query.asker, limit: limit + 1, before: query.before });
-          const rows = (r?.cases ?? []).map((x) => docketRow(x, slot));
-          const more = rows.length > limit;
-          return json(200, { cases: rows.slice(0, limit), next: more ? rows[limit - 1].case : null }, LIST);
+          if (query.status && !["open", "asked", "assigned", "provisional", "final", "overturned", "no_finding", "closed"].includes(query.status)) throw new HttpError(400, "bad_param", "status: provisional|final|overturned|no_finding|asked|assigned|closed");
+          const before = query.before === undefined || query.before === "" ? undefined : intParam(query, "before", 0, 0, Number.MAX_SAFE_INTEGER);
+          const r = await src.get("cases", { status: query.status === "open" ? undefined : query.status, bench: query.bench, asker: query.asker, limit, before });
+          let list = rows(r, "cases");
+          if (query.status === "open") list = list.filter((x) => ["asked", "assigned"].includes(x.status));
+          const out = [];
+          for (const x of list) out.push(await docketRow(src, x, slot));
+          const next = r?.next_before ?? r?.next ?? null;
+          return json(200, { cases: out, next: next === null ? null : String(next) }, LIST);
         }
         if (!isAddr(seg[1])) throw new HttpError(400, "bad_param", "a case is a base58 address");
+        if (seg.length > 2) break;
         const c = await need(src.get(`cases/${seg[1]}`), "case");
         const v = await caseView(src, c, slot);
-        return json(200, v, v.finding?.status === "final" || v.finding?.status === "overturned" ? FINAL : ITEM);
+        return json(200, v, v.finding?.status === "final" ? FINAL : ITEM);
       }
       case "findings": {
         if (!seg[1] || !isAddr(seg[1])) throw new HttpError(400, "bad_param", "a case is a base58 address");
-        const c = await need(src.get(`cases/${seg[1]}`), "case");
-        if (seg[2] === "bundle") return json(200, await bundleOf(src, c, programs), ITEM);
+        if (seg[2] === "bundle" && seg.length === 3) {
+          const c = await need(src.get(`cases/${seg[1]}`), "case");
+          return json(200, await bundleOf(src, c, programs), ITEM);
+        }
         if (seg.length > 2) break;
-        const f = findingView(c, c.finding ?? (await src.get(`findings/${seg[1]}`)), slot);
+        const c = await need(src.get(`cases/${seg[1]}`), "case");
+        const f = findingView(c, c.finding, slot);
         if (!f) throw new HttpError(404, "not_found", "no finding yet: the case is open");
         return json(200, f, f.status === "final" ? FINAL : ITEM);
       }
       case "census":
-        return json(200, (await src.get("census")) ?? { pairs: [], overturned_by_template: [], no_finding_share: 0, latency_by_provider: {}, window: null }, cache(300));
+        return json(200, (await src.get("census", { from_slot: query.from_slot, to_slot: query.to_slot })) ?? { pairs: [], overturned_by_template: [], no_finding_share: 0, latency_by_provider: {}, window: null }, cache(300));
       case "clerks": {
         if (seg[1]) {
           if (!isAddr(seg[1])) throw new HttpError(400, "bad_param", "a clerk is a base58 address");
           return json(200, clerkView(await need(src.get(`clerks/${seg[1]}`), "clerk")), ITEM);
         }
-        const r = await src.get("clerks");
-        return json(200, { clerks: (r?.clerks ?? []).map(clerkView) }, LIST);
+        return json(200, { clerks: rows(await src.get("clerks"), "clerks").map(clerkView) }, LIST);
       }
       case "templates": {
-        const r = await src.get("templates");
-        return json(200, { templates: (r?.templates ?? []).map((t) => ({ ...t, provider: providerName(t.provider_id) })) }, ITEM);
+        const t = await templateTable(src);
+        return json(200, { templates: Object.values(t).map(({ bytes, ...x }) => ({ ...x, prefix: bytes?.prefix ?? null, suffix: bytes?.suffix ?? null, locator: bytes?.locator ?? null, stop_ok: bytes?.stop_ok ?? null, close: bytes?.close ?? null })) }, ITEM);
       }
-      case "benches": {
-        const r = await src.get("benches");
-        return json(200, { benches: (r?.benches ?? []).map((b) => ({ ...b, min_grade: gradeName(b.min_grade), mode: ["sealed", "sealed-or-attested", "attested"][b.mode] ?? b.mode })) }, ITEM);
-      }
+      case "benches":
+        return json(200, { benches: rows(await src.get("benches"), "benches").map((b) => ({ ...b, min_grade: gradeName(b.min_grade), mode: typeof b.mode === "number" ? sdk.MODES[b.mode] : String(b.mode).replace(/_/g, "-") })) }, ITEM);
       case "cites":
-        return json(200, (await src.get("cites")) ?? { cites: [] }, LIST);
+        return json(200, { cites: rows(await src.get("cites"), "cites") }, LIST);
       case "events": {
         const after = intParam(query, "after", 0, 0, Number.MAX_SAFE_INTEGER);
         const limit = intParam(query, "limit", 100, 1, 500);
-        return json(200, (await src.get("events", { after, limit })) ?? { events: [] }, LIST);
+        const r = await src.get("events", { after, limit });
+        return json(200, { events: rows(r, "events"), last: r?.last ?? null, gap: r?.gap ?? false }, LIST);
       }
       case "status": {
         const h = (await src.get("health").catch(() => null)) ?? {};
-        const st = (await src.get("status").catch(() => null)) ?? {};
-        const b = await src.get("benches").catch(() => null);
-        const clerks = await src.get("clerks").catch(() => null);
-        const byProvider = {};
-        for (const c of clerks?.clerks ?? []) if (c.status === "active") for (const p of clerkView(c).providers) byProvider[p] = (byProvider[p] ?? 0) + 1;
-        return json(200, { slot: h.slot ?? slot, lag_slots: h.lag_slots ?? null, chain_match: h.chain_match ?? null, mismatches: h.mismatches ?? [], program: st.program ?? programs.program, apostille_program: st.apostille_program ?? programs.apostille, notaries: st.notaries ?? [], clerks_by_provider: byProvider, benches: (b?.benches ?? []).map((x) => ({ id: x.bench_id, name: x.name, mode: ["sealed", "sealed-or-attested", "attested"][x.mode] ?? x.mode, status: x.status })) }, cache(10));
+        const b = rows(await src.get("benches").catch(() => null), "benches");
+        return json(200, { slot: h.head_slot ?? h.slot ?? slot, indexed_slot: h.slot ?? null, lag_slots: h.lag_slots ?? null, chain_match: h.chain_match ?? null, mismatches: h.mismatches ?? [], program: h.program_id ?? programs.program, apostille_program: programs.apostille, notaries: [], clerks_by_provider: await byProvider(src), benches: b.map((x) => ({ id: x.bench_id, name: x.name, mode: typeof x.mode === "number" ? sdk.MODES[x.mode] : String(x.mode).replace(/_/g, "-"), status: x.status })) }, cache(10));
       }
     }
     return json(404, { error: { code: "not_found", message: "no such route" } });

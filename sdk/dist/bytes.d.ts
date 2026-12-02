@@ -8,9 +8,9 @@ import { concat, equalBytes, fromHex, sha256, toHex, utf8 } from "./apostille/by
 import { type AddressLike } from "./apostille/base58.js";
 export declare const TAGS: {
     readonly record: "FOF-RECORD-1";
-    readonly salt: "FOF-SALT-1";
+    readonly salt: "FOF-SALT-2";
     readonly commit: "FOF-COMMIT-1";
-    readonly template: "FOF-TEMPLATE-1";
+    readonly template: "FOF-TEMPLATE-2";
     readonly req: "APOSTILLE-REQ-1";
     readonly resp: "APOSTILLE-RESP-1";
 };
@@ -75,8 +75,10 @@ export interface TemplateBytes {
     locator: Uint8Array | string;
     /** the non-truncated stop marker that must occur exactly once, e.g. `"stop_reason":"end_turn"` */
     stop_ok: Uint8Array | string;
+    /** the bytes that must follow the reply's closing quote (FF-12), e.g. `,"type":"text"}`; empty when none */
+    close?: Uint8Array | string;
 }
-/** template hash = sha256("FOF-TEMPLATE-1" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖ u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok) */
+/** template hash = sha256("FOF-TEMPLATE-2" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖ u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok ‖ u8 len ‖ close) */
 export declare function templateHash(t: TemplateBytes): Promise<Uint8Array>;
 /** The sentinel a template generator puts where the prompt string goes before canonicalising (program/lib/bytes.mjs). */
 export declare const SENTINEL = "@@FOF-PROMPT@@";
@@ -86,8 +88,21 @@ export declare function splitEnvelope(jcsText: string): {
 };
 /** canonical_request = template.prefix ‖ json_escape(prompt) ‖ template.suffix */
 export declare function canonicalRequest(tpl: Pick<TemplateBytes, "prefix" | "suffix">, prompt: Uint8Array): Uint8Array;
-/** salt = sha256("FOF-SALT-1" ‖ case ‖ u8 seat code ‖ clerk). The clerk sends it as `Apostille-Salt` (hex). */
-export declare function seatSalt(c: AddressLike, seat: number, clerk: AddressLike): Promise<Uint8Array>;
+/**
+ * salt v2 (FF-01/FF-17) = sha256("FOF-SALT-2" ‖ domain[32] (the cluster's genesis hash, Config.domain) ‖ program_id ‖ case ‖ u8 seat
+ * code ‖ clerk ‖ secret[32]). The clerk commits sha256(salt) with `take_seat` before calling the model, reveals `secret` in
+ * `post_sealed_answer`; the seat then stores the salt. The clerk sends the salt as `Apostille-Salt` (hex).
+ */
+export declare function seatSalt(a: {
+    domain: Uint8Array | string;
+    programId: AddressLike;
+    case: AddressLike;
+    seat: number;
+    clerk: AddressLike;
+    secret: Uint8Array | string;
+}): Promise<Uint8Array>;
+/** what take_seat commits: sha256(salt) */
+export declare const saltHash: (salt: Uint8Array | string) => Promise<Uint8Array<ArrayBufferLike>>;
 export declare function requestCommit(salt: Uint8Array | string, canonical: Uint8Array): Promise<Uint8Array>;
 export declare function responseCommit(salt: Uint8Array | string, respBytes: Uint8Array): Promise<Uint8Array>;
 /** sha256 of a model string (Apostille's model_requested_hash). */
@@ -118,7 +133,7 @@ export interface LocatedAnswer {
  * nothing after the body, `stop_ok` once, `locator ‖ ANSWER_OPEN` once, an upper-case letter of the case, then `\"`. The reasons hash
  * covers the escaped reply text from after the locator to the first quote not escaped by an odd run of backslashes.
  */
-export declare function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "locator" | "stop_ok">, nOptions: number): Promise<LocatedAnswer>;
+export declare function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "locator" | "stop_ok" | "close">, nOptions: number): Promise<LocatedAnswer>;
 /** commit = sha256("FOF-COMMIT-1" ‖ case ‖ u8 seat ‖ clerk ‖ u8 option ‖ reasons_hash[32] ‖ nonce[32]) */
 export declare function attestedCommit(a: {
     case: AddressLike;
@@ -131,3 +146,12 @@ export declare function attestedCommit(a: {
 /** seat draw: index = u64_le(sha256(slot_hash ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod len (k = 0 designated, 1 second, 2 third) */
 export declare function drawIndex(slotHash: Uint8Array | string, c: AddressLike, seat: number, k: number, len: number): Promise<number>;
 export { toHex, fromHex, sha256, utf8, concat, equalBytes };
+/**
+ * Cherry-pick evidence (FF-03/FF-04): a receipt under a counted seat's request commit proves a cherry pick only when it is a valid
+ * answer with a different letter (bit5 upstream_error clear), or when it is streamed (bit0: a seat call is never streamed). No order.
+ */
+export declare const cherryEvidence: (a: {
+    flags: number;
+    letter: number | null | undefined;
+    counted: number;
+}) => boolean;

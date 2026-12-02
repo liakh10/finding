@@ -9,9 +9,9 @@ import { encodeBase58, toAddressBytes, type AddressLike } from "./apostille/base
 
 export const TAGS = {
   record: "FOF-RECORD-1",
-  salt: "FOF-SALT-1",
+  salt: "FOF-SALT-2",
   commit: "FOF-COMMIT-1",
-  template: "FOF-TEMPLATE-1",
+  template: "FOF-TEMPLATE-2",
   req: "APOSTILLE-REQ-1",
   resp: "APOSTILLE-RESP-1",
 } as const;
@@ -213,14 +213,16 @@ export interface TemplateBytes {
   locator: Uint8Array | string;
   /** the non-truncated stop marker that must occur exactly once, e.g. `"stop_reason":"end_turn"` */
   stop_ok: Uint8Array | string;
+  /** the bytes that must follow the reply's closing quote (FF-12), e.g. `,"type":"text"}`; empty when none */
+  close?: Uint8Array | string;
 }
 
-/** template hash = sha256("FOF-TEMPLATE-1" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖ u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok) */
+/** template hash = sha256("FOF-TEMPLATE-2" ‖ u16 provider ‖ u16 endpoint ‖ u8 len ‖ model ‖ u32 max_tokens ‖ u32 len ‖ prefix ‖ u32 len ‖ suffix ‖ u8 len ‖ locator ‖ u8 len ‖ stop_ok ‖ u8 len ‖ close) */
 export function templateHash(t: TemplateBytes): Promise<Uint8Array> {
   const model = utf8(t.model);
-  const [pre, suf, loc, stop] = [t.prefix, t.suffix, t.locator, t.stop_ok].map(b);
+  const [pre, suf, loc, stop, close] = [t.prefix, t.suffix, t.locator, t.stop_ok, t.close ?? ""].map(b);
   if (t.max_tokens === undefined) throw new Error("template hash needs max_tokens");
-  return sha256(utf8(TAGS.template), u16(t.provider_id), u16(t.endpoint_id), Uint8Array.of(model.length), model, u32(t.max_tokens), u32(pre.length), pre, u32(suf.length), suf, Uint8Array.of(loc.length), loc, Uint8Array.of(stop.length), stop);
+  return sha256(utf8(TAGS.template), u16(t.provider_id), u16(t.endpoint_id), Uint8Array.of(model.length), model, u32(t.max_tokens), u32(pre.length), pre, u32(suf.length), suf, Uint8Array.of(loc.length), loc, Uint8Array.of(stop.length), stop, Uint8Array.of(close.length), close);
 }
 
 /** The sentinel a template generator puts where the prompt string goes before canonicalising (program/lib/bytes.mjs). */
@@ -236,11 +238,17 @@ export function canonicalRequest(tpl: Pick<TemplateBytes, "prefix" | "suffix">, 
   return concat(b(tpl.prefix), jsonEscape(prompt), b(tpl.suffix));
 }
 
-/** salt = sha256("FOF-SALT-1" ‖ case ‖ u8 seat code ‖ clerk). The clerk sends it as `Apostille-Salt` (hex). */
-export async function seatSalt(c: AddressLike, seat: number, clerk: AddressLike): Promise<Uint8Array> {
-  if (!Number.isInteger(seat) || seat < 0 || seat > 255) throw new Error("seat is a u8 code");
-  return sha256(utf8(TAGS.salt), key(c), Uint8Array.of(seat), key(clerk));
+/**
+ * salt v2 (FF-01/FF-17) = sha256("FOF-SALT-2" ‖ domain[32] (the cluster's genesis hash, Config.domain) ‖ program_id ‖ case ‖ u8 seat
+ * code ‖ clerk ‖ secret[32]). The clerk commits sha256(salt) with `take_seat` before calling the model, reveals `secret` in
+ * `post_sealed_answer`; the seat then stores the salt. The clerk sends the salt as `Apostille-Salt` (hex).
+ */
+export async function seatSalt(a: { domain: Uint8Array | string; programId: AddressLike; case: AddressLike; seat: number; clerk: AddressLike; secret: Uint8Array | string }): Promise<Uint8Array> {
+  if (!Number.isInteger(a.seat) || a.seat < 0 || a.seat > 255) throw new Error("seat is a u8 code");
+  return sha256(utf8(TAGS.salt), h32(a.domain), key(a.programId), key(a.case), Uint8Array.of(a.seat), key(a.clerk), h32(a.secret));
 }
+/** what take_seat commits: sha256(salt) */
+export const saltHash = (salt: Uint8Array | string) => sha256(h32(salt));
 
 export async function requestCommit(salt: Uint8Array | string, canonical: Uint8Array): Promise<Uint8Array> {
   return sha256(utf8(TAGS.req), h32(salt), canonical);
@@ -317,7 +325,7 @@ const REASONS: Record<AnswerError, string> = {
   ResponseTooLong: "the response is longer than 9,216 bytes",
   NotOk: "not a clean status 200 answer (error, incomplete stream or not JSON)",
   NotStopped: "the stop marker is missing or repeated (a truncated answer)",
-  NoAnswer: "the reply does not open with {\"finding\": exactly once",
+  NoAnswer: "the reply does not open with {\"finding\": exactly once, or something follows it",
   BadLetter: "the letter is not one of the case's options",
 };
 
@@ -326,7 +334,7 @@ const REASONS: Record<AnswerError, string> = {
  * nothing after the body, `stop_ok` once, `locator ‖ ANSWER_OPEN` once, an upper-case letter of the case, then `\"`. The reasons hash
  * covers the escaped reply text from after the locator to the first quote not escaped by an odd run of backslashes.
  */
-export async function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "locator" | "stop_ok">, nOptions: number): Promise<LocatedAnswer> {
+export async function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "locator" | "stop_ok" | "close">, nOptions: number): Promise<LocatedAnswer> {
   const fail = (error: AnswerError): LocatedAnswer => ({ ok: false, error, reason: REASONS[error] });
   if (resp.length > LIMITS.response) return fail("ResponseTooLong");
   const open = utf8(RESP_OPEN);
@@ -353,6 +361,9 @@ export async function locateAnswer(resp: Uint8Array, tpl: Pick<TemplateBytes, "l
     }
   }
   if (end < 0) return fail("NoAnswer");
+  // FF-12: the bytes right after the reply's closing quote must be the template's `close` (e.g. no thought part after it)
+  const after = b(tpl.close ?? "");
+  if (!equalBytes(resp.subarray(end + 1, end + 1 + after.length), after)) return fail("NoAnswer");
   const text = resp.subarray(textStart, end);
   const option = letter - 0x41;
   return { ok: true, option, letter: LETTERS[option], text_start: textStart, text_end: end, reasons_hash: toHex(await sha256(text)), reasons_text: reasonsOf(text) };
@@ -388,3 +399,10 @@ export async function drawIndex(slotHash: Uint8Array | string, c: AddressLike, s
 }
 
 export { toHex, fromHex, sha256, utf8, concat, equalBytes };
+
+/**
+ * Cherry-pick evidence (FF-03/FF-04): a receipt under a counted seat's request commit proves a cherry pick only when it is a valid
+ * answer with a different letter (bit5 upstream_error clear), or when it is streamed (bit0: a seat call is never streamed). No order.
+ */
+export const cherryEvidence = (a: { flags: number; letter: number | null | undefined; counted: number }) =>
+  (a.flags & 32) === 0 && ((a.flags & 1) === 1 || (a.letter !== undefined && a.letter !== null && a.letter !== a.counted));

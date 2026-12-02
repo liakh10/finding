@@ -9,14 +9,15 @@ import { serveV1 } from "../_http.js";
 import * as sdk from "../../../sdk/dist/index.js";
 
 const openapi = JSON.parse(fs.readFileSync(new URL("../openapi.json", import.meta.url), "utf8"));
-const state = await fixtureState();
-const source = memorySource(state);
-const env = { FINDING_PROGRAM_ID: "FiNd1ng1111111111111111111111111111111111111" };
+const fx = await fixtureState();
+const state = fx;
+const source = memorySource(fx);
+const env = { FINDING_PROGRAM_ID: fx.program_id, FINDING_DOMAIN: fx.domain };
 const get = async (path, query = {}) => {
   const r = await handleV1({ method: "GET", path, query, source, openapi, env, ip: "t" });
   return { ...r, json: r.body ? JSON.parse(r.body) : null };
 };
-const [A, S] = state.cases.cases.map((c) => c.case);
+const [A, S] = fx.cases;
 setRate({ read: { perMinute: 1e6, burst: 1e6 }, write: { perMinute: 1e6, burst: 1e6 } });
 
 test("every documented endpoint is in the OpenAPI document", () => {
@@ -31,7 +32,7 @@ test("GET /v1 and /v1/stats (slot + clerks_by_provider)", async () => {
   assert.equal(i.status, 200);
   assert.equal(i.json.program, env.FINDING_PROGRAM_ID);
   const s = await get("/v1/stats");
-  assert.equal(s.json.slot, 2000);
+  assert.equal(s.json.slot, fx.state.head_slot);
   assert.deepEqual(s.json.clerks_by_provider, { anthropic: 1, openai: 1, google: 1 });
   assert.equal(s.json.lamports_to_clerks, "36000000");
 });
@@ -49,7 +50,8 @@ test("docket rows carry letters, names and seat votes; paging", async () => {
   assert.equal(s.status, "no_finding");
   const p1 = await get("/v1/cases", { limit: "1" });
   assert.equal(p1.json.cases.length, 1);
-  assert.equal(p1.json.next, A);
+  assert.equal(p1.json.cases[0].case, A);
+  assert.match(p1.json.next, /^[0-9]+$/);
   const p2 = await get("/v1/cases", { limit: "1", before: p1.json.next });
   assert.equal(p2.json.cases[0].case, S);
   assert.equal(p2.json.next, null);
@@ -77,8 +79,8 @@ test("a case: seats with provider, model, letters, grades, reasons decoded and c
 });
 
 test("reasons are withheld when the response bytes do not match reasons_hash", async () => {
-  const st = structuredClone(state);
-  st[`cases/${A}`].seats[0].reasons_hash = "00".repeat(32);
+  const st = structuredClone(fx);
+  st.state.cases[A].seats[0].reasons_hash = "00".repeat(32);
   const r = await handleV1({ method: "GET", path: `/v1/cases/${A}`, query: {}, source: memorySource(st), openapi, env, ip: "t" });
   assert.equal(JSON.parse(r.body).seats[0].reasons, null);
 });
@@ -86,8 +88,9 @@ test("reasons are withheld when the response bytes do not match reasons_hash", a
 test("finding: effective finality from the slot", async () => {
   const f = await get(`/v1/findings/${A}`);
   assert.equal(f.json.status, "provisional");
-  const st = structuredClone(state);
-  st.health.slot = 20000;
+  const st = structuredClone(fx);
+  st.state.head_slot = 20000;
+  st.state.slot = 20000;
   const r = await handleV1({ method: "GET", path: `/v1/findings/${A}`, query: {}, source: memorySource(st), openapi, env, ip: "t" });
   assert.equal(JSON.parse(r.body).status, "final");
   assert.match(r.headers["cache-control"], /s-maxage=86400/);
@@ -110,6 +113,9 @@ test("404 and 400 are honest", async () => {
 
 test("census, clerks, templates, benches, cites, status, events", async () => {
   assert.equal((await get("/v1/census")).json.pairs.length, 3);
+  const tp = (await get("/v1/templates")).json.templates;
+  assert.equal(tp.length, 3);
+  assert.ok(tp.every((t) => t.prefix && t.file));
   const cl = await get("/v1/clerks");
   assert.equal(cl.json.clerks.length, 3);
   assert.equal(cl.json.clerks[0].answered, 2);
@@ -123,7 +129,7 @@ test("census, clerks, templates, benches, cites, status, events", async () => {
   const s = await get("/v1/status");
   assert.equal(s.json.chain_match, true);
   assert.equal(s.json.benches[0].name, "Bench of Three");
-  assert.equal((await get("/v1/events", { after: "1" })).json.events.length, 1);
+  assert.equal((await get("/v1/events", { after: "1", limit: "5" })).json.events.length, 5);
 });
 
 test("POST /v1/cases validates the case and says not ready until the IDL is committed", async () => {
@@ -132,6 +138,8 @@ test("POST /v1/cases validates the case and says not ready until the IDL is comm
   assert.equal(bad.status, 400);
   assert.ok(JSON.parse(bad.body).error.problems.length >= 1);
   const long = await post("/v1/cases/prepare", { payer: A, question: "q", options: ["a", "b".repeat(33)] });
+  const fence = await post("/v1/cases/prepare", { payer: A, question: "q", options: ["a", "b"], record: "x >>> y" });
+  assert.equal(fence.status, 400);
   assert.equal(long.status, 400);
   const good = await post("/v1/cases", { payer: A, question: "Is it paid?", options: ["Yes", "No"] });
   assert.equal(good.status, sdk.FINDING_IDL ? 503 : 503); // no RPC configured in this test either way

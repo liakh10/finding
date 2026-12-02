@@ -37,14 +37,16 @@ export interface TallyResult {
   standard_met: boolean;
   weights: number[];
   seated: number;
+  /** the full bench weight (FF-05: empty and void seats count against every option) */
+  total: number;
   answered: number;
   lowest_grade: number;
   reason: string;
 }
 
 /**
- * balance: the top option holds more than half of the seated weight; clear: at least two thirds; beyond: every seated seat.
- * A tie for the top is never met. Seated weight counts only seats that voted; fewer than `min_seats` votes is "no finding".
+ * balance: the top option holds more than half of the FULL bench weight; clear: at least two thirds; beyond: every seat (FF-05:
+ * a seat that did not vote counts against every option). A tie for the top is never met; fewer than `min_seats` votes is "no finding".
  */
 export function tally(seats: SeatVote[], standard: Standard | number, minSeats: number, nOptions = 6): TallyResult {
   const std = typeof standard === "number" ? standard : STANDARD[standard];
@@ -53,6 +55,7 @@ export function tally(seats: SeatVote[], standard: Standard | number, minSeats: 
   let seated = 0;
   let answered = 0;
   let lowest = NO_GRADE;
+  const total = seats.reduce((a, s) => a + s.weight, 0);
   for (const s of seats) {
     if (s.option === null || s.option === undefined || s.option === NONE) continue;
     if (!Number.isInteger(s.option) || s.option < 0 || s.option >= nOptions) throw new Error("tally: option out of range");
@@ -72,10 +75,10 @@ export function tally(seats: SeatVote[], standard: Standard | number, minSeats: 
     } else if (weights[k] === topW && topW > 0) tie = true;
   }
   const enough = answered > 0 && answered >= minSeats;
-  const met = enough && !tie && (std === 0 ? 2 * topW > seated : std === 1 ? 3 * topW >= 2 * seated : topW === seated);
+  const met = enough && !tie && (std === 0 ? 2 * topW > total : std === 1 ? 3 * topW >= 2 * total : topW === total);
   const name = STANDARDS[std];
-  const reason = !enough ? `${answered} of ${minSeats} required votes` : tie ? "a tie for the top option" : met ? `${name}: ${topW} of ${seated}` : `${name} not met: the top option holds ${topW} of ${seated}`;
-  return { option: met ? top : NONE, standard_met: met, weights, seated, answered, lowest_grade: answered ? lowest : NO_GRADE, reason };
+  const reason = !enough ? `${answered} of ${minSeats} required votes` : tie ? "a tie for the top option" : met ? `${name}: ${topW} of ${total}` : `${name} not met: the top option holds ${topW} of ${total}`;
+  return { option: met ? top : NONE, standard_met: met, weights, seated, total, answered, lowest_grade: answered ? lowest : NO_GRADE, reason };
 }
 
 /** Status of a Finding as programs should read it: provisional becomes final only after `final_after_slot` with no open review. */
@@ -104,19 +107,33 @@ export interface FeeParams {
   cheat_bps: number;
   cheat_cap: N;
   miss_bps: number;
+  finding_bond_min: N;
+  finding_bond_bps: number;
 }
 
 /** launch defaults (CONTRACT §2 / vectors `fees.params`) */
-export const DEFAULT_PARAMS: FeeParams = { court_fee_bps: 1000, review_fund_share_bps: 6000, crank_fee: 20000, review_stake_min: 50_000_000, review_stake_mult_bps: 20000, reward_bps: 200, reward_court_mult: 20, reward_cap: 1_000_000_000, upheld_clerk_bps: 5000, cheat_bps: 5000, cheat_cap: 1_000_000_000, miss_bps: 1000 };
+export const DEFAULT_PARAMS: FeeParams = { court_fee_bps: 1000, review_fund_share_bps: 6000, crank_fee: 20000, review_stake_min: 50_000_000, review_stake_mult_bps: 20000, reward_bps: 200, reward_court_mult: 20, reward_cap: 1_000_000_000, upheld_clerk_bps: 5000, cheat_bps: 5000, cheat_cap: 1_000_000_000, miss_bps: 1000, finding_bond_min: 10_000_000, finding_bond_bps: 10000 };
 
-/** What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback). */
-export function caseFees(a: { seat_fees: N[]; exempt?: boolean; callback?: boolean; params?: Partial<FeeParams> }) {
+/**
+ * What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback) + the finding bond (FF-02:
+ * max(finding_bond_min, seat fees × finding_bond_bps) when the case has a review window; back at close unless overturned).
+ */
+export function caseFees(a: { seat_fees: N[]; exempt?: boolean; callback?: boolean; review_slots?: N; params?: Partial<FeeParams> }) {
   const p = { ...DEFAULT_PARAMS, ...a.params };
   const total = a.seat_fees.reduce<bigint>((s, x) => s + BigInt(x), 0n);
   const court = a.exempt ? 0n : bps(total, p.court_fee_bps);
   const toFund = bps(court, p.review_fund_share_bps);
   const crank = BigInt(p.crank_fee) * (a.callback ? 3n : 2n);
-  return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, escrow: total + crank, payer_pays: total + court + crank };
+  const bond = BigInt(a.review_slots ?? 1) > 0n ? max(BigInt(p.finding_bond_min), bps(total, p.finding_bond_bps)) : 0n;
+  return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, finding_bond: bond, escrow: total + crank + bond, payer_pays: total + court + crank + bond };
+}
+
+/** FF-02: what an overturn pays the reviewer: min(court fees spent + reward, finding bond + this case's Review Fund inflow), bond first. */
+export function overturnPay(a: { court_fees_spent: N; reward: N; finding_bond: N; case_to_fund: N }) {
+  const want = BigInt(a.court_fees_spent) + BigInt(a.reward);
+  const pay = min(want, BigInt(a.finding_bond) + BigInt(a.case_to_fund));
+  const fromBond = min(pay, BigInt(a.finding_bond));
+  return { pay, from_bond: fromBond, from_fund: pay - fromBond, bond_to_fund: BigInt(a.finding_bond) - fromBond };
 }
 
 export function reviewDeposit(a: { court_seat_fees: N[]; case_seat_fees: N; case_court_fee: N; params?: Partial<FeeParams> }) {
