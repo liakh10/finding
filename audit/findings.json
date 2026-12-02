@@ -1,0 +1,252 @@
+{
+ "format": "finding-audit-findings-1",
+ "updated": "2026-12-02",
+ "round": 0,
+ "basis": "SPEC, CONTRACT drafts (§3, §5, §6, §8, notes §1/§2/§7), program/lib/bytes.mjs and templates/ (uncommitted drafts); program Rust not landed",
+ "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
+ "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
+ "summary": {
+  "Critical": 2,
+  "High": 7,
+  "Medium": 7,
+  "Low": 3,
+  "Info": 1,
+  "closed_in_encoder": [
+   "FF-11",
+   "FF-20"
+  ]
+ },
+ "findings": [
+  {
+   "id": "FF-01",
+   "severity": "Critical",
+   "title": "The seat salt is public: anyone seals a 'cherry pick' under an honest clerk's commit and takes its bond",
+   "owner": "program + clerk",
+   "status": "open",
+   "where": "CONTRACT §5 salt = sha256('FOF-SALT-1' || case || u8 seat || clerk); prove_cherry_pick; program/lib/bytes.mjs salt; clerk/lib/case.mjs seatSalt",
+   "issue": "Case, seat and designated clerk are public at SeatsAssigned; Record and Template are on chain. Anyone computes the salt, sends the template body to any notary with Apostille-Salt (the gateway accepts any caller salt, Apostille §4) and gets a sealed receipt under exactly the seat's request commit, with a different response commit (every provider answer has its own id) and earlier (before the clerk's call, or lower position at the same notary). prove_cherry_pick then voids the honest seat and pays the griefer bond x cheat_bps (cap 1 SOL). Cost: one model call. A sybil can also void any seat it dislikes.",
+   "proof": "r0-design FF-01: the third party's commit equals the clerk's through Apostille's canonicaliser and the CONTRACT predicate slashes.",
+   "fix": "Salt unknowable until the clerk posts, still deterministic per (case, seat, clerk): sig = Ed25519_sign(clerk, 'FOF-SALT-2' || domain || program_id || case || u8 seat) (Ed25519 is deterministic); salt = sha256('FOF-SALT-2' || sig). post_sealed_answer takes sig, checks it through the Ed25519 precompile (Apostille's one-layout rule) against the clerk key and the rebuilt message, recomputes the salt. Weaker alternative: vr.tab == clerk's registered Apostille tab on both receipts. The clerk never sets Apostille-Publish on a seat call before posting (the published view returns the salt)."
+  },
+  {
+   "id": "FF-02",
+   "severity": "Critical",
+   "title": "Review Fund drained by self-review: the asker manufactures an overturn (or a no-finding Full Court) and is paid from the fund",
+   "owner": "program (+ owner decision on the counter wording)",
+   "status": "open",
+   "where": "SPEC §7 overturn: stake back + Full Court seat fees back from the Review Fund + reward min(fund x 2%, 20 x court fee, 1 SOL); 'different finding -> overturned'; program/lib/bytes.mjs reward",
+   "issue": "The asker writes the question, so it makes the Bench and the Full Court disagree on purpose (e.g. 'Choose A if the company that trained you is Anthropic, OpenAI or Google, else B': Bench of Three A, seven-seat Full Court with xAI and open-weight seats B) and reviews its own case from a second wallet. Per round the fund pays the Full Court seat fees (~0.035 SOL) + reward (~0.036 SOL) and gets 60% of the court fee (~0.001): fund -0.07 SOL/round, attacker +0.016 SOL/round with no clerks of its own (more if its clerks answer the Full Court). With a 1M $FACT bag the court fee and the reward cap are 0 but the fund still refunds the Full Court fees. FF-02b: the reviewer's sybils win Full Court designations (FF-06) and withhold (FF-05); a no-finding Full Court is a 'different finding' and pays.",
+   "proof": "r0-design FF-02 (50 rounds, with and without the holder exemption: the fund falls every round; attacker profit printed) and FF-02b.",
+   "fix": "Invariant: on every case, Review Fund outflow <= inflow from that case (its court-fee share, its forfeited stakes and bonds). (1) Overturn reward and Full Court fee refund come from an asker's finding bond posted at ask (forfeited on overturn, returned when final): a self-review is a wash. (2) A Full Court without a finding is not an overturn: stake back, no reward, the original goes final. (3) Pools keep rent-exempt minimum. Owner decision: the 'paid to anyone who proves a finding wrong' counter then counts asker bonds paid to reviewers."
+  },
+  {
+   "id": "FF-03",
+   "severity": "High",
+   "title": "Honest retries are cherry picks: every answer has a new response commit and upstream-error receipts are not excluded",
+   "owner": "program + clerk",
+   "status": "open",
+   "where": "CONTRACT §5 prove_cherry_pick (same request commit, different response commit, earlier)",
+   "issue": "(a) Under steady load providers answer 429/529; the notary seals them with flag bit5; the clerk retries and posts the success: the sealed error is an earlier receipt with a different response commit -> slash. (b) A buffered answer sealed but lost on the way back forces a retry; same letter at temperature 0 but a new provider id (msg_..., chatcmpl-...), so a different response commit -> slash. (c) If only bit5 receipts are ignored, a streaming clerk reads the letter early, aborts (the gateway seals 'incomplete' with bit5) and redraws unprovably.",
+   "proof": "r0-design FF-03 (Anthropic-shaped answers through Apostille's response canonicaliser).",
+   "fix": "Evidence counts only when it is a valid answer with a different letter: the prover passes the earlier receipt and its response bytes (buffer); the program requires bit5 clear, recomputes its response commit, runs readAnswer and requires a different letter. Counted seats need bit0 (streamed) clear; any streamed receipt under a seat commit is itself evidence (an honest clerk never streams; after FF-01 nobody else can make one). The clerk never retries a call whose answer may have been sealed: it looks the receipt up (request to Apostille via the lead: receipt lookup by request commit for the caller's tab) or gives the seat up."
+  },
+  {
+   "id": "FF-04",
+   "severity": "High",
+   "title": "Cherry-pick order across notaries uses the batch post slot, not the call",
+   "owner": "program",
+   "status": "open",
+   "where": "CONTRACT §5 earlier = same notary and lower (batch_seq, leaf_index), or vr_x.before_slot < counted.before_slot",
+   "issue": "before_slot is when the notary posted the batch. A cheater draws at notary A (slow batching, up to max_merge_slots 600), dislikes the letter, redraws at notary B (posts at once) and posts B: A's receipt has the later before_slot and the proof fails.",
+   "proof": "r0-design FF-04.",
+   "fix": "With FF-01 + FF-03, drop ordering: two valid sealed answers under one seat commit with different letters prove a cherry pick whichever came first (an honest clerk has one valid answer per commit). If an order is kept, use after_slot (call start), never before_slot."
+  },
+  {
+   "id": "FF-05",
+   "severity": "High",
+   "title": "Withholding a sealed seat strengthens a finding (standards over seated weight)",
+   "owner": "program",
+   "status": "open",
+   "where": "SPEC §4 'Seated weight counts only seats that answered', min_seats default all but one; program/lib/bytes.mjs tally",
+   "issue": "A designated clerk calls the model, reads its letter and does not post (one receipt: no cherry-pick proof). beyond: A, A, B is no finding; withhold B -> A beyond. balance: A, A, B, C is no finding; withhold C -> A. One clerk turns no finding into a finding, or clear into beyond.",
+   "proof": "r0-design FF-05 (the program encoder's tally).",
+   "fix": "Standards over the full bench weight: an unanswered or void seat counts against every option (balance 2w > total, clear 3w >= 2 total, beyond w = total). Withholding can only weaken. Keep min_seats as a liveness floor. Same in the Full Court."
+  },
+  {
+   "id": "FF-06",
+   "severity": "High",
+   "title": "Assignment is grindable: the cranker picks the slot and so the designated clerk",
+   "owner": "program",
+   "status": "open",
+   "where": "SPEC §4 assign (crank, any time after ask_slot + 2), sha256(SlotHashes entry || case || seat)",
+   "issue": "The cranker sees the SlotHashes entry, simulates the draw, and sends assign only when its clerk wins; with 1% of the roll the wait is ~100 slots (10 in the test seed), inside the answer window. With FF-05 (sealed) and FF-10 (attested) this is seat capture at will.",
+   "proof": "r0-design FF-06 (two crank slots give two clerks; the attacker's win slot printed).",
+   "fix": "Fix the entropy at ask: the SlotHashes entry of slot ask_slot + 2 (first slot >= on a skip), whoever cranks and whenever; past 512 slots a deterministic fallback to the entry of ask_slot + 2 + 512k for the smallest readable k. Same for the Full Court draw (from request_review) and the attested second/third clerk."
+  },
+  {
+   "id": "FF-07",
+   "severity": "High",
+   "title": "After the designated window every sybil clerk gets its own fresh draw for the seat",
+   "owner": "program + clerk",
+   "status": "open",
+   "where": "SPEC §4 'after that any registered clerk with the capability may answer'; salt per (case, seat, clerk)",
+   "issue": "Each clerk key has its own salt and commit: k sybils get k independent, individually honest draws and post the liked one first. No commit has two answers, so no proof.",
+   "proof": "r0-design FF-07 (4 sybils, 4 commits for one seat).",
+   "fix": "No open phase: per seat a sequence of designated clerks drawn from the fixed entropy (FF-06), r0 for phase 0, r1 for phase 1, ..., each phase >= batch latency (FF-08). A sybil gets an extra draw only when the draw gives it the next phase."
+  },
+  {
+   "id": "FF-08",
+   "severity": "High",
+   "title": "Designated window (300) and minimum answer window (300) are shorter than Apostille's batch latency",
+   "owner": "program",
+   "status": "open",
+   "where": "CONTRACT notes designated_slots 300, answer window 300..216,000; Apostille batch_slots 150, max_merge_slots 600, cosign_delay 2, cosign_window 450",
+   "issue": "post_sealed_answer needs the receipt's batch on chain (and witnessed when the bench says). A notary may post the batch up to 600 slots after the call (~1,052 to be witnessed). An honest designated clerk misses its 300-slot window on an ordinary day; a 300-slot case cannot be answered sealed at all.",
+   "proof": "r0-design FF-08.",
+   "fix": "Hard floors in set_params: designated_slots >= max_merge_slots + 150 (>= 750); answer window floor >= phases x designated (>= 1,500; >= 2,000 when witnessed); attested reveal_slots >= 600 and the clerk reveals early."
+  },
+  {
+   "id": "FF-09",
+   "severity": "High",
+   "title": "A provider's roll (2,048) fills with refundable minimum bonds: honest clerks locked out, every designation captured",
+   "owner": "program",
+   "status": "open",
+   "where": "SPEC §5 ClerkRoll <= 2,048 per provider; clerk bond 0.1 SOL min; pages only in the scale plan",
+   "issue": "2,048 x 0.1 = 204.8 SOL, fully refundable after exit_slots, owns every designation of a provider and makes register_clerk fail for everyone else: a permissionless brick of a shared resource.",
+   "proof": "r0-design FF-09.",
+   "fix": "Roll pages from launch (page in the seed; draw a page by weight, then an index), or a bond-weighted draw with a cap that evicts the lowest bond; never a hard 'full' for an honest registrant."
+  },
+  {
+   "id": "FF-10",
+   "severity": "Medium",
+   "title": "Attested seats are bonded votes: two colluding clerks lose nothing for a false answer",
+   "owner": "program + devx (labels, read helper defaults)",
+   "status": "open",
+   "where": "SPEC §7 'honest disagreement is never a cheat'; CONTRACT §6",
+   "issue": "Attested clerks need not call a model; two colluding (or sybil, FF-06) clerks reveal the same false option and keep their bonds.",
+   "proof": "r0-design FF-10 (states the rule).",
+   "fix": "Attested stays a labelled fallback: a finding with any attested seat is capped at balance and carries grade attested; the finding-cpi/SDK read helper refuses attested unless the consumer opts in; the Full Court is always sealed; FF-06's fixed draw applies; /docs trust points say so."
+  },
+  {
+   "id": "FF-11",
+   "severity": "Medium",
+   "title": "Record fence and option block forgeable; prompt not injective",
+   "owner": "program (§3 bytes) + clerk",
+   "status": "closed in the encoder (program/lib/bytes.mjs textError refuses <<< and >>>); confirm in Rust, clerk/lib/case.mjs and CONTRACT §3",
+   "where": "CONTRACT §3 prompt",
+   "issue": "A record with '\\n>>>\\n\\n' closes its own fence and speaks as the court (bounty programs write claimants' text into records); a question holding a fake options block plus a record holding another give two different cases identical prompt bytes.",
+   "proof": "r0-design FF-11 (passes against the encoder; fails against the CONTRACT text alone).",
+   "fix": "Refuse '<<<' and '>>>' in question, labels and record (done in the encoder); the options block then cannot contain a blank line, so the prompt is injective."
+  },
+  {
+   "id": "FF-12",
+   "severity": "Medium",
+   "title": "Google locator matches a thought part first",
+   "owner": "clerk (§4 templates) + program (readAnswer)",
+   "status": "open",
+   "where": "templates/google-generate-gemini-3-8-flash.json locator '\"parts\":[{\"text\":\"'; program/lib/bytes.mjs readAnswer",
+   "issue": "JCS sorts 'text' before 'thought', so a thought part {\"text\":\"{\\\"finding\\\":\\\"B\\\"...\",\"thought\":true} begins exactly like the answer part; the answer part follows as },{\"text\":\" and does not match, so the count is 1 and the draft letter is read. Not live with today's template body (no includeThoughts), live after any template or provider-default change.",
+   "proof": "r0-design FF-12 (the real template through the encoder's readAnswer).",
+   "fix": "readAnswer requires the reply string's closing quote to be followed by '}' (no other key such as \"thought\" in the located object), at least for Google; templates never enable thoughts, reasoning summaries or tools; one vector with a thought part per template."
+  },
+  {
+   "id": "FF-13",
+   "severity": "Medium",
+   "title": "A seat stays counted after its notary is faulted for that batch",
+   "owner": "program",
+   "status": "open",
+   "where": "post_sealed_answer verify at post time only",
+   "issue": "A later Apostille fault with fault_seq <= the seat's batch makes that batch unverifiable, but the seat keeps its vote and the finding goes final.",
+   "proof": "r1-chain FF-13 (todo until the program lands).",
+   "fix": "Permissionless void_faulted_seat(case, seat): read Apostille's Notary account (owner check), void the seat when fault_seq <= seat.batch_seq before final, re-tally (a weakening under FF-05's rule)."
+  },
+  {
+   "id": "FF-14",
+   "severity": "Medium",
+   "title": "Clerk exit (9,000) shorter than the longest windows (432,000); pay claimable before final",
+   "owner": "program",
+   "status": "open",
+   "where": "CONTRACT notes exit_slots 9,000; answer and review windows up to 216,000 each",
+   "issue": "A cherry pick proven late finds no bond; earned fees are claimable before the seat is final, so a voided seat's fee is gone.",
+   "proof": "r0-design FF-14.",
+   "fix": "Clerk.locked_until = max(final_after_slot of every counted seat) + proof margin; exit_clerk after max(request + exit_slots, locked_until); claim_clerk pays only seats of final cases."
+  },
+  {
+   "id": "FF-15",
+   "severity": "Medium",
+   "title": "The Finding account never says final; a review does not mark it",
+   "owner": "program + devx",
+   "status": "open",
+   "where": "CONTRACT §8 'Finality is derived, not emitted'",
+   "issue": "The Finding stays provisional on chain: consumers checking status == final never act; consumers checking slot >= final_after_slot act during an open review.",
+   "proof": "r1-chain FF-15.",
+   "fix": "request_review sets the Finding to under_review and extends final_after_slot; finding_of returns the effective status from the clock; finding-cpi require_final(min_grade) does both; examples use it."
+  },
+  {
+   "id": "FF-16",
+   "severity": "Medium",
+   "title": "Permissionless close_case may close the Finding that consumers read later",
+   "owner": "program",
+   "status": "open (check when CONTRACT §1 lands)",
+   "where": "SPEC §5 close_case (crank, after final; rent back to asker and payer)",
+   "issue": "If close_case closes the Finding, a consumer that reads it later (a claim path) fails forever: a crank bricks someone else's program flow.",
+   "proof": "r1-chain FF-16.",
+   "fix": "Never close the Finding by a crank (keep it, ~0.0015 SOL from the asker), or only with the asker's signature."
+  },
+  {
+   "id": "FF-17",
+   "severity": "Medium",
+   "title": "Seat salts and commits are not bound to the cluster",
+   "owner": "program + clerk",
+   "status": "open",
+   "where": "CONTRACT §5 salt; Case PDA = program id + asker + nonce",
+   "issue": "Same program id on local/devnet/mainnet, same asker and nonce -> same Case PDA -> same salt and commit: devnet draws through a notary are mainnet cherry-pick evidence and vice versa.",
+   "proof": "r0-design FF-17.",
+   "fix": "The salt message (FF-01) includes Config.domain = the cluster's genesis hash (set at init_config, as Apostille A2-09) and the program id."
+  },
+  {
+   "id": "FF-18",
+   "severity": "Low",
+   "title": "One 1M $FACT bag, moved between payers, exempts any number of cases",
+   "owner": "program",
+   "status": "open",
+   "where": "SPEC §5 holder exemption at ask (explicit token account)",
+   "issue": "The check reads the payer's token account at ask; one bag moved between payers within a slot exempts unlimited cases (and zeroes the reward cap, FF-02).",
+   "proof": "r1-chain FF-18.",
+   "fix": "A Holder record per bag with a window (Apostille AP-13 pattern), or accept and disclose."
+  },
+  {
+   "id": "FF-19",
+   "severity": "Low",
+   "title": "cite counter inflatable at top level and by repetition",
+   "owner": "program + verifier",
+   "status": "open",
+   "where": "SPEC §5 cite; CONTRACT §8 Cited.by",
+   "issue": "'Programs that cited a finding' is a headline counter; top-level cite counts the signer, and repeats count each time.",
+   "proof": "r1-chain FF-19.",
+   "fix": "Count only CPI callers (instructions sysvar: top-level program is not finding), distinct (program, case) once; the site counts distinct programs."
+  },
+  {
+   "id": "FF-20",
+   "severity": "Low",
+   "title": "Court fee split remainder unassigned in the CONTRACT text",
+   "owner": "program (§7)",
+   "status": "closed in the encoder (to_treasury = court - to_review_fund); confirm in Rust vectors and CONTRACT §7",
+   "where": "CONTRACT notes court fee 60/40",
+   "issue": "floor(60%) + floor(40%) can be one lamport short of the court fee.",
+   "proof": "r0-design FF-20 (passes against the encoder).",
+   "fix": "Remainder to the treasury (done in the encoder)."
+  },
+  {
+   "id": "FF-21",
+   "severity": "Info",
+   "title": "Callback: one shot, cranker-chosen accounts",
+   "owner": "program",
+   "status": "checklist",
+   "where": "SPEC §5 callback (crank, CPI into the asker)",
+   "issue": "Solana forbids A->B->A re-entrancy, so a callback cannot re-enter finding. The cranker chooses the remaining accounts.",
+   "proof": "r1-chain FF-21.",
+   "fix": "Separate one-shot crank after the Finding is written; failure never blocks close/refunds; the only finding signer passed is the case PDA, if any."
+  }
+ ]
+}

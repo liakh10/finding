@@ -1,0 +1,9 @@
+{
+  "name": "finding-audit",
+  "private": true,
+  "type": "module",
+  "description": "Finding of Fact internal audit: threat model, findings FF-NN, proof tests (each fails while its finding is open).",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/"
+  }
+}
