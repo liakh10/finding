@@ -25,22 +25,30 @@ const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
 const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
 const pk = k => (k instanceof PublicKey ? k : new PublicKey(k));
 
-/* Record account hand layout (state.rs REC_*): header 156 B, then Record bytes v1 (raw_len), then the escaped prompt (prompt_len) */
-export const REC = { MAGIC: 'FOFREC01', ASKER: 8, PAYER: 40, NONCE: 72, STATE: 80, RAW_LEN: 84, PROMPT_LEN: 88, CASE: 92, HASH: 124, HEAD: 156 };
+/* Record account hand layout v2 (state.rs REC_*, magic FOFREC02, FZ-16): header 168 B, then the Record bytes v1 (raw_len), then the
+   escaped prompt (prompt_len) that prepare_record writes in chunks before ask; ask only locks a prepared Record.
+   state u8 @80 (0 writing, 1 locked by ask) · prep u8 @82 (0 not started, 1 preparing, 2 ready) · cursor u32 @156 · out u32 @160 */
+export const REC = { MAGIC: 'FOFREC02', ASKER: 8, PAYER: 40, NONCE: 72, STATE: 80, PREP: 82, RAW_LEN: 84, PROMPT_LEN: 88, CASE: 92, HASH: 124, CURSOR: 156, OUT: 160, HEAD: 168 };
+export const PREP_READY = 2;
 export function parseRecordAccount(data) {
   const d = Buffer.from(data);
-  if (d.subarray(0, 8).toString('latin1') !== REC.MAGIC) throw new Error('not a Record account');
+  const magic = d.subarray(0, 8).toString('latin1');
+  if (magic !== REC.MAGIC) throw new Error(/^FOFREC/.test(magic) ? `Record layout ${magic} is not the ${REC.MAGIC} this clerk reads (update the clerk)` : 'not a Record account');
   const rawLen = d.readUInt32LE(REC.RAW_LEN), promptLen = d.readUInt32LE(REC.PROMPT_LEN);
+  if (d.length < REC.HEAD + rawLen + promptLen) throw new Error('Record account shorter than its header says');
   const raw = d.subarray(REC.HEAD, REC.HEAD + rawLen);
+  if (raw[0] !== 1) throw new Error(`Record bytes version ${raw[0]}`);
   let at = 1; const q = raw.readUInt16LE(at); at += 2;
   const question = raw.subarray(at, at + q).toString('utf8'); at += q;
   const n = raw[at++]; const options = [];
   for (let i = 0; i < n; i++) { const l = raw[at++]; options.push(raw.subarray(at, at + l).toString('utf8')); at += l; }
   const rl = raw.readUInt16LE(at); at += 2;
   const record = raw.subarray(at, at + rl).toString('utf8');
+  const prep = d[REC.PREP];
   return {
     asker: new PublicKey(d.subarray(REC.ASKER, REC.ASKER + 32)), payer: new PublicKey(d.subarray(REC.PAYER, REC.PAYER + 32)), nonce: d.readBigUInt64LE(REC.NONCE),
-    locked: d[REC.STATE] === 1, case: new PublicKey(d.subarray(REC.CASE, REC.CASE + 32)), recordHash: d.subarray(REC.HASH, REC.HASH + 32),
+    locked: d[REC.STATE] === 1, prep, prepared: prep === PREP_READY, case: new PublicKey(d.subarray(REC.CASE, REC.CASE + 32)), recordHash: d.subarray(REC.HASH, REC.HASH + 32),
+    cursor: d.readUInt32LE(REC.CURSOR), out: d.readUInt32LE(REC.OUT),
     raw, escapedPrompt: d.subarray(REC.HEAD + rawLen, REC.HEAD + rawLen + promptLen), question, options, record,
   };
 }

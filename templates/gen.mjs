@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generates every template file and templates/vectors.json from specs.json, and proves each byte against Apostille's own
-// canonicaliser (apostille/gateway/src/canon.mjs, read-only): for every template and every vector case, and for random prompts
+// canonicaliser (the pinned copy finding/vendor/apostille/canon/canon.mjs, read-only): for every template and every vector case, and for random prompts
 // (unicode, every control character the record allows, quotes, backslashes, maximum lengths), prefix ‖ json_escape(prompt) ‖ suffix
 // is exactly JCS(RequestEnvelope) and our request_commit equals the gateway's.
 //   node templates/gen.mjs            write templates/<id>.json + vectors.json
@@ -15,9 +15,10 @@ import { promptBytes, seatSalt, recordBytes, recordHash, attestedCommit, RULE_TE
 import { jcs } from '../clerk/lib/json.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const apostille = process.env.FOF_APOSTILLE_DIR || path.resolve(here, '../../apostille');
-const ap = await import(pathToFileURL(path.join(apostille, 'gateway/src/canon.mjs')).href);
-const apJson = await import(pathToFileURL(path.join(apostille, 'gateway/src/json.mjs')).href);
+// the pinned copy in finding/vendor/apostille/canon (the frozen interface); FOF_APOSTILLE_CANON points at another gateway/src
+const canonDir = process.env.FOF_APOSTILLE_CANON || path.resolve(here, '../vendor/apostille/canon');
+const ap = await import(pathToFileURL(path.join(canonDir, 'canon.mjs')).href);
+const apJson = await import(pathToFileURL(path.join(canonDir, 'json.mjs')).href);
 const args = process.argv.slice(2);
 const check = args.includes('--check');
 const nRandom = Number(args[args.indexOf('--random') + 1]) || 2000;

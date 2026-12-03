@@ -92,8 +92,14 @@ export class Court {
     const esc = jsonEscape(prompt);
     await this.send([this.ix('create_record', { nonce: BigInt(nonce), raw_len: raw.length, prompt_len: esc.length }, { payer: payer.publicKey, asker: asker.publicKey, config: fc.config, record: rec, system_program: SystemProgram.programId })], [payer, asker].filter((k, i, a) => a.findIndex(x => x.publicKey.equals(k.publicKey)) === i));
     for (let o = 0; o < raw.length; o += 800) await this.send([this.ix('write_record', { nonce: BigInt(nonce), offset: o, bytes: raw.subarray(o, o + 800) }, { asker: asker.publicKey, record: rec })], [asker]);
+    // FZ-16: the program escapes the prompt in chunks before ask (anyone may call; at most max_bytes of record text per call)
+    for (let i = 0; i < 64; i++) {
+      if ((await fc.readRecord(rec)).prepared) break;
+      await this.send([this.ix('prepare_record', { nonce: BigInt(nonce), max_bytes: 4096 }, { record: rec })], [payer], { cu: 1_400_000 });
+    }
+    if (!(await fc.readRecord(rec)).prepared) throw new Error('prepare_record did not finish');
     const sig = await this.send([this.ix('ask', { nonce: BigInt(nonce), bench_id: this.benchId, standard, answer_slots: BigInt(answerSlots), review_slots: BigInt(reviewSlots), callback: null },
-      { payer: payer.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(this.benchId), record: rec, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })],
+      { payer: payer.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(this.benchId), review_bench: null, record: rec, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })],
       [payer, asker].filter((k, i, a) => a.findIndex(x => x.publicKey.equals(k.publicKey)) === i), { cu: 600_000 });
     return { case: caseKey, record: rec, prompt, sig };
   }

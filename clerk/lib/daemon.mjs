@@ -10,7 +10,7 @@ import { ApostilleChain } from './apostille.mjs';
 import { Journal } from './journal.mjs';
 import { runSealedSeat } from './seat.mjs';
 import { attestedCommitPhase, attestedRevealPhase } from './attested.mjs';
-import { seatSalt, seatSecret, b58encode, promptBytes } from './case.mjs';
+import { seatSalt, seatSecret, b58encode, promptBytes, sha256, TAG } from './case.mjs';
 import { jsonEscape } from './template.mjs';
 import { matchTemplate, allTemplates } from './templates.mjs';
 import { encodePayload } from './payload.mjs';
@@ -22,6 +22,24 @@ const { PublicKey } = web3;
 const S_OPEN = 0, S_COMMITTING = 5, MODE_ATTESTED = 2;
 const PROVIDER_NAME = { 1: 'anthropic', 2: 'openai', 3: 'google', 4: 'xai', 5: 'openrouter' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/**
+ * The prompt of a case, taken from its prepared Record (FZ-16): the escaped prompt prepare_record wrote is exactly what the program
+ * hashes into the request commit, so the clerk sends those bytes (unescaped) and refuses the seat unless everything agrees:
+ * the Record is prepared and locked for this case, its bytes hash to the case's record_hash, and the clerk's own assembly of the
+ * prompt from the question, options and record (CONTRACT §3) gives the same escaped bytes. A mismatch means a rule or layout version
+ * this clerk does not know: no model call is made.
+ */
+export function preparedPrompt({ caseKey, c, rec }) {
+  if (!rec) throw new Error(`case ${caseKey}: no Record account`);
+  if (!rec.prepared || !rec.locked) throw new Error(`case ${caseKey}: the Record is not prepared and locked (prep ${rec.prep}, locked ${rec.locked})`);
+  if (rec.case.toBase58() !== new PublicKey(caseKey).toBase58()) throw new Error(`case ${caseKey}: the Record was prepared for another case`);
+  const h = sha256(TAG.RECORD, rec.raw);
+  if (!h.equals(Buffer.from(rec.recordHash)) || !h.equals(Buffer.from(c.record_hash))) throw new Error(`case ${caseKey}: the Record bytes do not hash to the case's record_hash`);
+  const prompt = Buffer.from(JSON.parse(`"${rec.escapedPrompt.toString('utf8')}"`), 'utf8');
+  const own = promptBytes({ caseKey, question: rec.question, options: rec.options, record: rec.record });
+  if (!own.equals(prompt) || !jsonEscape(own).equals(rec.escapedPrompt)) throw new Error(`case ${caseKey}: the prompt the program prepared differs from the clerk's (rule or layout version)`);
+  return prompt;
+}
 /** waits until the notary's clock (GET /healthz clock.slot) reaches `slot` */
 export async function waitNotaryClock(base, slot, timeoutMs = 300_000) {
   const t0 = Date.now();
@@ -183,8 +201,7 @@ export class Clerk {
     const body = Buffer.from(tAcc.body), pl = Number(tAcc.prefix_len);
     const template = matchTemplate({ provider_id: tAcc.provider, endpoint_id: tAcc.endpoint, model: Buffer.from(tAcc.model).toString('utf8'), prefix: body.subarray(0, pl), suffix: body.subarray(pl) }, this.templates);
     if (!template) throw new Error(`no local template matches on-chain template ${new PublicKey(st.template).toBase58()} (update the clerk's templates)`);
-    const prompt = promptBytes({ caseKey, question: rec.question, options: rec.options, record: rec.record });
-    if (rec.escapedPrompt.length && !jsonEscape(prompt).equals(rec.escapedPrompt)) throw new Error(`case ${caseKey}: the prompt the program stored differs from the clerk's (rule or layout version)`);
+    const prompt = preparedPrompt({ caseKey, c, rec });
     return { c, holder, st, rec, template, prompt, nOptions: c.n_options, mode: holder.mode ?? c.mode, templateKey: new PublicKey(st.template) };
   }
 
