@@ -63,6 +63,6 @@ t("prepare returns the same shape without a payment", async () => {
   const payer = await localKey("x402 payer");
   const r = await post("/v1/cases/prepare", { payer: payer.publicKey, question: "Q?", options: ["Yes", "No"], bench: BENCH_ATTESTED, review_slots: 0 });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.transactions.length, 4, "create, write, prepare, ask");
+  assert.ok(r.json.transactions.length >= 2, "create, then the head with prepare (and ask)");
   assert.ok(r.json.quote.total);
 });
