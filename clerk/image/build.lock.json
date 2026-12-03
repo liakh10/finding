@@ -1,6 +1,6 @@
 {
- "image": "ghcr.io/liakh10/finding-clerk@sha256:8395d4f00b01abf670f0b1dabf4d18980bf2bcfc8bcbbd8ba9099b72001ee483",
- "image_digest": "sha256:8395d4f00b01abf670f0b1dabf4d18980bf2bcfc8bcbbd8ba9099b72001ee483",
- "config_digest": "sha256:3eccb50bdce61c28f9eea61b51698d66de33114f814b10440a5dac77fdb485d4",
- "app_layer_digest": "sha256:03e7fd49f637dc1050dd7408a60da76c8abf624398232fda616f96a75396fd38"
+ "image": "ghcr.io/liakh10/finding-clerk@sha256:cd2e47d30d4067ba74044417bebf3853878971feba1ff6cfcf9aa9ee2d109047",
+ "image_digest": "sha256:cd2e47d30d4067ba74044417bebf3853878971feba1ff6cfcf9aa9ee2d109047",
+ "config_digest": "sha256:63bb710bfe7939b8e973a3c180141f74fd56a01bd3e493085c1acb135dc4251e",
+ "app_layer_digest": "sha256:dd4507dccb64e5e61f69466f9815ccc1166c5c80aa8625453e230a09420c7f3f"
 }

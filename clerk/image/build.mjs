@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Reproducible clerk image without Docker (technique of apostille/enclave/build.mjs): the pinned base (node 20.20.2 bookworm-slim,
 // linux/amd64, by digest; its manifest and config committed in image/base/ and checked against their digests) + one uncompressed POSIX
-// tar app layer: clerk/{package.json, package-lock.json, bin, lib}, templates/*.json, and node_modules from `npm ci --omit=dev
+// tar app layer: clerk/{package.json, package-lock.json, bin, lib}, templates/*.json, the finding and Apostille IDLs (vendor/), and
+// node_modules from `npm ci --omit=dev --omit=peer
 // --ignore-scripts` of the committed lockfile (sorted entries, uid/gid 0, fixed modes, mtime = SOURCE_DATE_EPOCH).
 //   node image/build.mjs [--out dir]     write an OCI layout + build.json
 //   zsh image/build.sh                   build twice in two empty dirs (two separate npm installs) and require the same digests
@@ -69,6 +70,9 @@ export function appFiles(stage) {
   for (const f of ['package.json', 'package-lock.json']) add(path.join(CLERK, f), f);
   for (const d of ['bin', 'lib']) for (const f of fs.readdirSync(path.join(CLERK, d)).filter(x => x.endsWith('.mjs')).sort()) add(path.join(CLERK, d, f), `${d}/${f}`, d === 'bin' ? 0o755 : 0o644);
   for (const f of fs.readdirSync(path.join(REPO, 'templates')).filter(x => x.endsWith('.json') && x !== 'specs.json').sort()) add(path.join(REPO, 'templates', f), `templates/${f}`);
+  // the two IDLs the clerk encodes against: the finding program's (committed) and the pinned Apostille one
+  add(path.join(REPO, 'program/idl/finding.json'), 'vendor/finding.json');
+  add(path.join(REPO, 'vendor/apostille/apostille.json'), 'vendor/apostille.json');
   const nm = stageModules(stage);
   for (const abs of walk(nm).sort()) {
     const rel = path.relative(nm, abs).split(path.sep).join('/');

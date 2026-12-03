@@ -5,12 +5,23 @@
   "description": "Finding of Fact clerk: answers assigned seats of on-chain cases through an Apostille notary with your own provider keys, posts the sealed answers and claims the seat fees.",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=20.10" },
-  "bin": { "finding-clerk": "bin/clerk.mjs" },
-  "files": ["bin/", "lib/", "templates/", "README.md"],
+  "engines": {
+    "node": ">=20.10"
+  },
+  "bin": {
+    "finding-clerk": "bin/clerk.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "templates/",
+    "vendor/",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
-    "start": "node bin/clerk.mjs run"
+    "start": "node bin/clerk.mjs run",
+    "prepack": "node image/prepack.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "1.98.4"
