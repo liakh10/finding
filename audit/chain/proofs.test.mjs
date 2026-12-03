@@ -268,3 +268,96 @@ test('FF-13: a seat whose notary is faulted at or before its batch loses its vot
   const f = await fc.decoded('Finding', C.finding);
   assert.equal(f.option, NONE, 'the finding still rests on the faulted seat ("beyond" with a void seat)');
 });
+
+test('FF-06: assign fixes the seed to the SlotHashes entry of the first slot >= ask_slot + 2 and cannot run twice', async () => {
+  await solo('ff06');
+  const C = await W.ask();
+  const c = await caseOf(C);
+  const sh = Buffer.from((await W.conn.getAccountInfo(W.SLOT_HASHES, 'confirmed')).data);
+  const n = Number(sh.readBigUInt64LE(0));
+  let want = null;
+  for (let i = 0; i < n; i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < BigInt(c.ask_slot) + 2n) break; want = sh.subarray(16 + 40 * i, 48 + 40 * i); }
+  assert.ok(want, 'the entry left SlotHashes before this test read it');
+  assert.ok(Buffer.from(c.seed).equals(want), 'the seed is not the hash of ask_slot + 2');
+  const again = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0)])], [W.admin]);
+  assert.equal(again.ok, false, 'assign ran twice (a second draw)');
+});
+
+test('FF-07: with two clerks on the roll exactly one may take a seat in a phase (no open phase, one commit per clerk)', async () => {
+  const a = await solo('ff07a');
+  const b = await W.clerk(`ff07b-${RUN}`);
+  const C = await W.ask();
+  const res = [];
+  for (const k of [a, b]) {
+    const salt = W.salt(C, 0, k, crypto.randomBytes(32));
+    const take = fc.pda('take', C.key, Buffer.from([0]), k.publicKey);
+    res.push(await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt) }, { key: k.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(k.publicKey), take, system_program: W.web3.SystemProgram.programId }), [W.ro(W.roll0)])], [k]));
+  }
+  assert.equal(res.filter(r => r.ok).length, 1, `takes accepted in one phase: ${res.map(r => r.ok)}`);
+  const winner = res[0].ok ? a : b;
+  const salt2 = W.salt(C, 0, winner, crypto.randomBytes(32));
+  const second = await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt2) }, { key: winner.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(winner.publicKey), take: fc.pda('take', C.key, Buffer.from([0]), winner.publicKey), system_program: W.web3.SystemProgram.programId }), [W.ro(W.roll0)])], [winner]);
+  assert.equal(second.ok, false, 'a clerk committed a second salt for the same seat');
+});
+
+test('FF-15: the Finding is not final while its window runs or a review is pending (is_final rule on the account)', async () => {
+  const H = await solo('ff15');
+  const reviewer = await W.newKey(5);
+  const C = await W.ask({ standard: 0, answerSlots: 400n, reviewSlots: 30n });
+  await benchOf(C, 'A', H);
+  assert.ok((await W.tally(C)).ok);
+  let f = await fc.decoded('Finding', C.finding);
+  const isFinal = async () => { const x = await fc.decoded('Finding', C.finding); const slot = await W.slot(); return x.status === 2 || x.status === 3 || ((x.status === 1 || x.status === 4) && !x.review_pending && slot >= BigInt(x.final_after_slot)); };
+  assert.equal(f.status, 1);
+  assert.equal(await isFinal(), false);
+  await W.requestReview(C, reviewer);
+  await W.waitSlot(BigInt(f.final_after_slot) + 2n); // the original window has passed, the review is open
+  f = await fc.decoded('Finding', C.finding);
+  assert.equal(f.review_pending, true);
+  assert.equal(await isFinal(), false, 'a finding under review reads as final after its original window');
+  const early = await W.try([fc.ix('close_case', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, finding: C.finding, record: C.record, review: C.review, payer: C.asker.publicKey, reviewer: reviewer.publicKey })], [W.admin]);
+  assert.equal(early.ok, false, 'close_case made a finding under review final');
+});
+
+test('FF-29: a clerk that claimed its fee still pays the seat fee back when its cherry pick is proven', async () => {
+  const H = await solo('ff29');
+  const prover = await W.newKey(5);
+  const C = await W.ask();
+  const p = await seatWithSpare(C, 0, H, 'B');
+  await W.send([fc.ix('claim_clerk', {}, { key: H.publicKey, clerk: fc.clerkPda(H.publicKey), owner: H.publicKey })], [H]);
+  const bal0 = await W.balance(C.asker.publicKey);
+  const r = await W.prove(C, 0, prover, H.publicKey, p.spare.sealed, p.spare.response);
+  assert.ok(r.ok, r.code);
+  assert.equal((await W.balance(C.asker.publicKey)) - bal0, SEAT_FEE, 'the payer did not get the voided seat\'s fee back');
+});
+
+test('FF-32: a reviewer who overturns a finding gets back its stake and the whole Full Court cost', async () => {
+  const H = await solo('ff32');
+  const reviewer = await W.newKey(5);
+  const C = await W.ask({ standard: 0, answerSlots: 400n, reviewSlots: 400n });
+  await benchOf(C, 'A', H);
+  assert.ok((await W.tally(C)).ok);
+  const bal0 = await W.balance(reviewer.publicKey);
+  await W.requestReview(C, reviewer);
+  for (const seat of [16, 17, 18]) assert.ok((await W.sealedSeat(C, seat, H, 'B')).ok);
+  const tr = await W.tallyReview(C);
+  assert.ok(tr.ok, tr.code);
+  assert.equal((await fc.decoded('Finding', C.finding)).status, 3);
+  const net = (await W.balance(reviewer.publicKey)) - bal0;
+  assert.ok(net >= -200_000n, `being right cost the reviewer ${-net} lamports (court fees ${3n * SEAT_FEE})`);
+});
+
+test('FF-33: evidence from a notary of a lower grade than the counted seat\'s never voids it (a Grade B key cannot kill Grade A seats)', async () => {
+  const H = await solo('ff33');
+  const C = await W.ask();
+  const a = await W.sealedSeat(C, 0, H, 'A'); // sealed by the Grade A notary
+  assert.ok(a.ok, a.code);
+  const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
+  // After the post the salt is public. A Grade B notary key holder (its operator, or whoever has the key) mints a receipt under
+  // it and writes any after_slot it likes: Apostille bounds after_slot only from above (<= the batch slot).
+  const forged = await sealAs(C, a.salt, 'B', a.take.slot - 20n, { N: W.notaryB });
+  const r = await W.prove(C, 0, await W.newKey(2), H.publicKey, forged.sealed, forged.response);
+  const s = await seatOf(C, 0);
+  const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
+  assert.ok(!r.ok && s.status === 1 && lost === 0n, `a backdated Grade B receipt minted after the reveal voided a Grade A seat (status ${s.status}) and took ${lost} lamports of the honest clerk's bond`);
+});

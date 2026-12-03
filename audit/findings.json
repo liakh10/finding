@@ -1,18 +1,18 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 3,
+ "round": 4,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 32,
+  "total": 33,
   "open_by_severity": {
-   "Medium": 2,
-   "Low": 2,
-   "High": 1
+   "Medium": 1,
+   "Low": 1,
+   "High": 2
   },
-  "note": "round 3: program 10e19b7+ on chain (first run: 9 of 11 run proofs green; FF-30, FF-30b open) and the Apostille pin check"
+  "note": "round 4: program c2c8f8f reviewed; chain proofs x2 wait for the validator queue (program first)"
  },
  "findings": [
   {
@@ -339,7 +339,7 @@
    "severity": "Medium",
    "title": "A 'redraw' proof voids a seat with no slash: a clerk keeps a spare draw and vetoes a provisional finding for free; during a pending review it turns an upheld finding into a paid overturn",
    "owner": "program",
-   "status": "open",
+   "status": "fixed in Rust (c2c8f8f: a redraw costs miss_bps of the bond; no re-tally while a review is pending); chain proof pending the validator queue; side effect FF-33",
    "where": "prove_cherry_pick (10e19b7): any second sealed answer under the seat commit voids the vote; slash only when Grade A and (streamed or the bytes read another letter); a provisional finding is re-tallied in place, also while review_pending; tally_review compares the court with the re-tallied option",
    "issue": "(a) The prover chooses whether to show the response bytes: with an empty response the proof is a redraw, so a clerk with a spare pre-post draw voids its own counted seat whenever it likes for the transaction fee (measured: 15,000 lamports on a 0.1 SOL bond), after seeing the provisional finding. FF-26's half-slash is dodged the same way. (b) With a review pending, voiding one pivotal bench seat makes the bench's finding 'none'; the Full Court then finds the same option the bench found, and tally_review calls it an overturn: the reviewer (the clerk itself or a partner) gets its stake back and is paid from the asker's finding bond, and the finding is recorded as overturned.",
    "proof": "audit/chain/proofs.test.mjs FF-30 and FF-30b (both fail on the program build 10e19b7+).",
@@ -350,7 +350,7 @@
    "severity": "High",
    "title": "Launch blocker: the vendored Apostille pin (c9fa9d5) no longer matches Apostille HEAD: VerifyResult and Notary layouts changed, so sealed seats cannot post and void_faulted_seat never voids on the current Apostille build",
    "owner": "program + lead (which Apostille build launches; Apostille is read-only for this team)",
-   "status": "open",
+   "status": "open: program now refuses any VerifyResult version but 1 and parses every byte; re-vendoring waits for Apostille's interface freeze (lead)",
    "where": "program/programs/finding/src/apostille.rs (VerifyResult decoded by hand, version stays 1), lib.rs void_faulted_seat (Notary.status @43, fault_seq @305..313); vendor/apostille (pin c9fa9d5); apostille commits 225f007 (Notary.last_free_post_slot) and 50561d3 (VerifyResult.witness_budget)",
    "issue": "Apostille's program gained Notary.last_free_post_slot (fault_seq moved from byte 305 to 313) and VerifyResult.witness_budget (a u64 after `witnessed`) on 12-03, with VerifyResult.version still 1. Against that build every post_sealed_answer and prove_cherry_pick fails to decode the return data (fails closed: no sealed seat can ever post), and void_faulted_seat reads ops_earned/fault_kind bytes as fault_seq (never voids). Every local suite passes because all parts load the old vendored .so.",
    "proof": "r0-design FF-31 (compares the vendored IDL with apostille/program/idl and the offset in lib.rs).",
@@ -361,11 +361,22 @@
    "severity": "Low",
    "title": "An honest reviewer who overturns a finding is paid less than the Full Court cost when the court's fees exceed the finding bond",
    "owner": "program + owner decision",
-   "status": "open",
+   "status": "fixed in Rust (c2c8f8f: finding bond >= the review bench's seat fees; ask takes review_bench); chain proof pending",
    "where": "tally_review: pay = min(spent + reward, finding_bond + case.to_fund); finding_bond = max(0.01 SOL, seat fees)",
    "issue": "The review bench is larger than the bench it reviews (Full Court 0.035 SOL vs Bench of Three 0.018 SOL): a correct overturn returns the stake plus about 0.019 SOL of 0.035 SOL spent. Being right costs the reviewer about 0.016 SOL, so nobody rational reviews. (Raising the bond makes FF-30b profitable until it is fixed.)",
    "proof": "r1-chain FF-32 (todo); numbers from program/lib/bytes.mjs overturnPay.",
    "fix": "finding_bond = the review bench's seat fees + a reward margin (set at ask from the bench's review_bench), after FF-30b is fixed. Owner decision: the asker then escrows about 3x the seat fees until final."
+  },
+  {
+   "id": "FF-33",
+   "severity": "High",
+   "title": "Evidence of any grade voids a seat: one Grade B notary key backdates receipts under revealed salts and voids every non-final sealed seat (Grade A benches included), costing each honest clerk miss_bps of its bond",
+   "owner": "program",
+   "status": "open",
+   "where": "prove_cherry_pick (c2c8f8f): the redraw path checks commit, model, bit5, fault and after_slot + EVIDENCE_GAP < posted_slot; grade is checked only for the cherry-pick slash",
+   "issue": "After a post the seat's salt is public. A Grade B notary signs with a plain server key and writes after_slot itself (Apostille bounds it only from above). Its operator, or anyone holding that key, mints a receipt under the revealed salt with an after_slot before the post and proves a 'redraw': the seat is void, the fee goes back, and since c2c8f8f the honest clerk also loses miss_bps (10%) of its bond. One Grade B key therefore kills every provisional finding in the system, including benches that require Grade A, and bleeds every clerk. FF-24 limited the cherry-pick slash to Grade A evidence but not the void.",
+   "proof": "audit/chain/proofs.test.mjs FF-33 (a Grade A seat, a backdated Grade B receipt minted after the reveal).",
+   "fix": "Evidence counts only when its grade is at least the counted seat's grade (vr.grade + 1 >= seat.grade); below that the proof is refused. A Grade B seat stays exposed to Grade B notaries, which is what Grade B means (disclosed)."
   }
  ]
 }

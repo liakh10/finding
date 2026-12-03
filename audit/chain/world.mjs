@@ -267,7 +267,7 @@ export async function world() {
     const esc = fof.escapedPrompt(caseKey.toBuffer(), rec);
     await W.send([fc.ix('create_record', { nonce, raw_len: raw.length, prompt_len: esc.length }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, record, system_program: SystemProgram.programId })], [asker]);
     for (let o = 0; o < raw.length; o += 800) await W.send([fc.ix('write_record', { nonce, offset: o, bytes: raw.subarray(o, o + 800) }, { asker: asker.publicKey, record })], [asker]);
-    await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
+    await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, review_bench: reviewSlots > 0n ? W.court : null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
     const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey) };
     const c = await fc.readCase(caseKey);
     await W.waitSlot(BigInt(c.ask_slot) + 4n);
@@ -341,5 +341,6 @@ export async function world() {
   };
   W.pool = async kind => { const a = await fc.info(fc.pool(kind)); const p = await fc.decoded('Pool', fc.pool(kind)); return { lamports: BigInt(a.lamports), rent: BigInt(await conn.getMinimumBalanceForRentExemption(a.data.length)), inflow: BigInt(p.inflow), outflow: BigInt(p.outflow) }; };
   W.SLOT_HASHES = SLOT_HASHES;
+  W.web3 = web3;
   return W;
 }
