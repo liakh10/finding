@@ -136,7 +136,7 @@ async function governance() {
   if (!(await fc.info(roll0))) await send([ix('open_roll', { provider: 1, page: 0 }, { payer: admin.publicKey, config, roll: roll0, previous: null, system_program: SystemProgram.programId })], [admin]);
   for (const c of clerks) {
     const ck = fc.clerkPda(c.publicKey);
-    if (!(await fc.info(ck))) await send([ix('register_clerk', { owner: c.publicKey, bond: 200_000_000n, region: 0 }, { key: c.publicKey, config, clerk: ck, system_program: SystemProgram.programId })], [c]);
+    if (!(await fc.info(ck))) await send([ix('register_clerk', { owner: c.publicKey, bond: 200_000_000n, region: 0 }, { key: c.publicKey, owner_account: c.publicKey, config, clerk: ck, system_program: SystemProgram.programId })], [c]);
     const k = await fc.readClerk(c.publicKey);
     if (!(Number(k.caps) & 2)) await send([ix('set_cap', { provider: 1, on: true }, { key: c.publicKey, config, clerk: ck }, [rw(roll0)])], [c]);
   }

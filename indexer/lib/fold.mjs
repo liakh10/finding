@@ -162,6 +162,17 @@ const H = {
     if (!d.court && c.status === 'asked') c.status = 'assigned';
     crankPaid(s, c, d);
   },
+  SeatRedesignated(s, d, ctx) {
+    // A2-01/A2-02: a new phase's designation fixed on chain; a taker that posted nothing pays miss_bps (to the fund) and a miss
+    const c = caseOf(s, d.case, ctx);
+    const seat = seatOf(c, ...seatCode(d));
+    const ds = (d.clerks || []).filter(k => k && k !== '11111111111111111111111111111111');
+    seat.designated = ds[0] ?? null; seat.phase = d.phase; seat.drawn = d.clerks;
+    (seat.phases ||= []).push({ phase: d.phase, clerks: d.clerks, missed: d.missed, slot: ctx.slot });
+    if (ds[0]) clerkOf(s, ds[0], ctx).assigned++;
+    if (d.missed && d.missed !== '11111111111111111111111111111111' && big(d.to_fund) > 0n) { clerkOf(s, d.missed, ctx).misses++; s.counters.misses++; }
+    add(s.counters, 'review_fund_in', d.to_fund);
+  },
   SeatTaken(s, d, ctx) {
     const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
     (seat.takes ||= []).push({ clerk: d.clerk, phase: d.phase, salt_hash: hexOf(d.salt_hash), slot: ctx.slot });

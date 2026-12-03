@@ -113,3 +113,13 @@ test('fold: an overturn spends the finding bond; a redraw proof is no cheat; Fin
   apply(s, { name: 'ReviewTallied', data: { case: k, review: k, original_option: 255, court_option: 1, overturned: true, status: 3, weights: [0, 1, 0, 0, 0, 0], reward: 0n, paid_from_bond: 3n, paid_from_fund: 0n, stake_to_clerks: 0n, stake_to_fund: 0n, refund_to_reviewer: 2n } }, ctx(7));
   assert.equal(s.cases[k].finding_bond, '0'); assert.equal(s.cases[k].finding.status, 'overturned'); assert.equal(s.cases[k].finding.final_after_slot, '7');
 });
+
+test('fold: SeatRedesignated moves the designation and charges the silent taker a miss', async () => {
+  const { emptyState, apply } = await import('../lib/fold.mjs');
+  const s = emptyState('p');
+  const k = b58(sha256('case-r')), a = b58(sha256('clerk-a')), b = b58(sha256('clerk-b'));
+  apply(s, { name: 'SeatsAssigned', data: { case: k, court: false, clerks: [a], seed: new Uint8Array(32), designated_until_slot: 10n, cranker: a, crank_fee: 0n } }, { sig: 's1', slot: 1 });
+  apply(s, { name: 'SeatRedesignated', data: { case: k, seat: 0, court: false, phase: 1, clerks: [b, '11111111111111111111111111111111', '11111111111111111111111111111111'], missed: a, to_fund: 5n } }, { sig: 's2', slot: 11 });
+  assert.equal(s.cases[k].seats[0].designated, b);
+  assert.equal(s.clerks[a].misses, 1); assert.equal(s.counters.misses, 1); assert.equal(s.clerks[b].assigned, 1);
+});
