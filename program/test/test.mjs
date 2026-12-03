@@ -449,6 +449,8 @@ ok((await lam(reviewer.publicKey)) - rvBefore === dep.stake + pay.pay, `overturn
 ok(caseBefore - (await lam(case1)) === fees1.finding_bond && (await lam(K.reviewFund)) >= fundBefore - fees1.to_review_fund, 'the finding bond paid it first; the Review Fund paid at most what this case put in');
 
 section('close');
+await refused(send(other, [await m.closeCase().accountsPartial({ cranker: other.publicKey, config: K.config, case: case1, finding: K.finding(case1), record: c1.record, review: K.review(case1), payer: asker.publicKey, reviewer: reviewer.publicKey }).instruction()], 'early close'), 'NotFinal', 'close_case: not before exit_slots after final (the seats stay provable, FZ-05)');
+await waitSlots(4);
 const pc = await lam(asker.publicKey);
 await send(other, [await m.closeCase().accountsPartial({ cranker: other.publicKey, config: K.config, case: case1, finding: K.finding(case1), record: c1.record, review: K.review(case1), payer: asker.publicKey, reviewer: reviewer.publicKey }).instruction()], 'close case');
 ok(!(await conn.getAccountInfo(case1)) && !(await conn.getAccountInfo(c1.record)) && !(await conn.getAccountInfo(K.review(case1))) && (await lam(asker.publicKey)) > pc, 'close_case: Case, Record and Review closed, rents back');
@@ -741,6 +743,9 @@ section('clerk exit and claim');
   await send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: clerkOwner }).instruction()], 'exit clerk');
   ok(!(await conn.getAccountInfo(K.clerk(k.publicKey))) && (await lam(clerkOwner)) - ob >= BigInt(SOL / 10), 'exit_clerk: after the delay, bond + earnings + rent to the owner');
   const c0 = clerks[0];
+  const b0 = BigInt((await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString());
+  await send(c0, [await m.topUpBond(new BN(SOL / 10)).accountsPartial({ key: c0.publicKey, clerk: K.clerk(c0.publicKey) }).instruction()], 'top up');
+  ok(BigInt((await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString()) - b0 === BigInt(SOL / 10), 'top_up_bond: the bond grows by the amount (FZ-17)');
   const u = BigInt((await fof.fetch('clerk', K.clerk(c0.publicKey))).unclaimed.toString());
   const o0 = await lam(clerkOwner);
   await send(c0, [await m.claimClerk().accountsPartial({ key: c0.publicKey, clerk: K.clerk(c0.publicKey), owner: clerkOwner }).instruction()], 'claim');

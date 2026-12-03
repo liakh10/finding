@@ -435,6 +435,16 @@ pub mod finding {
         Ok(())
     }
 
+    /// FZ-17: add to the bond (an attested clerk, or one whose bond a miss or a redraw lowered).
+    pub fn top_up_bond(ctx: Context<TopUpBond>, amount: u64) -> Result<()> {
+        require!(amount > 0 && ctx.accounts.clerk.status == K_ACTIVE, E::ClerkState);
+        ext::pay_system(&ctx.accounts.key.to_account_info(), &ctx.accounts.clerk.to_account_info(), &ctx.accounts.system_program.to_account_info(), amount)?;
+        let k = &mut ctx.accounts.clerk;
+        k.bond = k.bond.checked_add(amount).ok_or(E::Overflow)?;
+        emit!(ClerkRegistered { clerk: k.key, owner: k.owner, bond: k.bond, region: k.region });
+        Ok(())
+    }
+
     pub fn claim_clerk(ctx: Context<ClaimClerk>) -> Result<()> {
         let amount = ctx.accounts.clerk.unclaimed;
         ext::shift(&ctx.accounts.clerk.to_account_info(), &ctx.accounts.owner.to_account_info(), amount)?;
@@ -1542,13 +1552,15 @@ pub mod finding {
         Ok(())
     }
 
-    /// Crank, once the finding is final: the Record and the Case close (rent and the rest of the escrow, the finding bond included,
+    /// Crank, exit_slots after the finding is final (FZ-05: proofs stay possible until then): the Record and the Case close (rent and the rest of the escrow, the finding bond included,
     /// to the payer), the Review closes (rent to the reviewer). The Finding stays for the programs that read it (FF-16).
     pub fn close_case(ctx: Context<CloseCase>) -> Result<()> {
         let slot = now()?;
         let c = &ctx.accounts.case;
         require!(c.status == C_TALLIED, E::CaseState);
         require!(ctx.accounts.finding.is_final(slot), E::NotFinal);
+        // FZ-05: the seats stay provable for exit_slots after the finding is final (the clerks' bonds are still locked then)
+        require!(slot >= ctx.accounts.finding.final_after_slot.saturating_add(ctx.accounts.config.params.exit_slots), E::NotFinal);
         require_keys_eq!(ctx.accounts.record.key(), c.record, E::WrongAccount);
         if c.review != Pubkey::default() {
             let r = ctx.accounts.review.as_ref().ok_or(E::ReviewState)?;
@@ -1931,6 +1943,15 @@ pub struct ExitClerk<'info> {
     /// CHECK: the clerk's owner
     #[account(mut)]
     pub owner: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct TopUpBond<'info> {
+    #[account(mut)]
+    pub key: Signer<'info>,
+    #[account(mut, seeds = [CLERK_SEED, key.key().as_ref()], bump = clerk.bump)]
+    pub clerk: Box<Account<'info, Clerk>>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]

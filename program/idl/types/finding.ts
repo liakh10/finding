@@ -762,7 +762,7 @@ export type Finding = {
     {
       "name": "closeCase",
       "docs": [
-        "Crank, once the finding is final: the Record and the Case close (rent and the rest of the escrow, the finding bond included,",
+        "Crank, exit_slots after the finding is final (FZ-05: proofs stay possible until then): the Record and the Case close (rent and the rest of the escrow, the finding bond included,",
         "to the payer), the Review closes (rent to the reviewer). The Finding stays for the programs that read it (FF-16)."
       ],
       "discriminator": [
@@ -3841,6 +3841,61 @@ export type Finding = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "topUpBond",
+      "docs": [
+        "FZ-17: add to the bond (an attested clerk, or one whose bond a miss or a redraw lowered)."
+      ],
+      "discriminator": [
+        110,
+        37,
+        8,
+        119,
+        210,
+        231,
+        202,
+        197
+      ],
+      "accounts": [
+        {
+          "name": "key",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "clerk",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  101,
+                  114,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "key"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "voidFaultedSeat",

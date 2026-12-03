@@ -122,6 +122,10 @@ prove_cherry_pick(seat_code) with the prover's buffer (receipt, proof, optional 
   cherry pick (slash cheat_bps, prover half) when grade ≥ A (FF-24) and (streamed, or the bytes hash to its response_commit and read
   another letter); redraw otherwise (void, fee back, miss_bps of the bond to the Review Fund, FF-30)
   no re-tally while a review is pending: the Full Court compares with the finding as it stood (FF-30)
+  **trust disclosure:** a bench that accepts Grade B seats trusts every Grade B notary Apostille has registered: any of them can seal a
+  backdated receipt under a seat's commit once the salt is public and so void (redraw) a Grade B seat; Grade A seats can be voided only
+  by Grade A evidence (FF-33). Benches that need more set min_grade A.
+  proofs stay open until close_case, which waits exit_slots after the finding is final (FZ-05)
 ```
 2026-12-03 · program · fixed.
 
