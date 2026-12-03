@@ -38,7 +38,7 @@ export function harness() {
   const idlDir = fs.existsSync(path.join(SCRATCH, 'idl/finding.json')) ? path.join(SCRATCH, 'idl') : path.join(REPO, 'program/idl');
   const idl = JSON.parse(fs.readFileSync(path.join(idlDir, 'finding.json'), 'utf8'));
   const cidl = JSON.parse(fs.readFileSync(path.join(idlDir, 'finding_consumer.json'), 'utf8'));
-  const aidl = JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/apostille/apostille.json'), 'utf8'));
+  const aidl = JSON.parse(fs.readFileSync(fs.existsSync(path.join(SCRATCH, 'vendor/apostille.json')) ? path.join(SCRATCH, 'vendor/apostille.json') : path.join(REPO, 'vendor/apostille/apostille.json'), 'utf8'));
   const P = new anchor.Program(idl, provider), C = new anchor.Program(cidl, provider), A = new anchor.Program(aidl, provider);
   const PID = P.programId, AID = A.programId;
   const pda = (...s) => PublicKey.findProgramAddressSync(s.map(x => (typeof x === 'string' ? Buffer.from(x) : x instanceof PublicKey ? x.toBuffer() : Buffer.from(x))), PID)[0];
@@ -93,7 +93,7 @@ export function harness() {
         const logs = t?.meta?.logMessages || [];
         const keys = t.transaction.message.accountKeys;
         const deltas = new Map(keys.map((k, i) => [k, BigInt(t.meta.postBalances[i]) - BigInt(t.meta.preBalances[i])]));
-        const base = { logs, sig, fee: BigInt(t.meta.fee), deltas, feePayer: keys[0], slot: t.slot };
+        const base = { logs, sig, fee: BigInt(t.meta.fee), deltas, feePayer: keys[0], slot: t.slot, cu: t.meta.computeUnitsConsumed ?? null };
         if (st.value.err) return { ok: false, err: reason(st.value.err, logs, o.consumer), ...base };
         return { ok: true, ...base };
       } catch (e) {
@@ -102,16 +102,14 @@ export function harness() {
       }
     }
   }
+  /** simulate by raw JSON-RPC with replaceRecentBlockhash (a stale cached blockhash never decides a probe) */
   async function sim(ixs, signers, o = {}) {
-    let r;
-    for (let t = 0; t < 3; t++) {
-      const tx = await build(ixs, signers, o.cu);
-      r = await conn.simulateTransaction(tx, undefined, false);
-      if (!/BlockhashNotFound/.test(JSON.stringify(r.value.err || ''))) break;
-      blockhash = null;
-    }
-    const logs = r.value.logs || [];
-    return r.value.err ? { ok: false, err: reason(r.value.err, logs, o.consumer), logs } : { ok: true, logs, returnData: r.value.returnData };
+    const tx = await build(ixs, signers, o.cu);
+    const body = { jsonrpc: '2.0', id: 1, method: 'simulateTransaction', params: [tx.serialize({ verifySignatures: false }).toString('base64'), { encoding: 'base64', commitment: 'confirmed', sigVerify: false, replaceRecentBlockhash: true }] };
+    const j = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
+    if (j.error) return { ok: false, err: 'rpc: ' + JSON.stringify(j.error).slice(0, 120), logs: [] };
+    const v = j.result.value, logs = v.logs || [];
+    return v.err ? { ok: false, err: reason(v.err, logs, o.consumer), logs, cu: v.unitsConsumed } : { ok: true, logs, returnData: v.returnData, cu: v.unitsConsumed };
   }
   const slot = async () => BigInt(await conn.getSlot('confirmed'));
   async function waitSlot(s) { while ((await slot()) < BigInt(s)) await sleep(60); }
@@ -121,12 +119,15 @@ export function harness() {
   const info = a => conn.getAccountInfo(new PublicKey(a), 'confirmed');
   async function fetchAcc(kind, addr) { try { return await P.account[kind].fetch(addr, 'confirmed'); } catch { return null; } }
   const lam = async a => BigInt((await info(a))?.lamports ?? 0);
-  return { conn, authority, idl, P, C, A, PID, AID, K, send, sim, slot, waitSlot, rent, fund, info, fetchAcc, lam, reason, getTx };
+  return { conn, authority, idl, aidl, P, C, A, PID, AID, K, send, sim, slot, waitSlot, rent, fund, info, fetchAcc, lam, reason, getTx };
 }
 
-/* ------------------------------------------------------------------ Apostille: the fuzz lab notary, receipts, batches */
-export function notaryKey() {
-  const f = process.env.FUZZ_NOTARY_KEY || path.join(os.homedir(), '.config/finding/fuzz-notary.json');
+/* ------------------------------------------------------------------ Apostille: the fuzz lab notaries, receipts, batches */
+// Two lab notaries of our own on the local chain: Grade B (a server key) and Grade A (a measurement activated and two witness
+// vouches, one of them the genesis witness, exactly as Apostille's CONTRACT §2 asks). Keys in ~/.config/finding/ (chmod 600, never
+// printed). They seal the synthetic receipts the driver needs: honest answers, a cheater's spare draws, and (Grade B) forgeries.
+export function notaryKey(name = 'fuzz-notary') {
+  const f = path.join(os.homedir(), '.config/finding', name + '.json');
   if (!fs.existsSync(f)) {
     fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
     fs.writeFileSync(f, JSON.stringify([...crypto.randomBytes(32)]), { mode: 0o600 });
@@ -143,65 +144,75 @@ const node = (l, r) => sha256(Buffer.from([1]), l, r);
 const split = n => { let k = 1; while (k * 2 < n) k *= 2; return k; };
 export function mth(leaves) { if (leaves.length === 1) return leaves[0]; const k = split(leaves.length); return node(mth(leaves.slice(0, k)), mth(leaves.slice(k))); }
 export function proof(i, leaves) { if (leaves.length <= 1) return []; const k = split(leaves.length); return i < k ? [...proof(i, leaves.slice(0, k)), mth(leaves.slice(k))] : [...proof(i - k, leaves.slice(k)), mth(leaves.slice(0, k))]; }
-const LAB_PARAMS = { maxMergeSlots: 600, cosignWindow: 40, epochBatches: 2, notaryDelay: 2, measurementDelay: 2, batchSlots: 2, closeDelay: 10 };
+const LAB_PARAMS = { maxMergeSlots: 600, cosignWindow: 15, epochBatches: 2, notaryDelay: 2, measurementDelay: 2, batchSlots: 1, closeDelay: 10, vouchAge: 0 };
 const LOG_SPACE_QUICK = 8 + 64 + 16 * 96 + 8 * 120;
 
 export async function apostilleLab(h) {
   const { A, K, conn, authority, send } = h;
-  const nk = notaryKey();
+  const apda = (...s) => PublicKey.findProgramAddressSync(s.map(x => (typeof x === 'string' ? Buffer.from(x) : x instanceof PublicKey ? x.toBuffer() : Buffer.from(x))), h.AID)[0];
   const domain = Buffer.from(anchor.utils.bytes.bs58.decode(await conn.getGenesisHash()));
   const A_PD = PublicKey.findProgramAddressSync([h.AID.toBuffer()], LOADER)[0];
+  const must = async (name, ixs, signers = [authority]) => { const r = await send(ixs, signers); if (!r.ok) throw Error(`apostille ${name}: ${r.err}`); return r; };
   let cfg = await A.account.config.fetchNullable(K.A_CONFIG);
-  if (!cfg) {
-    let r = await send([await A.methods.initConfig([...domain]).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, witnessPool: K.apool(1), fidelity: K.apool(2), treasury: K.apool(3), programData: A_PD, systemProgram: SystemProgram.programId }).instruction()], [authority]);
-    if (!r.ok) throw Error('apostille init_config: ' + r.err);
-    cfg = await A.account.config.fetch(K.A_CONFIG);
-    const params = { ...cfg.params }; for (const [k, v] of Object.entries(LAB_PARAMS)) params[k] = typeof cfg.params[k] === 'number' ? v : new BN(v);
-    r = await send([await A.methods.setParams(params).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG }).instruction()], [authority]);
-    if (!r.ok) throw Error('apostille set_params: ' + r.err);
-  }
-  let n = await A.account.notary.fetchNullable(K.notary(nk.pub));
-  if (!n) {
-    const log = Keypair.generate();
+  if (cfg) throw Error('the fuzz chain is used once: start a fresh validator (zsh fuzz/chain/chain.sh)');
+  await must('init_config', [await A.methods.initConfig([...domain]).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, witnessPool: K.apool(1), fidelity: K.apool(2), treasury: K.apool(3), programData: A_PD, systemProgram: SystemProgram.programId }).instruction()]);
+  cfg = await A.account.config.fetch(K.A_CONFIG);
+  const params = { ...cfg.params }; for (const [k, v] of Object.entries(LAB_PARAMS)) { if (!(k in params)) throw Error('apostille param ' + k); params[k] = typeof cfg.params[k] === 'number' ? v : new BN(v); }
+  await must('set_params', [await A.methods.setParams(params).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG }).instruction()]);
+  // witnesses, the genesis witness, a measurement
+  const wit = [Keypair.generate(), Keypair.generate()];
+  const NEEDS_OWNER = h.aidl.instructions.find(i => i.name === 'register_witness').accounts.some(a => a.name === 'owner_account');
+  for (const w of wit) { await h.fund(w, 2); await must('register_witness', [await A.methods.registerWitness(authority.publicKey, new BN(100_000_000)).accountsPartial({ key: w.publicKey, ...(NEEDS_OWNER ? { ownerAccount: authority.publicKey } : {}), config: K.A_CONFIG, witness: apda('witness', w.publicKey), systemProgram: SystemProgram.programId }).instruction()], [w]); }
+  await must('set_genesis_witness', [await A.methods.setGenesisWitness().accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, witness: apda('witness', wit[0].publicKey) }).instruction()]);
+  const digest = sha256('finding fuzz measurement');
+  const meas = apda('measurement', digest);
+  await must('propose_measurement', [await A.methods.proposeMeasurement([...digest], 1, [...Buffer.alloc(20, 7)], [...sha256('image')]).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, measurement: meas, systemProgram: SystemProgram.programId }).instruction()]);
+  const notaries = {};
+  for (const [name, grade, file] of [['B', 0, 'fuzz-notary'], ['A', 1, 'fuzz-notary-a']]) {
+    const nk = notaryKey(file), log = Keypair.generate();
     const lamports = await conn.getMinimumBalanceForRentExemption(LOG_SPACE_QUICK);
-    const r = await send([
+    await must('propose_notary ' + name, [
       SystemProgram.createAccount({ fromPubkey: authority.publicKey, newAccountPubkey: log.publicKey, lamports, space: LOG_SPACE_QUICK, programId: h.AID }),
-      await A.methods.proposeNotary(nk.pub, 0, [...Buffer.alloc(32)], [...Buffer.alloc(32)], authority.publicKey).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, notary: K.notary(nk.pub), batchLog: log.publicKey, measurement: null, systemProgram: SystemProgram.programId }).instruction(),
+      await A.methods.proposeNotary(nk.pub, grade, [...(grade ? digest : Buffer.alloc(32))], [...sha256('quote ' + name)], authority.publicKey).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, notary: K.notary(nk.pub), batchLog: log.publicKey, measurement: grade ? meas : null, systemProgram: SystemProgram.programId }).instruction(),
     ], [authority, log]);
-    if (!r.ok) throw Error('apostille propose_notary: ' + r.err);
-    n = await A.account.notary.fetch(K.notary(nk.pub));
+    notaries[name] = { name, grade, key: nk, notary: K.notary(nk.pub), batchLog: log.publicKey, lastPosted: 0n };
   }
-  while (n.status === 0) {
-    await h.waitSlot(big(n.activateAfterSlot));
-    const r = await send([await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: K.notary(nk.pub), measurement: null }).instruction()], [authority]);
-    if (!r.ok && !/TooEarly/.test(r.err)) throw Error('apostille activate_notary: ' + r.err);
-    n = await A.account.notary.fetch(K.notary(nk.pub));
-  }
-  const lab = { key: nk, domain, notary: K.notary(nk.pub), batchLog: n.batchLog, lastPosted: 0n };
-  /** seal receipts into the next batch and post its head; returns [{receipt, leaf, proof, seq, index}] */
-  lab.seal = async (receipts) => {
-    const nn = await A.account.notary.fetch(lab.notary);
+  await h.waitSlot((await h.slot()) + 4n);
+  await must('activate_measurement', [await A.methods.activateMeasurement().accountsPartial({ measurement: meas }).instruction()]);
+  for (const w of wit) await must('vouch_notary', [await A.methods.vouchNotary().accountsPartial({ key: w.publicKey, config: K.A_CONFIG, witness: apda('witness', w.publicKey), notary: notaries.A.notary }).instruction()], [w]);
+  await must('activate_notary B', [await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: notaries.B.notary, measurement: null }).instruction()]);
+  await must('activate_notary A', [await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: notaries.A.notary, measurement: meas }).instruction()]);
+  for (const n of Object.values(notaries)) { const acc = await A.account.notary.fetch(n.notary); if (acc.status !== 1 || acc.grade !== n.grade) throw Error(`notary ${n.name} not active at grade ${n.grade}`); }
+  const lab = { domain, notaries };
+  /** seal receipts into the next batch of notary `g` ('A' | 'B') and post its head; returns [{receipt, leaf, proof, seq, index, notary, batchLog, grade}] */
+  lab.seal = async (receipts, g = 'B') => {
+    const N = notaries[g], nk = N.key;
+    const nn = await A.account.notary.fetch(N.notary);
     const seq = big(nn.nextSeq);
     // fold every full epoch first so the ring never needs an unfolded slot (FoldFirst)
     const E = BigInt(nn.epochBatches); let folded = big(nn.epochsFolded);
     while ((folded + 1n) * E <= seq) {
-      const r = await send([await A.methods.foldEpoch(new BN(folded.toString())).accountsPartial({ payer: authority.publicKey, config: K.A_CONFIG, notary: lab.notary, batchLog: lab.batchLog, epoch: K.epoch(nk.pub, folded), systemProgram: SystemProgram.programId }).instruction()], [authority]);
-      if (!r.ok) throw Error('fold_epoch: ' + r.err);
+      // an epoch folds once the cosign window of its last batch has closed (Apostille E2): wait for it
+      for (let t = 0; ; t++) {
+        const r = await send([await A.methods.foldEpoch(new BN(folded.toString())).accountsPartial({ payer: authority.publicKey, config: K.A_CONFIG, notary: N.notary, batchLog: N.batchLog, epoch: K.epoch(nk.pub, folded), systemProgram: SystemProgram.programId }).instruction()], [authority]);
+        if (r.ok) break;
+        if (!/EpochNotReady/.test(r.err) || t > 60) throw Error('apostille fold_epoch: ' + r.err);
+        await h.waitSlot((await h.slot()) + 5n);
+      }
       folded++;
     }
-    const bytes = receipts.map((r, i) => encodeReceipt({ ...r, notary: nk.pub.toBuffer(), batch_seq: seq, leaf_index: i }));
+    const bytes = receipts.map((r, i) => encodeReceipt({ ...r, notary: nk.pub.toBuffer(), batch_seq: seq, leaf_index: i, flags: ((r.flags ?? 2) & ~0x18) | (N.grade << 3) }));
     const leaves = bytes.map(leafOf), root = mth(leaves);
     const afters = receipts.map(r => BigInt(r.after_slot));
     const first = afters.reduce((a, b) => (b < a ? b : a)), last = afters.reduce((a, b) => (b > a ? b : a));
-    while ((await h.slot()) < last + 1n || (await h.slot()) < lab.lastPosted + 3n) await sleep(60);
+    while ((await h.slot()) < last + 1n || (await h.slot()) < N.lastPosted + 2n) await sleep(60);
     const msg = Buffer.concat([Buffer.from('APOSTILLE-HEAD-2'), h.AID.toBuffer(), domain, nk.pub.toBuffer(), u64(seq), u32(leaves.length), root, u64(first), u64(last)]);
-    const r = await send([
+    const r = await must('post_batch', [
       Ed25519Program.createInstructionWithPublicKey({ publicKey: nk.pub.toBytes(), message: msg, signature: nk.sign(msg) }),
-      await A.methods.postBatch(new BN(seq.toString()), [...root], leaves.length, new BN(first.toString()), new BN(last.toString())).accountsPartial({ payer: authority.publicKey, config: K.A_CONFIG, notary: lab.notary, batchLog: lab.batchLog, instructions: IXS_SYSVAR }).instruction(),
-    ], [authority]);
-    if (!r.ok) throw Error('post_batch: ' + r.err);
-    lab.lastPosted = BigInt(r.slot);
-    return bytes.map((b, i) => ({ receipt: b, leaf: leaves[i], proof: proof(i, leaves), seq, index: i }));
+      await A.methods.postBatch(new BN(seq.toString()), [...root], leaves.length, new BN(first.toString()), new BN(last.toString())).accountsPartial({ payer: authority.publicKey, config: K.A_CONFIG, notary: N.notary, batchLog: N.batchLog, instructions: IXS_SYSVAR }).instruction(),
+    ]);
+    N.lastPosted = BigInt(r.slot);
+    return bytes.map((b, i) => ({ receipt: b, leaf: leaves[i], proof: proof(i, leaves), seq, index: i, notary: N.notary, batchLog: N.batchLog, grade: N.grade }));
   };
   return lab;
 }

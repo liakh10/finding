@@ -1,55 +1,55 @@
 {
  "seed": "1",
- "scale": 0.05,
- "started": "2026-12-03T14:56:50.681Z",
+ "scale": 1,
+ "started": "2026-12-03T15:29:30.684Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 162
+   "ms": 6
   },
   "vectors": {
    "cases": 1,
-   "ms": 217
+   "ms": 14
   },
   "escape": {
-   "cases": 750,
-   "ms": 1525
+   "cases": 15000,
+   "ms": 1828
   },
   "recompute": {
-   "cases": 500,
-   "ms": 9539
+   "cases": 10000,
+   "ms": 11934
   },
   "record": {
-   "cases": 250,
-   "ms": 4770
+   "cases": 5000,
+   "ms": 4252
   },
   "locator": {
-   "cases": 600,
-   "ms": 1224
+   "cases": 12000,
+   "ms": 1023
   },
   "tally": {
-   "cases": 500,
-   "ms": 124
+   "cases": 10000,
+   "ms": 100
   },
   "walk": {
-   "cases": 200,
-   "ms": 7958
+   "cases": 4000,
+   "ms": 14168
   },
   "selfdeal": {
-   "cases": 150,
-   "ms": 1579
+   "cases": 3000,
+   "ms": 3745
   },
   "cherry": {
-   "cases": 150,
-   "ms": 248
+   "cases": 3000,
+   "ms": 560
   },
   "attested": {
-   "cases": 100,
-   "ms": 948
+   "cases": 2000,
+   "ms": 1821
   }
  },
- "cases": 3202,
- "checks": 23782,
+ "cases": 64002,
+ "checks": 473520,
  "byInv": {
   "K1 tags prefix-free": {
    "checks": 42,
@@ -124,382 +124,392 @@
    "failed": 0
   },
   "C1 json_escape = ECMAScript JSON.stringify": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C1 json_escape = gateway JCS": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C1 json_escape = clerk": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C1 json_escape = program bytes.mjs": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C2 json_escape is injective (round trip)": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C3 no raw control byte": {
-   "checks": 750,
+   "checks": 15000,
    "failed": 0
   },
   "C3 every quote escaped": {
-   "checks": 750,
+   "checks": 15000,
    "failed": 0
   },
   "C4 escaped length ≤ 6 × raw": {
-   "checks": 563,
+   "checks": 11250,
    "failed": 0
   },
   "C5 strict UTF-8 model = TextDecoder": {
-   "checks": 187,
+   "checks": 3750,
    "failed": 0
   },
   "R1 prefix ‖ json_escape(prompt) ‖ suffix = JCS(RequestEnvelope) (gateway)": {
-   "checks": 498,
+   "checks": 9970,
    "failed": 0
   },
   "R2 request_commit = gateway requestCommit": {
-   "checks": 498,
+   "checks": 9970,
    "failed": 0
   },
   "R3 the canonical request parses under the gateway strict parser": {
-   "checks": 498,
+   "checks": 9970,
    "failed": 0
   },
   "R6 program prompt = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R5 clerk prompt = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R5 clerk salt v1 = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R5 clerk salt v2 = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R5 program salt v2 = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R5 clerk canonical request = model": {
-   "checks": 263,
+   "checks": 4986,
    "failed": 0
   },
   "R4 sentinel split = hole split": {
-   "checks": 235,
+   "checks": 4984,
    "failed": 0
   },
   "V1 record checker = independent reading": {
-   "checks": 250,
+   "checks": 5000,
    "failed": 0
   },
   "V2 clerk refuses exactly what the model refuses": {
-   "checks": 250,
+   "checks": 5000,
    "failed": 0
   },
   "V3 program bytes.mjs refuses exactly what the model refuses": {
-   "checks": 232,
+   "checks": 4488,
    "failed": 0
   },
   "V5 the fence rule refuses the two-records-one-prompt construction": {
-   "checks": 5,
+   "checks": 100,
    "failed": 0
   },
   "V4 no accepted field holds a fence marker": {
-   "checks": 7,
+   "checks": 129,
    "failed": 0
   },
   "L1 the byte reader never reads another letter than the reply states (soundness, flags ignored)": {
-   "checks": 600,
+   "checks": 12000,
    "failed": 0
   },
   "L5 the byte checks alone refuse non-200, error and incomplete envelopes": {
-   "checks": 64,
+   "checks": 1135,
    "failed": 0
   },
   "L6 program readAnswer = model": {
-   "checks": 600,
+   "checks": 12000,
    "failed": 0
   },
   "L3 reasons_hash = sha256(json_escape(the whole reply))": {
-   "checks": 266,
+   "checks": 5684,
    "failed": 0
   },
   "L4 clerk readAnswer accepts exactly what the model accepts": {
-   "checks": 350,
+   "checks": 7306,
    "failed": 0
   },
   "L4 clerk option = model": {
-   "checks": 145,
+   "checks": 3453,
    "failed": 0
   },
   "L2 an honest first-position answer is read (completeness, live-tested templates)": {
-   "checks": 98,
+   "checks": 1968,
    "failed": 0
   },
   "T5 seated weight = Σ answered weights": {
-   "checks": 500,
+   "checks": 10000,
    "failed": 0
   },
   "T6 lowest grade = min over answered seats": {
-   "checks": 500,
+   "checks": 10000,
    "failed": 0
   },
   "T7 seated weight fits u32": {
-   "checks": 500,
+   "checks": 10000,
    "failed": 0
   },
   "T11 program tally = model": {
-   "checks": 498,
+   "checks": 9950,
    "failed": 0
   },
   "T3 seat order does not matter": {
-   "checks": 500,
+   "checks": 10000,
    "failed": 0
   },
   "T9 what an unanswered seat would have said never changes the tally": {
-   "checks": 500,
+   "checks": 10000,
    "failed": 0
   },
   "T12 withholding never strengthens: more unanswered weight never creates a finding (FF-05)": {
-   "checks": 304,
+   "checks": 6188,
    "failed": 0
   },
   "T1 the finding meets its standard": {
-   "checks": 205,
+   "checks": 4195,
    "failed": 0
   },
   "T4 at least min_seats answered": {
-   "checks": 205,
+   "checks": 4195,
    "failed": 0
   },
   "T8 clear ⇒ balance": {
-   "checks": 83,
+   "checks": 1709,
    "failed": 0
   },
   "T8 beyond ⇒ clear ⇒ balance, same option": {
-   "checks": 48,
+   "checks": 1110,
    "failed": 0
   },
   "L4 hostile call refused: withdraw more than the treasury": {
-   "checks": 29,
+   "checks": 615,
    "failed": 0
   },
   "L4 a refusal changes nothing": {
-   "checks": 203,
+   "checks": 4262,
    "failed": 0
   },
   "H1 draft rules": {
-   "checks": 131,
-   "failed": 35
+   "checks": 2505,
+   "failed": 573
   },
   "W1 wind-down owes exactly the lamports the program holds": {
-   "checks": 300,
+   "checks": 6000,
    "failed": 0
   },
   "W2 wind-down leaves no account": {
-   "checks": 300,
+   "checks": 6000,
    "failed": 0
   },
   "W3 every wallet gets exactly what it is owed": {
-   "checks": 3292,
+   "checks": 65873,
    "failed": 0
   },
   "L1 lamports conserved after wind-down": {
-   "checks": 300,
+   "checks": 6000,
    "failed": 0
   },
   "L4 hostile call refused: register with a small bond": {
-   "checks": 36,
+   "checks": 666,
    "failed": 0
   },
   "H1 an honest clerk is never slashed (committed salt + letter rule)": {
-   "checks": 119,
+   "checks": 2495,
+   "failed": 0
+  },
+  "H5 an honest clerk is never voided as a redraw (honest notaries)": {
+   "checks": 2000,
    "failed": 0
   },
   "L4 hostile call refused: post with a receipt of another request": {
-   "checks": 12,
+   "checks": 329,
    "failed": 0
   },
   "K2 the fund pays an overturn at most what this case put into it (FF-02)": {
-   "checks": 74,
+   "checks": 1415,
    "failed": 0
   },
   "K2 the reviewer is paid at most Full Court fees + min(fund × 2%, 20 × court fee, 1 SOL)": {
-   "checks": 74,
+   "checks": 1415,
    "failed": 0
   },
   "K3 the fund never goes below its rent": {
-   "checks": 74,
+   "checks": 1415,
    "failed": 0
   },
   "E1 a clerk leaves only exit_slots after its last post": {
-   "checks": 7,
+   "checks": 82,
    "failed": 0
   },
   "L4 hostile call refused: post by a stranger": {
-   "checks": 21,
+   "checks": 486,
    "failed": 0
   },
   "L4 hostile call refused: set params above a cap": {
-   "checks": 32,
+   "checks": 694,
    "failed": 0
   },
   "L4 hostile call refused: review after the window or twice": {
-   "checks": 23,
+   "checks": 514,
    "failed": 0
   },
   "L4 hostile call refused: prove a cherry-pick with the counted receipt": {
-   "checks": 3,
-   "failed": 0
-  },
-  "A3 a missed reveal costs exactly miss_bps of the bond, once": {
-   "checks": 141,
-   "failed": 0
-  },
-  "A4 drawn clerks are distinct": {
-   "checks": 396,
-   "failed": 0
-  },
-  "L4 hostile call refused: claim by another": {
-   "checks": 35,
-   "failed": 0
-  },
-  "K1 to_prover ≤ bond × cheat_bps and ≤ cheat_cap": {
-   "checks": 26,
-   "failed": 0
-  },
-  "P1 no cheat payout without an earlier receipt under the same request commit": {
-   "checks": 9,
-   "failed": 0
-  },
-  "L4 hostile call refused: close before final": {
-   "checks": 12,
-   "failed": 0
-  },
-  "P2 a redraw void needs another 200 receipt under the counted commit": {
-   "checks": 2,
-   "failed": 0
-  },
-  "P2 a redraw void never touches a bond": {
-   "checks": 2,
-   "failed": 0
-  },
-  "S1 pools never decrease on self-dealing": {
-   "checks": 109,
-   "failed": 0
-  },
-  "S2 self-dealer never profits": {
-   "checks": 109,
-   "failed": 0
-  },
-  "H3 with void_redraw every extra 200 receipt under the counted commit voids the vote": {
-   "checks": 8,
-   "failed": 0
-  },
-  "H3 a voided seat never counts": {
-   "checks": 8,
-   "failed": 0
-  },
-  "E1 exit waits exit_slots after the last post": {
-   "checks": 25,
-   "failed": 0
-  },
-  "H2 a cherry-pick with visible evidence is provable by anyone": {
-   "checks": 17,
-   "failed": 0
-  },
-  "A0 a drawn clerk commits once": {
-   "checks": 535,
-   "failed": 0
-  },
-  "A5 a second commit is refused": {
-   "checks": 535,
-   "failed": 0
-  },
-  "A2 a reveal that does not open its commit is refused": {
-   "checks": 446,
-   "failed": 0
-  },
-  "A0 a matching reveal is accepted": {
-   "checks": 446,
-   "failed": 0
-  },
-  "A0 settle runs after the reveal window": {
-   "checks": 300,
-   "failed": 0
-  },
-  "A6 a split draws a third clerk once": {
    "checks": 69,
    "failed": 0
   },
+  "L4 hostile call refused: claim by another": {
+   "checks": 641,
+   "failed": 0
+  },
+  "K1 to_prover ≤ bond × cheat_bps and ≤ cheat_cap": {
+   "checks": 477,
+   "failed": 0
+  },
+  "P1 no cheat payout without an earlier receipt under the same request commit": {
+   "checks": 145,
+   "failed": 0
+  },
+  "L4 hostile call refused: close before final": {
+   "checks": 235,
+   "failed": 0
+  },
+  "A3 a missed reveal costs exactly miss_bps of the bond, once": {
+   "checks": 2816,
+   "failed": 0
+  },
+  "A4 drawn clerks are distinct": {
+   "checks": 8170,
+   "failed": 0
+  },
+  "P2 a redraw void needs another 200 receipt under the counted commit, sealed before the post": {
+   "checks": 34,
+   "failed": 0
+  },
+  "P2 a redraw costs exactly miss_bps of the bond, to the fund (FF-30)": {
+   "checks": 34,
+   "failed": 0
+  },
+  "A2 a reveal that does not open its commit is refused": {
+   "checks": 9002,
+   "failed": 0
+  },
+  "L4 hostile call refused: exit too soon": {
+   "checks": 13,
+   "failed": 0
+  },
+  "S1 pools never decrease on self-dealing": {
+   "checks": 2061,
+   "failed": 0
+  },
+  "S2 self-dealer never profits": {
+   "checks": 2061,
+   "failed": 0
+  },
+  "H3 with void_redraw every extra 200 receipt under the counted commit voids the vote": {
+   "checks": 168,
+   "failed": 0
+  },
+  "H3 a voided seat never counts": {
+   "checks": 168,
+   "failed": 0
+  },
+  "E1 exit waits exit_slots after the last post": {
+   "checks": 500,
+   "failed": 0
+  },
+  "H2 a cherry-pick with visible evidence is provable by anyone": {
+   "checks": 332,
+   "failed": 0
+  },
+  "A0 a drawn clerk commits once": {
+   "checks": 10475,
+   "failed": 0
+  },
+  "A5 a second commit is refused": {
+   "checks": 10475,
+   "failed": 0
+  },
+  "A0 a matching reveal is accepted": {
+   "checks": 8999,
+   "failed": 0
+  },
+  "A0 settle runs after the reveal window": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "A6 a split draws a third clerk once": {
+   "checks": 1460,
+   "failed": 0
+  },
   "A1 no attested vote without two matched reveals": {
-   "checks": 154,
+   "checks": 3001,
    "failed": 0
   },
   "A1 two matched reveals vote, graded attested": {
-   "checks": 77,
+   "checks": 1539,
    "failed": 0
   }
  },
  "failures": [],
  "known": {
-  "H1 draft rules": 35
+  "H1 draft rules": 573
  },
  "observations": {
   "max prompt bytes": 9931,
   "max escaped prompt bytes": 19368,
   "program vectors": "about,apostille_source,tags,rule,limits,templates,case,refusals,quoted_locator,text_rules,tally,fees,cherry_pick,timing,salt_inputs,attested,draw",
-  "max canonical request bytes": 13377,
-  "recompute: generated record refused (record:Fence)": 2,
-  "FZ-02 accepted text holds DEL/C1/line-separator/bidi/zero-width": 4,
-  "FZ-03 accepted question holds a section header (harmless without a fence)": 1,
-  "max canonical response bytes": 1929,
-  "T10 every answered seat weighs 0: no finding (benches must use weights ≥ 1)": 6,
-  "FZ-09 every seat weighs 0: the program finds A under beyond (benches must refuse weight 0)": 2,
-  "FZ-09 a weight-0 seat dissents and the finding is still beyond": 2,
-  "walk: tallied no finding": 262,
-  "walk: case closed": 157,
-  "walk: posted seat": 689,
-  "walk: tallied finding": 12,
-  "lifecycle: tallied no finding": 74,
-  "lifecycle: closed": 148,
-  "walk: clerk entered": 118,
-  "walk: griefer cannot compute a secret salt": 74,
-  "lifecycle: tallied finding": 128,
-  "walk: posted court seat": 484,
-  "lifecycle: review overturned": 30,
-  "walk: clerk exited": 7,
-  "lifecycle: review upheld": 43,
-  "walk: attested void": 27,
-  "walk: honest clerk slashed (public/response) by its own retry": 3,
-  "FZ-01 walks where an honest clerk lost its bond (draft rules)": 4,
-  "walk: seat voided as redrawn (cheater)": 2,
-  "walk: review requested": 4,
-  "walk: review upheld": 1,
-  "walk: honest clerk slashed (public/response) by a third party call": 1,
-  "selfdeal own: overturned": 31,
+  "max canonical request bytes": 13805,
+  "recompute: generated record refused (record:Fence)": 26,
+  "recompute: generated record refused (question:Fence)": 3,
+  "recompute: generated record refused (label:Fence)": 1,
+  "FZ-02 accepted text holds DEL/C1/line-separator/bidi/zero-width": 88,
+  "FZ-03 accepted question holds a section header (harmless without a fence)": 8,
+  "max canonical response bytes": 1976,
+  "T10 every answered seat weighs 0: no finding (benches must use weights ≥ 1)": 120,
+  "FZ-09 every seat weighs 0: the program finds A under beyond (benches must refuse weight 0)": 50,
+  "FZ-09 a weight-0 seat dissents and the finding is still beyond": 40,
+  "walk: tallied no finding": 5618,
+  "walk: case closed": 3416,
+  "walk: posted seat": 14232,
+  "walk: tallied finding": 185,
+  "lifecycle: tallied no finding": 1434,
+  "lifecycle: closed": 2791,
+  "walk: clerk entered": 2424,
+  "walk: griefer cannot compute a secret salt": 1871,
+  "lifecycle: tallied finding": 2575,
+  "walk: posted court seat": 8783,
+  "lifecycle: review overturned": 431,
+  "walk: clerk exited": 82,
+  "lifecycle: review upheld": 927,
+  "walk: honest clerk slashed (public/response) by its own retry": 49,
+  "FZ-01 walks where an honest clerk lost its bond (draft rules)": 68,
+  "walk: attested void": 710,
+  "walk: seat voided as redrawn (cheater)": 34,
+  "walk: review requested": 149,
+  "walk: review upheld": 57,
+  "walk: honest clerk slashed (public/response) by a third party call": 24,
+  "selfdeal own: overturned": 692,
   "selfdeal own: max owner gain per overturn (lamports)": 0,
-  "selfdeal own: upheld": 17,
-  "selfdeal own-holder: overturned": 47,
+  "selfdeal own: upheld": 313,
+  "selfdeal own-holder: overturned": 749,
   "selfdeal own-holder: max owner gain per overturn (lamports)": 0,
-  "selfdeal own-holder: upheld": 14,
-  "FZ-10 a non-streamed, unpublished cherry-pick is unprovable by a third party (response bytes private)": 8,
-  "FZ-06 a second clerk of one operator redraws a seat unprovably (public/response)": 10,
-  "FZ-05 a cheat on a case closed at once can no longer be proven": 25,
-  "FZ-01 griefer slashed an honest clerk (public/response)": 18,
-  "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 15,
-  "FZ-01 honest retry after an error slashed (public/response)": 13
+  "selfdeal own-holder: upheld": 307,
+  "FZ-10 a non-streamed, unpublished cherry-pick is unprovable by a third party (response bytes private)": 168,
+  "FZ-06 a second clerk of one operator redraws a seat unprovably (public/response)": 247,
+  "FZ-05 a cheat on a case closed at once can no longer be proven": 500,
+  "FZ-01 griefer slashed an honest clerk (public/response)": 255,
+  "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 253,
+  "FZ-01 honest retry after an error slashed (public/response)": 250
  },
  "targets": {
   "gateway": true,
@@ -526,6 +536,6 @@
    "what": "slashed 500000000"
   }
  ],
- "ms": 28316,
+ "ms": 39454,
  "newFailures": 0
 }

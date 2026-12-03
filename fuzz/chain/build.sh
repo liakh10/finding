@@ -16,10 +16,12 @@ free=$(df -k / | awk 'NR==2{print $4}')
 rm -rf $ws && mkdir -p $ws
 if [[ -n $SNAP_REF ]]; then
   ( cd $repo && git archive $SNAP_REF program/Cargo.toml program/Cargo.lock program/rust-toolchain.toml program/Anchor.toml program/programs program/idl ) | tar -x -C $ws --strip-components 1
+  rm -rf $S/vendor && mkdir -p $S/vendor && ( cd $repo && git archive $SNAP_REF vendor/apostille/apostille-quick.so vendor/apostille/apostille.json ) | tar -x -C $S/vendor --strip-components 2
   ref="$SNAP_REF ($(cd $repo && git rev-parse --short $SNAP_REF))"
 else
   cp $repo/program/Cargo.toml $repo/program/Cargo.lock $repo/program/rust-toolchain.toml $repo/program/Anchor.toml $ws/
   cp -R $repo/program/programs $repo/program/idl $ws/
+  rm -rf $S/vendor && mkdir -p $S/vendor && cp $repo/vendor/apostille/apostille-quick.so $repo/vendor/apostille/apostille.json $S/vendor/
   ref="working tree at $(cd $repo && git rev-parse --short HEAD)"
 fi
 find $ws/programs -name "*.rs" -exec touch {} +
@@ -38,6 +40,7 @@ const h=f=>c.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):[p.join(d,e.name)]);
 const files=walk(p.join(ws,"programs")).filter(f=>/\.(rs|toml)$/.test(f)).map(f=>p.relative(ws,f)).concat(["Cargo.lock"]).sort();
 const bins=Object.fromEntries(fs.readdirSync(out).filter(f=>f.endsWith(".so")).map(f=>[f,{sha256:h(p.join(out,f)),bytes:fs.statSync(p.join(out,f)).size}]));
-const snap={built:new Date().toISOString(),ref,feature:"quick (finding), default (consumer)",sources:Object.fromEntries(files.map(f=>[f,h(p.join(ws,f))])),binaries:bins};
+const vend=p.join(p.dirname(out),"vendor");
+const snap={built:new Date().toISOString(),ref,feature:"quick (finding), default (consumer)",sources:Object.fromEntries(files.map(f=>[f,h(p.join(ws,f))])),binaries:bins,apostille:{"apostille-quick.so":h(p.join(vend,"apostille-quick.so")),"apostille.json":h(p.join(vend,"apostille.json"))}};
 fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(p.join(dir,"snapshot.json"),JSON.stringify(snap,null,1));console.log("snapshot",ref,JSON.stringify(bins));
 ' $ws $out "$ref" $here/../results

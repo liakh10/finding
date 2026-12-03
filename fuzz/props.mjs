@@ -367,6 +367,8 @@ function answerSeat(R, w, c, court, si, clerk) {
     const want = R.int(c.nOptions);
     for (let t = 0; t < R.range(1, 4); t++) { const r = w.call(clerk, R.pick(['N1', 'N2']), rq, letterFor(R, c, court), { delay: R.range(1, 30) }); if (!chosen || r.letter === want) chosen = r; }
   } else {
+    // the clerk's rule (FF-03): after a sealed readable answer it never calls again for that seat; it posts the receipt it has
+    chosen = w.log.find(x => x.rq === rq && x.caller === clerk && !x.error) || null;
     for (let t = 0; t < 3 && !chosen; t++) { const r = w.call(clerk, notary, rq, letterFor(R, c, court), { error: R.bool(0.1), delay: R.range(1, 20) }); if (!r.error) chosen = r; }
   }
   if (!chosen) return;
@@ -453,7 +455,7 @@ function stepWalk(R, w, ctx) {
     const k = w.clerks.get(s.clerk); const bondBefore = k.bond;
     if (w.rules.redraw && R.bool(0.5)) {
       const r = w.voidRedraw(R.pick(['prover', 'grief']), c.id, si, x.id);
-      if (r.ok) { check('P2 a redraw void needs another 200 receipt under the counted commit', x.rq === counted.rq && !x.error && !x.streamed && x.resp !== counted.resp); check('P2 a redraw void never touches a bond', w.clerks.get(s.clerk).bond === bondBefore); observe(`walk: seat voided as redrawn (${k.honest ? 'honest clerk: its own retry' : 'cheater'})`); }
+      if (r.ok) { check('P2 a redraw void needs another 200 receipt under the counted commit, sealed before the post', x.rq === counted.rq && !x.error && !x.streamed && x.resp !== counted.resp && x.afterSlot < s.postSlot); check('P2 a redraw costs exactly miss_bps of the bond, to the fund (FF-30)', w.clerks.get(s.clerk).bond === bondBefore - (bondBefore * w.params.miss_bps) / 10_000n && r.toFund === (bondBefore * w.params.miss_bps) / 10_000n); observe(`walk: seat voided as redrawn (${k.honest ? 'honest clerk' : 'cheater'})`); }
       return;
     }
     const r = w.proveCherryPick(R.pick(['prover', 'grief']), c.id, si, x.id);
@@ -572,6 +574,7 @@ function sWalk(R, i) {
     if (bad.length) break;
   }
   check(fixed ? 'H1 an honest clerk is never slashed (committed salt + letter rule)' : 'H1 draft rules', w.stats.honestSlashed === 0n, () => `slashed ${w.stats.honestSlashed}`);
+  if (fixed) check('H5 an honest clerk is never voided as a redraw (honest notaries)', !w.stats.honestRedrawn, () => `redrawn ${w.stats.honestRedrawn}`);
   if (!fixed && w.stats.honestSlashed > 0n) observe('FZ-01 walks where an honest clerk lost its bond (draft rules)');
   finishWithWindDown(w);
 }

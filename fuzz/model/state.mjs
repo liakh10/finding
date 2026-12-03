@@ -166,7 +166,8 @@ export class World {
       const id = `${asker}/${nonce}`;
       need(!this.cases.has(id), 'CaseExists');
       const seatFees = b.seats.reduce((s, x) => s + x.fee, 0n);
-      const F = caseFees(this.params, seatFees, { holder: o.holder, callback: o.callback, reviewSlots: Number(review) });
+      const courtFees = review > 0n && this.benches[b.reviewBench] ? this.benches[b.reviewBench].seats.reduce((s, x) => s + x.fee, 0n) : 0n;
+      const F = caseFees(this.params, seatFees, { holder: o.holder, callback: o.callback, reviewSlots: Number(review), courtFees });
       const court = F.court_fee;
       const cranks = CRANKS_PER_CASE + (o.callback ? 1n : 0n);
       const crankReserve = F.crank_reserve;
@@ -307,7 +308,15 @@ export class World {
       const counted = this.receipt(s.receipt), x = this.receipt(receiptId);
       need(x && this.slot >= x.beforeSlot, 'VerifyFailed'); need(x.rq === counted.rq, 'OtherRequest');
       need(!x.error && !x.streamed && x.resp !== counted.resp, 'NotRedraw');
-      s.status = 'void'; s.redrawn = true; this.clerks.get(s.clerk).pending--; this.stats.redrawn = (this.stats.redrawn || 0) + 1;
+      // FF-23: the evidence call started before the post made the salt public (honest notaries date their receipts)
+      need(x.afterSlot < s.postSlot, 'NotEarlier');
+      // FF-30 (program c2c8f8f): a redraw costs miss_bps of the clerk's bond, all to the Review Fund
+      const k = this.clerks.get(s.clerk);
+      const m = (k.bond * this.params.miss_bps) / 10_000n;
+      this.mv('clerk:' + s.clerk, 'fund', m); k.bond -= m; this.stats.fundIn += m;
+      if (k.honest) this.stats.honestRedrawn = (this.stats.honestRedrawn || 0) + 1;
+      s.status = 'void'; s.redrawn = true; k.pending--; this.stats.redrawn = (this.stats.redrawn || 0) + 1;
+      return { toFund: m };
     });
   }
 

@@ -1,7 +1,7 @@
 #!/bin/zsh
 # The fuzz chain: the snapshot build (fuzz/chain/build.sh) of `finding` (quick feature) as an upgradeable program whose upgrade
-# authority is the scratchpad's authority.json, the example consumer, and Apostille's vendored quick build (upgradeable, same
-# authority). Ports (BUILD.md, part fuzz): RPC 38899 (ws 38900), faucet 39900, gossip 38000, dynamic 38100-38300. Machine rule: at most
+# authority is the scratchpad's authority.json, the example consumer, and the Apostille quick build vendored at the same commit
+# as the snapshot (upgradeable, same authority). Ports (BUILD.md, part fuzz): RPC 38899 (ws 38900), faucet 39900, gossip 38000, dynamic 38100-38300. Machine rule: at most
 # 3 validators; this script waits while 3 run. Only the validator whose PID it wrote is ever stopped.
 #   zsh fuzz/chain/chain.sh        start fresh
 #   zsh fuzz/chain/chain.sh stop
@@ -42,12 +42,12 @@ n=0; while (( $(pgrep -x solana-test-validator | wc -l) >= 3 )); do (( n++ % 12 
 [[ -f $S/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $S/authority.json >/dev/null
 [[ -f $S/so/finding.so ]] || { echo "no snapshot build: zsh fuzz/chain/build.sh"; rm -rf $lock; exit 1; }
 fid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/idl/finding.json)
-cid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $repo/program/idl/finding_consumer.json)
-aid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $repo/vendor/apostille/apostille.json)
+cid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/idl/finding_consumer.json)
+aid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/vendor/apostille.json)
 nohup solana-test-validator --reset --quiet --ledger $S/ledger --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet \
   --gossip-port $gossip --dynamic-port-range 38100-38300 --ticks-per-slot 16 \
   --upgradeable-program $fid $S/so/finding.so $S/authority.json \
-  --upgradeable-program $aid $repo/vendor/apostille/apostille-quick.so $S/authority.json \
+  --upgradeable-program $aid $S/vendor/apostille-quick.so $S/authority.json \
   --bpf-program $cid $S/so/finding_consumer.so > $S/validator.log 2>&1 &
 echo $! > $pidfile
 echo $(cat $pidfile) > $lock/pid

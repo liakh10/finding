@@ -12,17 +12,19 @@ Findings are `FZ-NN` in `reports/fuzz.md`. A finding the model demonstrates on a
 new failure, and its fixed form is asserted.
 
 ## Model readings (where CONTRACT §1, §2, §7 are not written yet; the program's vectors decide, a difference is a BOARD line)
-- **A-01 money flows** follow the program's vectors v2: escrow = seat fees + finding bond (max(seat fees, 0.01 SOL) when the review
-  window > 0) + crank reserve (2 × crank_fee, +1 with a callback); the court fee goes to the pools at `ask` (60 % Review Fund).
-- **A-02 seat pay** at close (after final) to the posting clerk's account (`earned`, withdrawn by `claim_clerk`); unanswered and void
-  seats refund their fee to the payer at tally (void after tally: at close).
+- **A-01 money flows** follow CONTRACT §7: escrow = seat fees + finding bond (max(0.01 SOL, seat fees, the review bench's seat fees)
+  when the review window > 0, FF-32) + crank reserve (2 × crank_fee, +1 with a callback); the court fee goes to the pools at `ask`.
+- **A-02 seat pay**: the state model pays a seat at close (after final) into the clerk's account; the program pays at the post and
+  takes the fee back on a void, from the clerk's unclaimed earnings, then from its bond (CONTRACT §7, FF-29). Totals, conservation
+  and the self-dealing results are the same under both; the chain driver checks the program's rule lamport by lamport (P3, K1).
 - **A-03 crank pay** on `assign` and `tally` (review: `assign`, `tally_review`) while the reserve lasts; leftovers to the payer.
 - **A-04 overturn** (Full Court finds another option; a Full Court with no finding upholds): the reviewer's claim = Full Court fees +
   min(fund × 2 %, 20 × court fee, 1 SOL), paid from the asker's finding bond, then from this case's own fund inflow, never more; the
   bond's rest goes to the fund; the stake comes back. **Upheld**: stake × upheld_clerk_bps split over the bench's answering clerks
   (attested seats: split among the agreeing clerks, the remainder to the first), the rest to the fund; the bond returns at close.
-- **A-05 cheat**: slash = bond × cheat_bps; prover min(slash, cheat_cap), the rest of the slash to the fund; the clerk keeps the rest of
-  its bond, leaves every roll and waits `exit_slots` after its last post before it can leave.
+- **A-05 cheat**: slash = bond × cheat_bps; the prover takes min(slash / 2, cheat_cap) (FF-26), the rest goes to the fund; the clerk
+  keeps the rest of its bond, answers no more, and stays locked past the windows of its counted seats. A **redraw** (another sealed
+  200 answer under the seat's commit, sealed before the post) voids the vote and costs miss_bps of the bond, all to the fund (FF-30).
 - **A-06 exit**: `request_exit` leaves the rolls at once; an exiting clerk cannot post; `exit_clerk` after max(request, last post) +
   `exit_slots` and only with no counted seat unpaid; it returns bond + earnings + rent.
 - **A-07 attested**: two distinct drawn clerks with bond ≥ clerk_bond_attested; two equal reveals vote (grade attested); a split draws a
@@ -101,5 +103,8 @@ new failure, and its fixed form is asserted.
 - **L4** hostile calls refused (simulated): second take, wrong secret, wrong reveal, second review, second callback, foreign claim,
   early exit, params above a cap / below a floor / by a stranger, treasury over-withdraw, force close while running, tally while
   open, close before final, close_config while running, a weight-0 bench (FZ-09), Grade B cherry-pick evidence (FF-24).
+- **Scripted chains at the end of every run**: a bench finds A and the Full Court finds B with one court seat voided as a redraw
+  (the overturn's pay, FZ-14); a clerk enters, asks to leave, is refused before exit_after_slot and leaves after it (E2, E3); a locked
+  clerk cannot leave. `prune_clerk` removes only a clerk that can no longer answer.
 - **W2/W3 wind-down from the random state the walk stopped in**: every wallet gets exactly what the decoded state owed it, no
   tracked account stays, and the program owns no account (a local `getProgramAccounts` in test code only).

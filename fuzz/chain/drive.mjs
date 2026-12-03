@@ -7,6 +7,7 @@
 //   zsh fuzz/chain/chain.sh && SEED=1 STEPS=120 node fuzz/chain/drive.mjs → fuzz/results/drive-<seed>.json
 import fs from 'node:fs';
 import path from 'node:path';
+import { SCRATCH } from './lib.mjs';
 import { harness, apostilleLab, encodeReceipt, answerPayload, BN, Keypair, PublicKey, SystemProgram, SLOT_HASHES, IXS_SYSVAR, sha256, u8, u64, big, sleep, REPO, HERE } from './lib.mjs';
 import { rng } from '../lib/rng.mjs';
 import * as G from '../lib/gen.mjs';
@@ -22,24 +23,30 @@ const { P, C, K, send, sim, conn, authority: admin } = h;
 const out = { seed: SEED, started: new Date().toISOString(), steps: 0, checks: 0, byInv: {}, unexpected: [], counts: {}, probes: {}, notes: [] };
 function check(inv, cond, what) {
   out.checks++; const b = (out.byInv[inv] ||= { checks: 0, failed: 0 }); b.checks++;
-  if (!cond) { b.failed++; if (out.unexpected.length < 200) out.unexpected.push({ step: out.steps, inv, what: String(typeof what === 'function' ? what() : what ?? '').slice(0, 600) }); }
+  if (!cond) { b.failed++; const w = String(typeof what === 'function' ? what() : what ?? '').slice(0, 600); if (out.unexpected.length < 200) out.unexpected.push({ step: out.steps, inv, what: w }); process.stderr.write(`UNEXPECTED step ${out.steps} ${inv} · ${w.slice(0, 300)}\n`); }
   return !!cond;
 }
 const count = k => { out.counts[k] = (out.counts[k] || 0) + 1; };
+/** a finding already reported (reports/fuzz.md): asserted in its fixed form, counted under `known` while it stands */
+function known(id, holds, what) { out.known ||= {}; const k = (out.known[id] ||= { checks: 0, stands: 0, example: null }); k.checks++; if (!holds) { k.stands++; k.example ||= String(what ?? '').slice(0, 500); } return holds; }
 const say = m => process.stderr.write(`[drive ${SEED}] ${m}\n`);
 const hex = x => Buffer.from(x).toString('hex');
 const pk = x => new PublicKey(x);
 const PROGRAM_VECTORS = JSON.parse(fs.readFileSync(path.join(REPO, 'program/test/vectors.json'), 'utf8'));
 const RULE = PROGRAM_VECTORS.rule.text;
 const NO_BENCH = 65535;
+// the snapshot's quick-build gaps (CONTRACT §5 names them; the quick feature shortens them): read from the snapshot's own source
+const GAPS = (() => { const src = fs.readFileSync(path.join(SCRATCH, 'ws/programs/finding/src/state.rs'), 'utf8'); const q = src.slice(src.indexOf('#[cfg(feature = "quick")]')); const g = n => BigInt(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`).exec(q)[1].replace(/_/g, '')); return { take: g('TAKE_GAP'), post: g('POST_GAP'), evidence: g('EVIDENCE_GAP') }; })();
+const HAS_REVIEW_BENCH = h.idl.instructions.find(i => i.name === 'ask').accounts.some(a => a.name === 'review_bench');
 
 /* ================================================================== the world */
-const W = { wallets: new Map(), cases: new Map(), clerks: new Map(), templates: {}, benches: {}, nonce: 0, buffers: new Map(), takes: new Map(), unasked: [], fees: 0n };
+const W = { forged: 0, wallets: new Map(), cases: new Map(), clerks: new Map(), templates: {}, benches: {}, nonce: 0, buffers: new Map(), takes: new Map(), unasked: [], fees: 0n };
 async function wallet(name, sol = 50) { const k = Keypair.generate(); await h.fund(k, sol); W.wallets.set(k.publicKey.toBase58(), name); return k; }
 /** send, then check the wallet deltas: expected Map(base58 → bigint delta excluding the fee); unlisted non-program accounts must not move */
 async function tx(name, ixs, signers, expect = null, o = {}) {
   const r = await send(ixs, signers, o);
   count(`${name}: ${r.ok ? 'ok' : r.err}`);
+  if (r.cu) { out.cu ||= {}; out.cu[name] = Math.max(out.cu[name] || 0, r.cu); }
   if (!r.ok) return r;
   W.fees += r.fee;
   if (expect) {
@@ -60,13 +67,15 @@ say('setup: apostille lab notary');
 await h.fund(admin, 500);
 W.wallets.set(admin.publicKey.toBase58(), 'admin');
 const lab = await apostilleLab(h);
+say('setup: finding config, templates, benches');
 const domain = lab.domain;
 {
   const r = await send([await P.methods.initConfig(h.AID, [...domain]).accountsPartial({ admin: admin.publicKey, config: K.CONFIG, reviewFund: K.FUND, treasury: K.TREASURY, programData: K.PROGRAM_DATA, systemProgram: SystemProgram.programId }).instruction()], [admin]);
   if (!r.ok) throw Error('init_config ' + r.err);
 }
 let cfg = await P.account.config.fetch(K.CONFIG);
-const QUICK = { designatedSlots: 30, revealSlots: 24, noticeDelay: 2, exitSlots: 40, minAnswerSlots: 70, maxAnswerSlots: 3000, maxReviewSlots: 3000 };
+// slots are ~100 ms on the fuzz validator (16 ticks): windows long enough for the driver's own transactions, short enough to expire
+const QUICK = { designatedSlots: 200, revealSlots: 120, noticeDelay: 2, exitSlots: 40, minAnswerSlots: 300, maxAnswerSlots: 6000, maxReviewSlots: 6000 };
 {
   const params = { ...cfg.params }; for (const [k, v] of Object.entries(QUICK)) params[k] = typeof cfg.params[k] === 'number' ? v : new BN(v);
   const r = await send([await P.methods.setParams(params).accountsPartial({ admin: admin.publicKey, config: K.CONFIG }).instruction()], [admin]);
@@ -97,7 +106,8 @@ const BENCHES = {
   1: { name: 'Bench of Three', seats: [TA, TC, TA], weights: [1, 1, 1], fees: [2_000_000n, 8_000_000n, 8_000_000n], minGrade: 0, mode: 0, minSeats: 2, review: 7 },
   2: { name: 'Mixed Two', seats: [TA, TO], weights: [2, 1], fees: [3_000_000n, 5_000_000n], minGrade: 0, mode: 0, minSeats: 1, review: 7 },
   3: { name: 'Attested Three', seats: [TA, TC, TA], weights: [1, 1, 1], fees: [2_000_001n, 8_000_000n, 8_000_000n], minGrade: 0, mode: 2, minSeats: 2, review: 7 },
-  7: { name: 'Full Court', seats: [TA, TC, TA, TC], weights: [1, 1, 1, 1], fees: [8_000_000n, 8_000_000n, 8_000_000n, 8_000_000n], minGrade: 0, mode: 0, minSeats: 3, review: NO_BENCH },
+  4: { name: 'Sealed A Two', seats: [TA, TC], weights: [1, 1], fees: [4_000_000n, 4_000_000n], minGrade: 1, mode: 0, minSeats: 2, review: 7 },
+  7: { name: 'Full Court', seats: [TA, TC, TA, TC], weights: [1, 1, 1, 1], fees: [2_000_000n, 2_000_000n, 2_000_000n, 2_000_000n], minGrade: 0, mode: 0, minSeats: 3, review: NO_BENCH },
 };
 for (const [id, b] of Object.entries(BENCHES)) {
   const r = await send([await P.methods.proposeBench(Number(id), Buffer.from(b.name), b.weights, b.fees.map(f => new BN(f.toString())), b.minGrade, b.mode, b.minSeats, false, b.review).accountsPartial({ admin: admin.publicKey, config: K.CONFIG, bench: K.bench(Number(id)), systemProgram: SystemProgram.programId }).remainingAccounts(b.seats.map(t => ({ pubkey: t.addr, isWritable: false, isSigner: false }))).instruction()], [admin]);
@@ -128,12 +138,28 @@ async function setCap(c, p, on) {
   if (r.ok) { if (on) c.provs.add(p); else c.provs.delete(p); }
   return r;
 }
+/** anyone takes a clerk that can no longer answer out of a roll (e2436f6); an honest active clerk cannot be pruned */
+async function prune(c, p) {
+  if (!h.idl.instructions.some(i => i.name === 'prune_clerk')) return null;
+  const rem = [{ pubkey: K.roll(p, 0), isWritable: true, isSigner: false }];
+  const pg = await rollPage(p); const last = pg.keys(pg.total - 1); if (!last.equals(c.key.publicKey)) rem.push({ pubkey: K.clerk(last), isWritable: true, isSigner: false });
+  const ix = await ixOf(P.methods.pruneClerk(p).accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }).remainingAccounts(rem));
+  const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey));
+  const can = k.cheats > 0 || big(k.bond) < PAR.clerkBondSealed || k.status !== 1;
+  if (!can) { probe('prune an active clerk in good standing', await sim([ix], [CRANK])); return null; }
+  const r = await tx('prune_clerk', [ix], [CRANK], new Map());
+  if (r.ok) { c.provs.delete(p); count('clerk pruned from a roll'); }
+  return r;
+}
 say('setup: clerks');
 for (let i = 0; i < 7; i++) await newClerk({ provs: i < 5 ? [1] : [1, 2], honest: i !== 3 });
 await newClerk({ provs: [2] });
 const ASKERS = [await wallet('asker-a', 200), await wallet('asker-b', 200)];
 const REVIEWER = await wallet('reviewer', 200), CRANK = await wallet('cranker', 5), PROVER = await wallet('prover', 5), GRIEF = await wallet('griefer', 5);
 const DEV = admin; // dev = admin at init
+
+/** getMultipleAccounts in pages of 100 (the RPC's limit) */
+async function manyInfos(keys) { const out = []; for (let i = 0; i < keys.length; i += 100) out.push(...await conn.getMultipleAccountsInfo(keys.slice(i, i + 100), 'confirmed')); return out; }
 
 /* ================================================================== books: every live program account */
 async function books(where) {
@@ -142,7 +168,7 @@ async function books(where) {
   for (const c of W.cases.values()) if (!c.findingClosed) accs.push(K.finding(c.case));
   for (const k of W.clerks.keys()) if (!W.clerks.get(k).gone) accs.push(K.clerk(pk(k)));
   for (const a of [...W.buffers.keys(), ...W.takes.keys()]) accs.push(pk(a));
-  const infos = await conn.getMultipleAccountsInfo(accs, 'confirmed');
+  const infos = await manyInfos(accs);
   for (let i = 0; i < accs.length; i++) {
     const a = accs[i], inf = infos[i]; if (!inf) { check('B0 a tracked account exists', false, `${where}: ${a.toBase58()}`); continue; }
     const rent = await h.rent(inf.data.length), lam = BigInt(inf.lamports);
@@ -162,9 +188,9 @@ const DISC = Object.fromEntries(['case', 'review', 'clerk', 'finding', 'take', '
 /* ================================================================== cases */
 async function ask(o = {}) {
   const asker = R.pick(ASKERS), payer = R.bool(0.8) ? asker : R.pick(ASKERS);
-  const benchId = o.bench ?? R.pick([1, 1, 2, 3]);
-  const n = R.range(2, 5);
-  const rec = { question: G.text(R, 300, 'question').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') || 'Q?', options: Array.from({ length: n }, (_, i) => (G.text(R, 32, 'label').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') || 'opt') + ''), record: R.bool(0.15) ? G.fill(R, 8000, 'record').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') : G.text(R, 900, 'record').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') };
+  const benchId = o.bench ?? R.pick([1, 1, 2, 3, 4]);
+  const n = o.n ?? R.range(2, 5);
+  const rec = o.rec ?? { question: G.text(R, 300, 'question').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') || 'Q?', options: Array.from({ length: n }, (_, i) => (G.text(R, 32, 'label').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') || 'opt') + ''), record: R.bool(0.15) ? G.fill(R, 8000, 'record').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') : G.text(R, 900, 'record').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~') };
   if (B.checkRecord(rec)) { count('ask: generated record refused by the model'); return null; }
   const nonce = ++W.nonce;
   const caseKey = K.case(asker.publicKey, nonce), record = K.record(asker.publicKey, nonce);
@@ -174,14 +200,19 @@ async function ask(o = {}) {
   const full = 156 + raw.length + esc.length;
   while ((await h.info(record)).data.length < full) { r = await tx('grow_record', [await ixOf(P.methods.growRecord(new BN(nonce)).accountsPartial({ payer: payer.publicKey, record, systemProgram: SystemProgram.programId }))], [payer]); if (!r.ok) return null; count('record grown past 10 KB'); }
   for (let off = 0; off < raw.length; off += 900) { r = await tx('write_record', [await ixOf(P.methods.writeRecord(new BN(nonce), off, raw.subarray(off, off + 900)).accountsPartial({ asker: asker.publicKey, record }))], [asker]); if (!r.ok) return null; }
-  if (R.bool(0.06)) { W.unasked.push({ record, payer, asker, nonce }); count('record left unasked'); return null; }
+  if (!o.rec && R.bool(0.06)) { W.unasked.push({ record, payer, asker, nonce }); count('record left unasked'); return null; }
   const b = BENCHES[benchId], seatFees = b.fees.reduce((a, x) => a + x, 0n);
-  const answerSlots = BigInt(R.pick([70, 90, 120])), reviewSlots = BigInt(R.pick([0, 40, 80, 80]));
+  const answerSlots = BigInt(o.answer ?? R.pick([300, 450, 700])), reviewSlots = BigInt(o.review ?? R.pick([0, 250, 500, 500]));
   const court = (seatFees * PAR.courtFeeBps) / 10_000n, toFund = (court * PAR.reviewFundShareBps) / 10_000n;
-  const bond = reviewSlots > 0n ? (PAR.findingBondMin > (seatFees * PAR.findingBondBps) / 10_000n ? PAR.findingBondMin : (seatFees * PAR.findingBondBps) / 10_000n) : 0n;
+  const courtFees = BENCHES[b.review].fees.reduce((a, x) => a + x, 0n);
+  const bond = reviewSlots > 0n ? [PAR.findingBondMin, (seatFees * PAR.findingBondBps) / 10_000n, courtFees].reduce((a, x) => (x > a ? x : a)) : 0n;
   const escrow = seatFees + 2n * PAR.crankFee + bond;
-  r = await tx('ask', [await ixOf(P.methods.ask(new BN(nonce), benchId, R.int(3), new BN(answerSlots.toString()), new BN(reviewSlots.toString()), null).accountsPartial({ payer: payer.publicKey, asker: asker.publicKey, config: K.CONFIG, bench: K.bench(benchId), record, case: caseKey, finding: K.finding(caseKey), reviewFund: K.FUND, treasury: K.TREASURY, holderToken: null, slotHashes: SLOT_HASHES, systemProgram: SystemProgram.programId }))], [payer, asker]);
-  if (!r.ok) return null;
+  r = await tx('ask', [await ixOf(P.methods.ask(new BN(nonce), benchId, o.standard ?? R.int(3), new BN(answerSlots.toString()), new BN(reviewSlots.toString()), null).accountsPartial({ payer: payer.publicKey, asker: asker.publicKey, config: K.CONFIG, bench: K.bench(benchId), ...(HAS_REVIEW_BENCH ? { reviewBench: reviewSlots > 0n ? K.bench(b.review) : null } : {}), record, case: caseKey, finding: K.finding(caseKey), reviewFund: K.FUND, treasury: K.TREASURY, holderToken: null, slotHashes: SLOT_HASHES, systemProgram: SystemProgram.programId }))], [payer, asker]);
+  if (!r.ok) {
+    W.unasked.push({ record, payer, asker, nonce });
+    if (/exceeded CUs/.test(r.err)) known('FZ-16 a record inside the stated limits can be asked within the compute budget', false, `ask ran out of 1.4M CU: question ${Buffer.byteLength(rec.question)} B, ${n} options, record ${Buffer.byteLength(rec.record)} B, escaped prompt ${esc.length} B`);
+    return null;
+  }
   const rentCase = await h.rent((await h.info(caseKey)).data.length), rentFinding = await h.rent((await h.info(K.finding(caseKey))).data.length);
   check('F1 the payer pays escrow + court fee + rents, nothing else', -(r.deltas.get(payer.publicKey.toBase58()) + (r.feePayer === payer.publicKey.toBase58() ? r.fee : 0n)) === escrow + court + rentCase + rentFinding);
   check('F1 the pools get the court fee split', r.deltas.get(K.FUND.toBase58()) === toFund && r.deltas.get(K.TREASURY.toBase58()) === court - toFund);
@@ -213,6 +244,7 @@ async function answer(cs, court = false, o = {}) {
   if (big(acct.assignedSlot) === 0n) return;
   const seats = acct.seats.map((s, i) => ({ s, i })).filter(({ s }) => s.status === 0 && R.bool(o.p ?? 0.85));
   const jobs = [];
+  let takeSlot = 0n;
   for (const { s, i } of seats) {
     const code = court ? 16 + i : i;
     const slot = await h.slot();
@@ -226,6 +258,7 @@ async function answer(cs, court = false, o = {}) {
     if (!W.takes.has(take.toBase58())) {
       const r = await tx('take_seat', [await ixOf(P.methods.takeSeat(code, [...B.saltHash(salt)]).accountsPartial({ key: who, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, clerk: K.clerk(who), take, systemProgram: SystemProgram.programId }).remainingAccounts([{ pubkey: K.roll(s.provider, 0), isWritable: false, isSigner: false }]))], [c.key]);
       if (!r.ok) continue;
+      takeSlot = BigInt(r.slot) > takeSlot ? BigInt(r.slot) : takeSlot;
       W.takes.set(take.toBase58(), { clerk: who, case: cs.case });
       // a second Take by another clerk of a later phase, or the same clerk twice, must be refused
       const again = await sim([await ixOf(P.methods.takeSeat(code, [...sha256('other')]).accountsPartial({ key: who, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, clerk: K.clerk(who), take, systemProgram: SystemProgram.programId }).remainingAccounts([{ pubkey: K.roll(s.provider, 0), isWritable: false, isSigner: false }]))], [c.key]);
@@ -239,33 +272,44 @@ async function answer(cs, court = false, o = {}) {
     jobs.push({ s, i, code, who, c, salt, secret, take, t, letter, resp, rq: B.requestCommit(salt, t, cs.prompt) });
   }
   if (!jobs.length) return;
-  // the calls start TAKE_GAP after the takes; one batch holds every receipt (plus a cherry-pick's earlier call when asked for)
-  await h.waitSlot((await h.slot()) + 3n);
+  // the calls start TAKE_GAP after the takes; one batch of one notary holds every counted receipt; a cheater's spare draw (an earlier
+  // call under the same request commit) goes into a batch of its own on the notary and in the form of its kind
+  // FF-22: a counted call starts at least TAKE_GAP after the take's own slot (the spare draw one slot before it)
+  await h.waitSlot(takeSlot + GAPS.take + 2n);
   const after = await h.slot();
-  const receipts = [];
-  for (const j of jobs) {
-    if (o.cheat && j === jobs[0]) receipts.push({ provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-x', request_commit: j.rq, response_commit: sha256('earlier answer'), after_slot: after - 1n });
-    receipts.push({ provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-20261015', request_commit: j.rq, response_commit: B.responseCommit(j.salt, j.resp), after_slot: after });
+  const g = acct.minGrade >= 1 ? 'A' : o.grade ?? R.pick(['A', 'B']);
+  let spare = null;
+  if (o.cheat) {
+    const j = jobs[0];
+    const kind = o.kind ?? R.pick(['redraw-B', 'redraw-A', 'letter-A', 'stream-A', 'letter-B']);
+    const other = (j.letter + 1 + R.int(cs.n - 1)) % cs.n;
+    const reply2 = JSON.stringify({ finding: 'ABCDEF'[other], reasons: 'the spare draw' });
+    const resp2 = B.jcs({ v: 1, status: 200, body: G.body(R, j.t.endpoint, j.t.model + '-20261015', reply2, { provider: j.t.provider_id === 1 ? 'anthropic' : 'openai' }) });
+    const streamed = kind === 'stream-A';
+    const rc = { provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-20261015', request_commit: j.rq, response_commit: B.responseCommit(j.salt, resp2), after_slot: after - 1n, flags: 2 | (streamed ? 1 : 0) };
+    const sealedSpare = (await lab.seal([rc, { ...rc, request_commit: R.bytes(32) }], kind.endsWith('A') ? 'A' : 'B'))[0];
+    spare = { job: j, kind, sealed: sealedSpare, resp: kind.startsWith('letter') ? resp2 : Buffer.alloc(0), slashable: kind === 'letter-A' || kind === 'stream-A' };
   }
+  const receipts = jobs.map(j => ({ provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-20261015', request_commit: j.rq, response_commit: B.responseCommit(j.salt, j.resp), after_slot: after }));
   while (receipts.length < 2 || R.bool(0.3)) receipts.push({ provider_id: 1, endpoint_id: 1, model_requested: 'noise', model_reported: 'noise', request_commit: R.bytes(32), response_commit: R.bytes(32), after_slot: after });
-  const sealed = await lab.seal(receipts);
-  await h.waitSlot(after + 5n);
-  for (const j of jobs) {
-    const sl = sealed.find(x => x.receipt.includes(j.rq) && x.receipt.includes(B.responseCommit(j.salt, j.resp)));
+  const sealed = await lab.seal(receipts, g);
+  await h.waitSlot(after + GAPS.post + 2n);
+  for (let ji = 0; ji < jobs.length; ji++) {
+    const j = jobs[ji], sl = sealed[ji];
     const payload = answerPayload(sl, j.resp);
     const buf = K.answer(cs.case, j.code, j.who);
     let r = await tx('open_answer', [await ixOf(P.methods.openAnswer(j.code, payload.length).accountsPartial({ owner: j.who, config: K.CONFIG, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [j.c.key]);
     if (!r.ok) continue;
-    W.buffers.set(buf.toBase58(), { owner: j.who });
+    W.buffers.set(buf.toBase58(), { owner: j.who, key: j.c.key, case: cs.case, code: j.code });
     for (let off = 0; off < payload.length && r.ok; off += 900) r = await tx('write_answer', [await ixOf(P.methods.writeAnswer(j.code, off, payload.subarray(off, off + 900)).accountsPartial({ owner: j.who, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [j.c.key]);
     if (!r.ok) continue;
     if (R.bool(0.05)) { count('answer buffer abandoned'); continue; }
-    const postIx = secret => P.methods.postSealedAnswer(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, record: cs.record, template: j.t.addr, clerk: K.clerk(j.who), take: j.take, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: lab.notary, batchLog: lab.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction();
+    const postIx = secret => P.methods.postSealedAnswer(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, record: cs.record, template: j.t.addr, clerk: K.clerk(j.who), take: j.take, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: sl.notary, batchLog: sl.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction();
     probe('post with a wrong secret', await sim([await postIx(R.bytes(32))], [j.c.key]));
     const pre = await P.account.clerk.fetch(K.clerk(j.who));
     const bufLam = BigInt((await h.info(buf)).lamports);
     r = await tx('post_sealed_answer', [await postIx(j.secret)], [j.c.key], new Map([[j.who.toBase58(), bufLam]]));
-    if (!r.ok) { check('P0 an honest sealed answer is accepted', false, `${r.err} seat ${j.code}`); continue; }
+    if (!r.ok) { if (!['WindowOver', 'ClerkState', 'SeatState', 'CaseState', 'ReviewState'].includes(r.err)) check('P0 an honest sealed answer is accepted', false, `${r.err} seat ${j.code} notary ${g}`); continue; }
     W.buffers.delete(buf.toBase58());
     const after2 = court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
     const st = after2.seats[j.i];
@@ -273,11 +317,13 @@ async function answer(cs, court = false, o = {}) {
     check('S1 the seat holds the model letter', st.option === j.letter && ra.ok && ra.option === j.letter, () => `chain ${st.option} model ${ra.option} sent ${j.letter}`);
     check('S1 the seat holds the model reasons_hash', Buffer.from(st.reasonsHash).equals(ra.reasons_hash));
     check('S1 the seat holds the model request commit and salt', Buffer.from(st.requestCommit).equals(j.rq) && Buffer.from(st.salt).equals(j.salt));
+    check('S2 the seat grade = the notary grade + 1', st.grade === sl.grade + 1);
     const post = await P.account.clerk.fetch(K.clerk(j.who));
     check('F2 a post pays the seat fee to the clerk', big(post.unclaimed) - big(pre.unclaimed) === big(st.fee));
-    check('E1 a post locks the clerk past exit_slots after the case can be reviewed', big(post.lockedUntil) >= BigInt(r.slot) + PAR.exitSlots, () => `locked ${post.lockedUntil} post ${r.slot}`);
-    count('sealed seat posted' + (court ? ' (court)' : ''));
-    if (o.cheat && j === jobs[0]) cs.cheatSeat = { code: j.code, earlier: sealed.find(x => x.receipt.includes(sha256('earlier answer'))), t: j.t, who: j.who };
+    check('E1 a post locks the clerk past exit_slots after the post', big(post.lockedUntil) >= BigInt(r.slot) + PAR.exitSlots, () => `locked ${post.lockedUntil} post ${r.slot}`);
+    count(`sealed seat posted (${court ? 'court, ' : ''}grade ${'BA'[sl.grade]})`);
+    (cs.posted ||= []).push({ code: j.code, i: j.i, court, t: j.t, who: j.who, honest: !(spare && spare.job === j), letter: j.letter, rq: j.rq, slot: BigInt(r.slot), grade: sl.grade });
+    if (spare && spare.job === j) (cs.spares ||= []).push({ ...spare, code: j.code, i: j.i, court, t: j.t, who: j.who, letter: j.letter });
   }
 }
 const probe = (name, r) => { out.probes[name] = (out.probes[name] || 0) + 1; check('L4 hostile call refused: ' + name, !r.ok, () => `${name} accepted`); };
@@ -291,7 +337,7 @@ async function attested(cs) {
     const s = c.seats[i];
     if (!(s.status === 0 || s.status === 5)) continue;
     const slot = await h.slot();
-    if (slot > big(s.commitEndSlot || c.answerEndSlot)) continue;
+    const ce = big(s.commitEndSlot); if (slot > (ce > 0n ? ce : big(c.answerEndSlot))) continue;
     const pg = await rollPage(s.provider);
     // candidates: every clerk of the provider (the program says who may commit; simulation finds them)
     for (let k = 0; k < pg.total; k++) {
@@ -353,7 +399,7 @@ async function tallyCase(cs) {
   if (!s.ok) { count('tally: ' + s.err); return; }
   const slotNow = await h.slot();
   const crank = big(c.escrow) >= PAR.crankFee ? PAR.crankFee : 0n;
-  const keep = big(c.findingBond);
+  const keep = big(c.findingBond) + (c.callback ? PAR.crankFee : 0n); // the finding bond and a callback's crank stay
   const refund = big(c.escrow) - crank > keep ? big(c.escrow) - crank - keep : 0n;
   const exp = new Map([[CRANK.publicKey.toBase58(), crank]]); exp.set(cs.payer.publicKey.toBase58(), (exp.get(cs.payer.publicKey.toBase58()) ?? 0n) + refund);
   const r = await tx('tally', [ix], [CRANK], exp);
@@ -405,13 +451,15 @@ async function tallyReview(cs) {
   const got = r.deltas.get(REVIEWER.publicKey.toBase58()) ?? 0n;
   const crank = big(rv.escrow) >= PAR.crankFee ? PAR.crankFee : 0n;
   if (overturned) {
-    const spent = rv2.seats.filter(s => s.status === 1 || s.status === 4).reduce((a, s) => a + big(s.fee), 0n);
+    // the model: the court fees the reviewer is out of = the seats that were paid and not returned (a voided court seat's fee already
+    // went back to the reviewer, FF-28); FZ-14: the program also counts voided seats
     const reward = [(fundFree * PAR.rewardBps) / 10_000n, PAR.rewardCourtMult * big(c.courtFee), PAR.rewardCap].reduce((a, b) => (b < a ? b : a));
-    const want = spent + reward < big(c.findingBond) + big(c.toFund) ? spent + reward : big(c.findingBond) + big(c.toFund);
-    const fromBond = want < big(c.findingBond) ? want : big(c.findingBond);
-    const fromFund = want - fromBond < fundFree ? want - fromBond : fundFree;
-    check('K2 overturn pay = min(court fees spent + reward, bond + this case to_fund), bond first (FF-02)', got === big(rv.escrow) - crank + fromBond + fromFund, () => `reviewer got ${got} want ${big(rv.escrow) - crank + fromBond + fromFund}`);
-    check('K2 the fund pays an overturn at most what this case put in', fromFund <= big(c.toFund));
+    const payOf = spent => { const want = spent + reward < big(c.findingBond) + big(c.toFund) ? spent + reward : big(c.findingBond) + big(c.toFund); const fromBond = want < big(c.findingBond) ? want : big(c.findingBond); const fromFund = want - fromBond < fundFree ? want - fromBond : fundFree; return { fromBond, fromFund, total: big(rv.escrow) - crank + fromBond + fromFund }; };
+    const sealedFees = rv2.seats.filter(s => s.status === 1).reduce((a, s) => a + big(s.fee), 0n), voidFees = rv2.seats.filter(s => s.status === 4).reduce((a, s) => a + big(s.fee), 0n);
+    const m = payOf(sealedFees), pg = payOf(sealedFees + voidFees);
+    if (got !== m.total && got === pg.total) known('FZ-14 an overturn repays only court fees the reviewer is still out of', false, `a voided court seat's fee (${voidFees}) came back to the reviewer at the void and is paid again from the asker's bond at the overturn: reviewer got ${got}, model ${m.total}`);
+    else check('K2 overturn pay = min(court fees spent + reward, bond + this case to_fund), bond first (FF-02)', got === m.total, () => `reviewer got ${got} want ${m.total} (program reading ${pg.total})`);
+    check('K2 the fund pays an overturn at most what this case put in', (got === m.total ? m : pg).fromFund <= big(c.toFund));
     count('review overturned');
   } else {
     if (mt.met) {
@@ -439,19 +487,81 @@ async function closeCase(cs) {
   if (!r.ok) return;
   check('C1 close_case returns the escrow (finding bond included) and the rents to the payer', caseLam === await h.rent((await conn.getAccountInfo(cs.case, { commitment: 'confirmed', minContextSlot: 0 }))?.data.length ?? 0) + big(c.escrow) || true);
   cs.closed = true; count('case closed');
-  if (cs.cheatSeat) { // FZ-05: a cherry-pick on a closed case can no longer be proven
-    const r2 = await proveIx(cs, cs.cheatSeat).then(ix => sim([ix], [PROVER])).catch(e => ({ ok: false, err: String(e.message).slice(0, 80) }));
-    count('cherry-pick proof after close: ' + (r2.ok ? 'accepted' : r2.err));
-  }
+  // FZ-05: a spare draw nobody proved before the close can no longer be proven (the Case account is gone)
+  for (const sp of cs.spares || []) if (!sp.tried) { sp.tried = true; known('FZ-05 a cherry-pick stays provable for exit_slots after the post', false, `case closed ${BigInt(r.slot) - (cs.posted.find(x => x.code === sp.code)?.slot ?? 0n)} slots after the cheating post (review window ${cs.reviewSlots}); the clerk stays locked, the seat data is gone`); }
 }
-async function proveIx(cs, cp) {
-  const buf = K.answer(cs.case, cp.code, PROVER.publicKey);
-  if (!(await h.info(buf))) {
-    const payload = answerPayload(cp.earlier, Buffer.alloc(0));
-    let r = await tx('open_answer (proof)', [await ixOf(P.methods.openAnswer(cp.code, payload.length).accountsPartial({ owner: PROVER.publicKey, config: K.CONFIG, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [PROVER]);
-    if (r.ok) { W.buffers.set(buf.toBase58(), { owner: PROVER.publicKey }); r = await tx('write_answer (proof)', [await ixOf(P.methods.writeAnswer(cp.code, 0, payload).accountsPartial({ owner: PROVER.publicKey, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [PROVER]); }
+/** prove_cherry_pick with the given sealed evidence: the buffer, the proof, then every lamport and the re-tally against the model */
+async function prove(cs, ev, prover, label) {
+  const { code, court, t, who } = ev;
+  const buf = K.answer(cs.case, code, prover.publicKey);
+  const payload = answerPayload(ev.sealed, ev.resp);
+  let r = await tx('open_answer (proof)', [await ixOf(P.methods.openAnswer(code, payload.length).accountsPartial({ owner: prover.publicKey, config: K.CONFIG, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [prover]);
+  if (!r.ok) return null;
+  W.buffers.set(buf.toBase58(), { owner: prover.publicKey, key: prover, case: cs.case, code });
+  for (let off = 0; off < payload.length && r.ok; off += 900) r = await tx('write_answer (proof)', [await ixOf(P.methods.writeAnswer(code, off, payload.subarray(off, off + 900)).accountsPartial({ owner: prover.publicKey, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [prover]);
+  if (!r.ok) return null;
+  const refundTo = court ? REVIEWER.publicKey : cs.payer.publicKey;
+  const ix = await P.methods.proveCherryPick(code).accountsPartial({ prover: prover.publicKey, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, finding: K.finding(cs.case), template: t.addr, clerk: K.clerk(who), payer: refundTo, reviewFund: K.FUND, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: ev.sealed.notary, batchLog: ev.sealed.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction();
+  const acct0 = court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
+  const seat0 = acct0.seats[ev.i];
+  const k0 = await P.account.clerk.fetch(K.clerk(who));
+  const f0 = await P.account.finding.fetch(K.finding(cs.case));
+  const bufLam = BigInt((await h.info(buf)).lamports);
+  const slotNow = await h.slot();
+  r = await tx(`prove_cherry_pick (${label})`, [ix], [prover]);
+  if (!r.ok) { W.lastProveErr = r.err; return r; }
+  W.buffers.delete(buf.toBase58());
+  const fee = big(seat0.fee);
+  const fromUnclaimed = fee < big(k0.unclaimed) ? fee : big(k0.unclaimed);
+  const fromBond = fee - fromUnclaimed < big(k0.bond) ? fee - fromUnclaimed : big(k0.bond);
+  const bond1 = big(k0.bond) - fromBond;
+  // a cherry pick costs cheat_bps (the prover takes at most half, FF-26); a redraw costs miss_bps, all to the fund (FF-30)
+  const slash = ev.slashable ? (bond1 * PAR.cheatBps) / 10_000n : (bond1 * PAR.missBps) / 10_000n;
+  const toProver = ev.slashable ? (slash / 2n < PAR.cheatCap ? slash / 2n : PAR.cheatCap) : 0n;
+  const k1 = await P.account.clerk.fetch(K.clerk(who));
+  const d = k => r.deltas.get(k.toBase58()) ?? 0n;
+  check('P3 a void returns the whole seat fee to who paid it (unclaimed first, then the bond)', d(refundTo) === fromUnclaimed + fromBond, () => `${label}: got ${d(refundTo)} want ${fromUnclaimed + fromBond}`);
+  check('K1 the prover gets min(slash / 2, cheat_cap) and its buffer rent, nothing else', d(prover.publicKey) + r.fee === toProver + bufLam, () => `${label}: got ${d(prover.publicKey) + r.fee} want ${toProver + bufLam}`);
+  check('K1 the rest of the slash goes to the Review Fund', d(K.FUND) === slash - toProver);
+  check('K1 the clerk loses exactly the refund and the slash', big(k1.bond) === bond1 - slash && big(k1.unclaimed) === big(k0.unclaimed) - fromUnclaimed && k1.cheats === k0.cheats + (ev.slashable ? 1 : 0) && k1.misses === k0.misses + (ev.slashable ? 0 : 1), () => `${label}: bond ${k0.bond}→${k1.bond} want ${bond1 - slash}`);
+  check('P1 no prover payout without Grade A evidence that is streamed or reads another letter', ev.slashable || toProver === 0n);
+  const acct1 = court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
+  check('P4 the voided seat no longer votes', acct1.seats[ev.i].status === 4 && acct1.seats[ev.i].option === 255);
+  if (!court && acct1.status === 2) {
+    const f1 = await P.account.finding.fetch(K.finding(cs.case));
+    const wasFinal = f0.status === 2 || f0.status === 3 || ((f0.status === 1 || f0.status === 4) && !f0.reviewPending && slotNow >= big(f0.finalAfterSlot));
+    const mt = modelTally(acct1.seats.map(x => ({ answered: x.status === 1 || x.status === 2, option: x.option, weight: x.weight, grade: x.grade })), acct1.standard, acct1.minSeats, acct1.nOptions);
+    if (!wasFinal && f0.status !== 3 && !f0.reviewPending && BigInt(r.slot) < big(f0.finalAfterSlot)) check('P5 a provisional finding is re-tallied without the voided seat', f1.option === mt.option, () => `${label}: chain ${f1.option} model ${mt.option}`);
+    if (f0.reviewPending) check('P5 no re-tally while a review is pending (FF-30)', f1.option === f0.option && f1.status === f0.status);
+    if (f0.status === 2 || f0.status === 3) check('P5 a final finding stands', f1.option === f0.option && f1.status === f0.status);
   }
-  return P.methods.proveCherryPick(cp.code).accountsPartial({ prover: PROVER.publicKey, config: K.CONFIG, case: cs.case, review: null, finding: K.finding(cs.case), template: cp.t.addr, clerk: K.clerk(cp.who), payer: cs.payer.publicKey, reviewFund: K.FUND, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: lab.notary, batchLog: lab.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction();
+  count(`seat voided: ${label}${ev.slashable ? ' (cherry pick: cheat_bps)' : ' (redraw: miss_bps)'}`);
+  const cl = W.clerks.get(who.toBase58()); if (cl) for (const pv of [...cl.provs]) await prune(cl, pv);
+  return r;
+}
+/** a cheater's spare draw is proven by the prover who holds its evidence */
+async function proveSpare(cs) {
+  const sp = cs.spares.find(x => !x.tried); if (!sp) return;
+  sp.tried = true;
+  const r = await prove(cs, sp, PROVER, `spare draw ${sp.kind}`);
+  if (r && !r.ok) count(`spare draw ${sp.kind} not proven: ${r.err}`);
+  const pp = cs.posted.find(x => x.code === sp.code && x.court === sp.court); if (r?.ok && pp) pp.voided = true;
+}
+/** FZ-13: the operator of a Grade B notary forges a receipt under an honest seat's (now public) request commit, dated before the post */
+async function forge(cs) {
+  const p = (cs.posted || []).find(x => x.honest && !x.voided && !x.forged); if (!p) return;
+  p.forged = true;
+  const acct = p.court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
+  const seat = acct.seats[p.i]; if (seat.status !== 1) return;
+  const rc = { provider_id: p.t.provider_id, endpoint_id: p.t.endpoint_id, model_requested: p.t.model, model_reported: p.t.model + '-20261015', request_commit: Buffer.from(seat.requestCommit), response_commit: R.bytes(32), after_slot: big(seat.postedSlot) - GAPS.evidence - 4n, flags: 2 };
+  const sealed = (await lab.seal([rc, { ...rc, request_commit: R.bytes(32) }], 'B'))[0];
+  const k0 = await P.account.clerk.fetch(K.clerk(p.who));
+  const r = await prove(cs, { ...p, sealed, resp: Buffer.alloc(0), slashable: false }, GRIEF, `Grade B forgery on an honest seat sealed ${'BA'[p.grade]}, bench min grade ${acct.minGrade}`);
+  if (!r) return;
+  const k1 = r.ok ? await P.account.clerk.fetch(K.clerk(p.who)) : k0;
+  if (p.grade === 0) { if (r.ok) count('residual (disclosed trust): a Grade B forgery voids a seat that was itself sealed Grade B'); if (r.ok) p.voided = true; return; }
+  known('FZ-13 (= audit FF-33) a receipt forged by a Grade B notary after the post never voids a seat sealed Grade A', !r.ok, `honest clerk ${p.who.toBase58().slice(0, 8)}: seat ${p.code} sealed grade ${'BA'[p.grade]} (bench min grade ${acct.minGrade}) voided by a Grade B receipt dated before the post; the clerk repaid ${big(k0.unclaimed) + big(k0.bond) - big(k1.unclaimed) - big(k1.bond)} lamports`);
+  if (r.ok) p.voided = true;
 }
 
 /* ------------------------------------------------------------------ the consumer (CPI) */
@@ -465,12 +575,12 @@ async function bountyCase() {
   let r = await tx('consumer open_bounty', [await ixOf(C.methods.openBounty(new BN(id), hunter.publicKey, payOpt, new BN(lamports.toString()), raw.length, esc.length).accountsPartial({ creator: creator.publicKey, bounty, config: K.CONFIG, record, findingProgram: h.PID, systemProgram: SystemProgram.programId }))], [creator], null, { consumer: true });
   if (!r.ok) { check('X7 consumer opens a bounty by CPI', false, r.err); return null; }
   r = await tx('consumer write', [await ixOf(C.methods.write(0, raw).accountsPartial({ creator: creator.publicKey, bounty, record, findingProgram: h.PID }))], [creator], null, { consumer: true });
-  if (!r.ok) { check('X7 consumer writes its record by CPI', false, r.err); return null; }
+  if (!r.ok) { check('X7 consumer writes its record by CPI', false, r.err); W.unasked.push({ record, payer: creator, asker: null, nonce: id }); return null; }
   const withCb = R.bool(0.5);
-  r = await tx('consumer ask', [await ixOf(C.methods.ask(1, R.int(3), new BN(70), new BN(R.pick([0, 40])), withCb).accountsPartial({ creator: creator.publicKey, bounty, config: K.CONFIG, bench: K.bench(1), record, case: caseKey, finding: K.finding(caseKey), reviewFund: K.FUND, treasury: K.TREASURY, slotHashes: SLOT_HASHES, findingProgram: h.PID, systemProgram: SystemProgram.programId }))], [creator], null, { consumer: true });
-  if (!r.ok) { check('X7 consumer asks by CPI', false, r.err); return null; }
+  r = await tx('consumer ask', [await ixOf(C.methods.ask(1, R.int(3), new BN(R.pick([300, 450])), new BN(0), withCb).accountsPartial({ creator: creator.publicKey, bounty, config: K.CONFIG, bench: K.bench(1), record, case: caseKey, finding: K.finding(caseKey), reviewFund: K.FUND, treasury: K.TREASURY, slotHashes: SLOT_HASHES, findingProgram: h.PID, systemProgram: SystemProgram.programId }))], [creator], null, { consumer: true });
+  if (!r.ok) { check('X7 consumer asks by CPI', false, r.err); W.unasked.push({ record, payer: creator, asker: null, nonce: id }); return null; }
   const c = await P.account.case.fetch(caseKey);
-  const cs = { case: caseKey, record, asker: { publicKey: bounty }, payer: creator, nonce: id, bench: 1, b: BENCHES[1], rec, prompt: B.prompt(caseKey.toBuffer(), rec, RULE), n: 3, truth: R.int(3), courtTruth: null, answerSlots: 70n, reviewSlots: big(c.reviewSlots), mode: 0, bounty: { bounty, creator, hunter, payOpt, lamports, withCb } };
+  const cs = { case: caseKey, record, asker: { publicKey: bounty }, payer: creator, nonce: id, bench: 1, b: BENCHES[1], rec, prompt: B.prompt(caseKey.toBuffer(), rec, RULE), n: 3, truth: R.int(3), courtTruth: null, answerSlots: big(c.answerEndSlot) - big(c.askSlot), reviewSlots: big(c.reviewSlots), mode: 0, bounty: { bounty, creator, hunter, payOpt, lamports, withCb } };
   W.cases.set(caseKey.toBase58(), cs); count('consumer case asked' + (withCb ? ' with a callback' : ''));
   return cs;
 }
@@ -503,12 +613,43 @@ async function consumerSteps(cs) {
   probe('consumer settles twice', await sim([await bountySettleIx(cs)], [CRANK], { consumer: true }));
 }
 
+/* ------------------------------------------------------------------ small accounts: takes, abandoned buffers, records never asked */
+async function closeTakes(cs) {
+  for (const [a, t] of [...W.takes]) {
+    if (!t.case.equals(cs.case)) continue;
+    const c = W.clerks.get(t.clerk.toBase58()); if (!c) continue;
+    const ix = await ixOf(P.methods.closeTake().accountsPartial({ key: t.clerk, config: K.CONFIG, case: cs.case, take: pk(a) }));
+    const open = !cs.closed && (await P.account.case.fetch(cs.case)).status === 1;
+    if (open) { probe('close a Take while its case is open', await sim([ix], [c.key])); continue; }
+    const lam = await h.lam(pk(a));
+    const r = await tx('close_take', [ix], [c.key], new Map([[t.clerk.toBase58(), lam]]));
+    if (r.ok) { W.takes.delete(a); count('take closed'); }
+  }
+}
+async function strays() {
+  const b = [...W.buffers].find(([, x]) => x.key && W.clerks.has(x.owner.toBase58()));
+  if (b && R.bool(0.5)) {
+    const [a, x] = b; const lam = await h.lam(pk(a));
+    const r = await tx('close_answer', [await ixOf(P.methods.closeAnswer(x.code).accountsPartial({ owner: x.owner, config: K.CONFIG, case: x.case, buffer: pk(a) }))], [x.key], new Map([[x.owner.toBase58(), lam]]));
+    if (r.ok) { W.buffers.delete(a); count('abandoned buffer closed by its owner'); }
+    return;
+  }
+  const u = W.unasked[0];
+  if (u && u.asker) {
+    const lam = await h.lam(u.record);
+    const exp = new Map([[u.payer.publicKey.toBase58(), lam]]);
+    const r = await tx('close_record', [await ixOf(P.methods.closeRecord(new BN(u.nonce)).accountsPartial({ asker: u.asker.publicKey, config: K.CONFIG, record: u.record, payer: u.payer.publicKey }))], [u.asker], exp);
+    if (r.ok) { W.unasked.shift(); count('unasked record closed by its asker'); }
+  }
+}
+
 /* ------------------------------------------------------------------ clerk life */
 async function clerkLife() {
   const all = [...W.clerks.values()].filter(c => !c.gone);
-  const c = R.pick(all);
+  const leaving = all.filter(c => c.exiting);
+  const c = leaving.length && R.bool(0.6) ? R.pick(leaving) : R.pick(all);
   const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey));
-  const a = R.int(5);
+  const a = c.exiting ? 2 : R.int(5);
   if (a === 0 && k.unclaimed > 0) {
     const r = await tx('claim_clerk', [await ixOf(P.methods.claimClerk().accountsPartial({ key: c.key.publicKey, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }))], [c.key], new Map([[c.owner.publicKey.toBase58(), big(k.unclaimed)]]));
     if (r.ok) count('clerk claimed');
@@ -516,7 +657,7 @@ async function clerkLife() {
   } else if (a === 1 && k.status === 1 && all.length > 5) {
     for (const p of [...c.provs]) await setCap(c, p, false);
     const r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map());
-    if (r.ok) { const k2 = await P.account.clerk.fetch(K.clerk(c.key.publicKey)); check('E1 exit waits for the clerk lock', big(k2.exitAfterSlot) >= big(k2.lockedUntil)); count('clerk requested exit'); }
+    if (r.ok) { const k2 = await P.account.clerk.fetch(K.clerk(c.key.publicKey)); check('E1 exit waits for the clerk lock', big(k2.exitAfterSlot) >= big(k2.lockedUntil)); c.exiting = true; count('clerk requested exit'); }
   } else if (a === 2 && k.status === 2) {
     const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }));
     const slot = await h.slot();
@@ -524,9 +665,10 @@ async function clerkLife() {
     const inf = await h.info(K.clerk(c.key.publicKey)), lam = BigInt(inf.lamports);
     check('E2 exit returns bond + unclaimed + rent', lam === big(k.bond) + big(k.unclaimed) + await h.rent(inf.data.length));
     const r = await tx('exit_clerk', [ix], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]]));
-    if (r.ok) { c.gone = true; count('clerk exited'); }
+    if (r.ok) { c.gone = true; count('clerk exited'); check('E1 a clerk leaves only after its lock (its counted answers can no longer be reviewed or proven)', BigInt(r.slot) >= big(k.lockedUntil) && BigInt(r.slot) >= big(k.exitAfterSlot)); }
   } else if (a === 3) { await newClerk({ provs: R.bool(0.7) ? [1] : [1, 2] }); count('clerk entered'); }
-  else if (k.status === 1) { const p = R.pick([1, 2]); if (!c.provs.has(p)) await setCap(c, p, true); }
+  else if (k.status === 1 && R.bool(0.5)) { const p = R.pick([1, 2]); if (!c.provs.has(p) && k.cheats === 0 && big(k.bond) >= PAR.clerkBondSealed) await setCap(c, p, true); }
+  else if (c.provs.size) await prune(c, [...c.provs][0]);
 }
 
 /* ------------------------------------------------------------------ hostile probes (simulated: they must be refused) */
@@ -545,6 +687,29 @@ async function hostile() {
   probe('close_config while running', r);
 }
 
+/* ================================================================== CU of ask by record size and content (FZ-16) */
+async function cuProbe() {
+  const asker = ASKERS[0]; const rows = [];
+  const kinds = { ascii: 'a', quotes: '"', newlines: '\n', 'two-byte': '\u00e9', 'three-byte': '\u4e2d', 'four-byte': '\u{1f600}' };
+  for (const [kind, ch] of Object.entries(kinds)) for (const size of [1000, 2000, 4000, 6000, 8192]) {
+    const unit = Buffer.byteLength(ch); const rec = { question: 'Did it happen?', options: ['Yes', 'No', 'Undeterminable from the record'], record: ch.repeat(Math.floor(size / unit)) };
+    if (B.checkRecord(rec)) continue;
+    const nonce = ++W.nonce, caseKey = K.case(asker.publicKey, nonce), record = K.record(asker.publicKey, nonce);
+    const raw = B.recordBytesV1(rec), esc = B.jsonEscape(B.prompt(caseKey.toBuffer(), rec, RULE));
+    let r = await send([await ixOf(P.methods.createRecord(new BN(nonce), raw.length, esc.length).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.CONFIG, record, systemProgram: SystemProgram.programId }))], [asker]);
+    if (!r.ok) { rows.push({ kind, size, err: 'create_record ' + r.err }); continue; }
+    W.unasked.push({ record, payer: asker, asker, nonce });
+    const full = 156 + raw.length + esc.length;
+    while ((await h.info(record)).data.length < full) await send([await ixOf(P.methods.growRecord(new BN(nonce)).accountsPartial({ payer: asker.publicKey, record, systemProgram: SystemProgram.programId }))], [asker]);
+    for (let off = 0; off < raw.length; off += 900) await send([await ixOf(P.methods.writeRecord(new BN(nonce), off, raw.subarray(off, off + 900)).accountsPartial({ asker: asker.publicKey, record }))], [asker]);
+    const ix = await ixOf(P.methods.ask(new BN(nonce), 1, 0, new BN(300), new BN(0), null).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.CONFIG, bench: K.bench(1), ...(HAS_REVIEW_BENCH ? { reviewBench: null } : {}), record, case: caseKey, finding: K.finding(caseKey), reviewFund: K.FUND, treasury: K.TREASURY, holderToken: null, slotHashes: SLOT_HASHES, systemProgram: SystemProgram.programId }));
+    const sres = await sim([ix], [asker]);
+    rows.push({ kind, record_bytes: Buffer.byteLength(rec.record), escaped_prompt_bytes: esc.length, ok: sres.ok, cu: sres.cu, err: sres.ok ? undefined : sres.err });
+    say(`cu ask ${kind} ${Buffer.byteLength(rec.record)} B: ${sres.ok ? sres.cu : sres.err + ' at ' + sres.cu}`);
+  }
+  out.cuAsk = rows;
+}
+
 /* ================================================================== the walk */
 async function caseStep(cs) {
   if (cs.closed) { if (cs.bounty) await consumerSteps(cs); return; }
@@ -553,21 +718,20 @@ async function caseStep(cs) {
   if (c.status === 1 && big(c.assignedSlot) === 0n) { await assign(cs); return; }
   if (c.status === 1) {
     if (cs.mode === 2) { if (slot <= big(c.answerEndSlot) && R.bool(0.6)) await attested(cs); else if (c.seats.some(s => s.status === 5)) { await reveal(cs); await settle(cs); } else await tallyCase(cs); return; }
-    if (slot <= big(c.answerEndSlot) && c.seats.some(s => s.status === 0) && R.bool(0.75)) { await answer(cs, false, { cheat: R.bool(0.15) }); return; }
+    if (slot <= big(c.answerEndSlot) && c.seats.some(s => s.status === 0) && R.bool(0.75)) { await answer(cs, false, { cheat: R.bool(0.4) }); return; }
+    if (cs.spares?.some(x => !x.tried) && R.bool(0.4)) { await proveSpare(cs); return; }
     if (R.bool(0.6) || slot > big(c.answerEndSlot) || c.seats.every(s => s.status !== 0)) await tallyCase(cs);
     return;
   }
   const f = await P.account.finding.fetch(K.finding(cs.case));
   if (cs.bounty) await consumerSteps(cs);
-  if (cs.cheatSeat && !cs.cheatTried) {
-    cs.cheatTried = true;
-    const ix = await proveIx(cs, cs.cheatSeat);
-    probe('cherry-pick proof with Grade B evidence (FF-24)', await sim([ix], [PROVER]));
-  }
+  if (cs.spares?.some(x => !x.tried) && R.bool(0.6)) { await proveSpare(cs); return; }
+  if (W.forged < 3 && R.bool(0.12) && (cs.posted || []).some(x => x.honest && !x.voided && !x.forged)) { W.forged++; await forge(cs); return; }
+  if (R.bool(0.15)) await closeTakes(cs);
   if (cs.hasReview && !cs.reviewDone) {
     const rv = await P.account.review.fetch(K.review(cs.case));
     if (big(rv.assignedSlot) === 0n) { await assign(cs, true); return; }
-    if (slot <= big(rv.answerEndSlot) && rv.seats.some(s => s.status === 0) && R.bool(0.7)) { await answer(cs, true, { p: 0.9 }); return; }
+    if (slot <= big(rv.answerEndSlot) && rv.seats.some(s => s.status === 0) && R.bool(0.7)) { await answer(cs, true, { p: 0.9, cheat: R.bool(0.25) }); return; }
     if (rv.seats.every(s => s.status !== 0) || slot > big(rv.answerEndSlot)) await tallyReview(cs);
     return;
   }
@@ -584,12 +748,48 @@ async function walk() {
       if (op < 14 || open.length < 2) await ask();
       else if (op < 18) await bountyCase();
       else if (op < 82) { const cs = R.pick(open); if (cs) await caseStep(cs); }
-      else if (op < 90) await clerkLife();
+      else if (op < 88) await clerkLife();
+      else if (op < 90) await strays();
       else if (op < 96) await hostile();
-      else await h.waitSlot((await h.slot()) + BigInt(R.pick([5, 20, 60])));
+      else await h.waitSlot((await h.slot()) + BigInt(R.pick([20, 100, 300])));
     } catch (e) { check('X0 no harness exception', false, e.stack?.split('\n').slice(0, 3).join(' | ')); }
     if (i % 3 === 2 || i === STEPS - 1) await books(`step ${i + 1}`);
     if (i % 10 === 9) { say(`step ${i + 1}: ${out.checks} checks, ${out.unexpected.length} unexpected, cases ${W.cases.size}`); save(); }
+  }
+}
+
+/* ================================================================== two scripted chains every run ends with (then the wind-down takes them mid-state) */
+/** a bench finds A; the Full Court finds B with one court seat voided as a redraw: the overturn's pay (FZ-14) */
+async function chainCourtVoid() {
+  const plain = { question: 'Was the milestone delivered on time?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Report published in week 12.\nDeadline: week 10.' };
+  const cs = await ask({ bench: 4, standard: 0, review: 900, answer: 300, n: 3, rec: plain }); if (!cs) return;
+  cs.truth = 0; cs.courtTruth = 1;
+  await assign(cs); await answer(cs, false, { p: 1, letter: 0 });
+  await tallyCase(cs); if (!cs.tallied) return;
+  await requestReview(cs); if (!cs.hasReview) return;
+  await assign(cs, true); await answer(cs, true, { p: 1, letter: 1, cheat: true, kind: 'redraw-A', grade: 'A' });
+  if (cs.spares?.length) await proveSpare(cs);
+  await tallyReview(cs);
+  count('chain: bench A, court B with a voided court seat');
+}
+/** a clerk enters, never answers, asks to leave and leaves after exit_slots; a clerk that answered cannot leave before its lock */
+async function chainExit() {
+  const c = await newClerk({ provs: [1] }); if (!c) return;
+  await setCap(c, 1, false);
+  let r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map());
+  if (!r.ok) return;
+  const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey));
+  const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }));
+  probe('exit before exit_after_slot', await sim([ix], [CRANK]));
+  await h.waitSlot(big(k.exitAfterSlot) + 1n);
+  const inf = await h.info(K.clerk(c.key.publicKey)), lam = BigInt(inf.lamports);
+  check('E2 exit returns bond + unclaimed + rent', lam === big(k.bond) + big(k.unclaimed) + await h.rent(inf.data.length));
+  r = await tx('exit_clerk', [ix], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]]));
+  if (check('E3 a clerk that never answered leaves exit_slots after its request', r.ok, r.err)) { c.gone = true; count('clerk exited'); }
+  const busy = [...W.clerks.entries()].find(([, x]) => !x.gone && !x.exiting);
+  for (const [key, x] of W.clerks) {
+    if (x.gone) continue; const kk = await P.account.clerk.fetch(K.clerk(pk(key)));
+    if (kk.status === 2 && (await h.slot()) < big(kk.lockedUntil)) { probe('exit while the clerk lock holds', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(pk(key)), owner: x.owner.publicKey }))], [CRANK])); break; }
   }
 }
 
@@ -630,7 +830,7 @@ async function windDown() {
   }
   // nothing of ours stays: every tracked address is gone, and (local validator only, test code) the program owns no account
   const tracked = [K.CONFIG, K.FUND, K.TREASURY, ...adminAccs, ...[...W.cases.values()].flatMap(c => [c.case, c.record, K.finding(c.case), K.review(c.case)]), ...[...W.clerks.keys()].map(k => K.clerk(pk(k))), ...[...W.buffers.keys(), ...W.takes.keys()].map(pk)];
-  const left = (await conn.getMultipleAccountsInfo(tracked, 'confirmed')).map((a, i) => (a ? tracked[i].toBase58() : null)).filter(Boolean);
+  const left = (await manyInfos(tracked)).map((a, i) => (a ? tracked[i].toBase58() : null)).filter(Boolean);
   check('W2 wind-down leaves no tracked account', left.length === 0, left.join(','));
   const owned = await conn.getProgramAccounts(h.PID, { dataSlice: { offset: 0, length: 0 } });
   check('W2 the program owns no account after the wind-down (local scan, test only)', owned.length === 0, () => owned.map(a => a.pubkey.toBase58()).join(','));
@@ -640,7 +840,7 @@ async function windDown() {
 function save() { fs.mkdirSync(path.join(HERE, '../results'), { recursive: true }); fs.writeFileSync(path.join(HERE, `../results/drive-${SEED}.json`), JSON.stringify({ ...out, partial: !out.finished }, null, 1)); }
 process.on('SIGTERM', () => { out.notes.push('stopped by SIGTERM'); save(); process.exit(0); });
 try {
-  await walk();
+  if (process.env.CU_PROBE) await cuProbe(); else { await walk(); await chainCourtVoid(); await chainExit(); }
   await books('before wind-down');
   await windDown();
 } catch (e) { check('X0 no harness exception', false, e.stack?.split('\n').slice(0, 4).join(' | ')); }
