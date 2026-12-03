@@ -194,7 +194,32 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
     }
     throw Error('prepare_record did not finish');
   }
-  return { program, idl, PID, K, fetch, record, payload, prepare, m: program.methods };
+  /* R3-03: the bound a draw names: the entries of `provider`'s roll created before slot T (roll pages: 220 entries, created @7,072) */
+  const ROLL = { page: 220, createdAt: 32 + 32 * 220, totalAt: 16 };
+  async function rollBound(provider, T) {
+    const p0 = await conn.getAccountInfo(K.roll(provider, 0), 'confirmed');
+    if (!p0) return 0;
+    const total = p0.data.readUInt32LE(ROLL.totalAt);
+    let n = 0;
+    for (let page = 0; page * ROLL.page < total; page++) {
+      const d = page === 0 ? p0.data : (await conn.getAccountInfo(K.roll(provider, page), 'confirmed')).data;
+      for (let i = 0; i < ROLL.page && page * ROLL.page + i < total; i++) if (d.readUInt32LE(ROLL.createdAt + 4 * i) < T) n++; else return n;
+    }
+    return n;
+  }
+  async function assignBounds(caseKey, reviewKey = null) {
+    const c = await fetch('case', caseKey);
+    const r = reviewKey ? await fetch('review', reviewKey) : null;
+    const T = r ? Number(r.requestSlot) + 2 : Number(c.askSlot) + 2;
+    return Promise.all((r ? r.seats : c.seats).map(s => rollBound(s.provider, T)));
+  }
+  async function redesignateBound(caseKey, code) {
+    const c = await fetch('case', caseKey);
+    const s = code >= 16 ? (await fetch('review', K.review(caseKey))).seats[code - 16] : c.seats[code];
+    const third = s.needed === 3 && s.drawn[2].equals(PublicKey.default) && s.status === 5;
+    return rollBound(s.provider, third ? Number(s.drawnSlot) + 1 : Number(s.drawnSlot) + Number(c.designatedSlots));
+  }
+  return { program, idl, PID, K, fetch, record, payload, prepare, rollBound, assignBounds, redesignateBound, NO_POS: 0xffffffff, m: program.methods };
 }
 
 /* a staging folder for the program, shaped as sol-ops expects: <dir>/program/target/{deploy,idl} */

@@ -373,7 +373,14 @@ export type Finding = {
           "name": "slotHashes"
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "bounds",
+          "type": {
+            "vec": "u32"
+          }
+        }
+      ]
     },
     {
       "name": "callback",
@@ -2571,6 +2578,163 @@ export type Finding = {
       ]
     },
     {
+      "name": "proveReleased",
+      "docs": [
+        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt) with no upstream error,",
+        "started before the release, from a notary of at least the seat's grade floor, not faulted, is an answer the clerk dropped. The",
+        "clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more."
+      ],
+      "discriminator": [
+        114,
+        255,
+        71,
+        119,
+        193,
+        32,
+        102,
+        239
+      ],
+      "accounts": [
+        {
+          "name": "prover",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "review",
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "record"
+        },
+        {
+          "name": "template"
+        },
+        {
+          "name": "take",
+          "writable": true
+        },
+        {
+          "name": "clerk",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  101,
+                  114,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "clerk"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reviewFund",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "writable": true
+        },
+        {
+          "name": "apostilleProgram"
+        },
+        {
+          "name": "apostilleConfig"
+        },
+        {
+          "name": "notary"
+        },
+        {
+          "name": "batchLog"
+        },
+        {
+          "name": "epoch",
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "pruneClerk",
       "docs": [
         "Anyone: a clerk that can no longer answer (a proven cherry pick, a bond below clerk_bond_sealed, or exiting) is taken out of a",
@@ -2785,6 +2949,10 @@ export type Finding = {
         {
           "name": "seat",
           "type": "u8"
+        },
+        {
+          "name": "bound",
+          "type": "u32"
         }
       ]
     },
@@ -2880,9 +3048,10 @@ export type Finding = {
     {
       "name": "releaseSeat",
       "docs": [
-        "R2-02: the seat's taker hands the seat back without a penalty by showing a sealed answer under its own commit that cannot count",
-        "(an upstream error, bit5, or a 2xx reply the answer check does not read). The salt is revealed (event), the Take can never post,",
-        "and the seat waits for the next phase. A hidden counting answer under the same commit stays provable (prove_cherry_pick)."
+        "R2-02/R3-04: the seat's taker hands the seat back, with no receipt needed (an answer that cannot count, a notary that refused,",
+        "a failed call). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed",
+        "non-error answer under that commit before the release, anyone proves it with `prove_released` and the clerk pays as for a cherry",
+        "pick (R3-01)."
       ],
       "discriminator": [
         222,
@@ -2897,12 +3066,10 @@ export type Finding = {
       "accounts": [
         {
           "name": "key",
-          "writable": true,
           "signer": true
         },
         {
           "name": "config",
-          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -2971,34 +3138,8 @@ export type Finding = {
           }
         },
         {
-          "name": "record"
-        },
-        {
-          "name": "template"
-        },
-        {
           "name": "take",
           "writable": true
-        },
-        {
-          "name": "buffer",
-          "writable": true
-        },
-        {
-          "name": "apostilleProgram"
-        },
-        {
-          "name": "apostilleConfig"
-        },
-        {
-          "name": "notary"
-        },
-        {
-          "name": "batchLog"
-        },
-        {
-          "name": "epoch",
-          "optional": true
         }
       ],
       "args": [
@@ -3505,6 +3646,10 @@ export type Finding = {
         {
           "name": "on",
           "type": "bool"
+        },
+        {
+          "name": "reuse",
+          "type": "u32"
         }
       ]
     },
@@ -4910,6 +5055,19 @@ export type Finding = {
         123,
         221,
         99
+      ]
+    },
+    {
+      "name": "releaseProven",
+      "discriminator": [
+        27,
+        183,
+        153,
+        52,
+        44,
+        243,
+        161,
+        121
       ]
     },
     {
@@ -7030,6 +7188,51 @@ export type Finding = {
       }
     },
     {
+      "name": "releaseProven",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "clerk",
+            "type": "pubkey"
+          },
+          {
+            "name": "prover",
+            "type": "pubkey"
+          },
+          {
+            "name": "leaf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "toProver",
+            "type": "u64"
+          },
+          {
+            "name": "toFund",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "review",
       "type": {
         "kind": "struct",
@@ -7981,8 +8184,26 @@ export type Finding = {
           {
             "name": "released",
             "docs": [
-              "R2-02: released by release_seat (a sealed answer that cannot count): this Take can no longer post"
+              "R2-02/R3-01: released by release_seat (the salt is then public): this Take can no longer post, and any sealed non-error answer",
+              "under it that started before the release is a provable dropped answer (prove_released)"
             ],
+            "type": "bool"
+          },
+          {
+            "name": "releasedSlot",
+            "type": "u64"
+          },
+          {
+            "name": "salt",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "proven",
             "type": "bool"
           },
           {

@@ -655,8 +655,12 @@ pub struct Take {
     pub clerk: Pubkey,
     pub salt_hash: [u8; 32],
     pub slot: u64,
-    /// R2-02: released by release_seat (a sealed answer that cannot count): this Take can no longer post
+    /// R2-02/R3-01: released by release_seat (the salt is then public): this Take can no longer post, and any sealed non-error answer
+    /// under it that started before the release is a provable dropped answer (prove_released)
     pub released: bool,
+    pub released_slot: u64,
+    pub salt: [u8; 32],
+    pub proven: bool,
     pub bump: u8,
 }
 

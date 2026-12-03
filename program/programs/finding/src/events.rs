@@ -154,6 +154,17 @@ pub struct SeatReleased {
     pub leaf: [u8; 32],
 }
 #[event]
+pub struct ReleaseProven {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub clerk: Pubkey,
+    pub prover: Pubkey,
+    pub leaf: [u8; 32],
+    pub to_prover: u64,
+    pub to_fund: u64,
+}
+#[event]
 pub struct SeatTaken {
     pub case: Pubkey,
     pub seat: u8,

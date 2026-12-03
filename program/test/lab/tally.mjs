@@ -10,7 +10,7 @@ try {
   let c = await fof.fetch('case', caseKey);
   if (!c) out({ error: 'no such case' });
   const pages = [...new Set(c.seats.map(s => s.provider))].map(p => ({ pubkey: K.roll(p, 0), isWritable: false, isSigner: false }));
-  if (Number(c.assignedSlot) === 0) await send([await m.assign().accountsPartial({ cranker: kp.publicKey, config: K.config, case: caseKey, review: null, slotHashes: K.slotHashes }).remainingAccounts(pages).instruction()], 'assign');
+  if (Number(c.assignedSlot) === 0) await send([await m.assign(await fof.assignBounds(caseKey)).accountsPartial({ cranker: kp.publicKey, config: K.config, case: caseKey, review: null, slotHashes: K.slotHashes }).remainingAccounts(pages).instruction()], 'assign');
   c = await fof.fetch('case', caseKey);
   const slot = await fof.program.provider.connection.getSlot('confirmed');
   const ready = c.status === 1 && !c.seats.some(s => s.status === 5) && (c.seats.every(s => s.status !== 0) || slot > Number(c.answerEndSlot));
