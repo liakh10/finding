@@ -150,3 +150,15 @@ test("the clerk's committed templates hash like the program", async () => {
   }
   console.log(`# committed templates checked: ${checked} of ${files.length}`);
 });
+
+test("the vendored Apostille SDK speaks the IDL pinned in finding/vendor/apostille (frozen interface)", async () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  let pinned;
+  try {
+    pinned = JSON.parse(execFileSync("git", ["show", "HEAD:vendor/apostille/apostille.json"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString());
+  } catch {
+    return;
+  }
+  const { APOSTILLE_IDL } = await import("../dist/apostille/idl/index.js");
+  assert.deepEqual(JSON.parse(JSON.stringify(APOSTILLE_IDL)), pinned);
+});

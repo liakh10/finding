@@ -105,9 +105,9 @@ export async function makeFixture({ caseN = 9, answers = [["A", 'The record says
   for (const r of receipts) leaves.push(await A.leafOf(r));
   const leafHashes = leaves; // leafOf already applies the RFC 6962 leaf prefix
   const root = await A.merkleRoot(leafHashes);
-  const headSig = await A.ed25519Sign(NOTARY_SEED, A.headMessage(APOSTILLE_PROGRAM, notary, 4, leaves.length, root, 1000, 1000));
+  const headSig = await A.ed25519Sign(NOTARY_SEED, A.headMessage(APOSTILLE_PROGRAM, DOMAIN, notary, 4, leaves.length, root, 1000, 1000));
   for (let i = 0; i < seats.length; i++) {
-    const promise = await A.ed25519Sign(NOTARY_SEED, A.promiseMessage(APOSTILLE_PROGRAM, notary, 4, i, leaves[i], 1001));
+    const promise = await A.ed25519Sign(NOTARY_SEED, A.promiseMessage(APOSTILLE_PROGRAM, DOMAIN, notary, 4, i, leaves[i], 1001));
     seats[i].receipt = {
       format: A.BUNDLE_FORMAT,
       program_id: APOSTILLE_PROGRAM,

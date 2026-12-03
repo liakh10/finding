@@ -80,7 +80,8 @@ export async function verifySeat(f, s) {
         checks.push({ name: "leaf equals the one the program recorded", ok: leaf === s.leaf.toLowerCase() });
     let level = "bytes";
     if (bundle) {
-        const v = await verifyBundle(bundle, { programId: f.apostille_program_id });
+        // Apostille binds promises and heads to the cluster (its Config.domain = the genesis hash, the same cluster as ours)
+        const v = await verifyBundle(bundle, { programId: f.apostille_program_id, domain: bundle.domain ?? f.domain });
         checks.push({ name: "Apostille receipt (offline)", ok: v.ok, detail: `${v.level}, claimed grade ${v.claimed_grade}` });
         level = v.level;
     }
@@ -132,7 +133,7 @@ export async function verifyFindingOnChain(f, opts) {
             seat.ok = seat.ok && c.ok;
         };
         if (!isChainReceipt(s.receipt)) {
-            const c = await verifyOnChain(toBundle(s.receipt, apostille), { rpc: opts.rpc, programId: apostille });
+            const c = await verifyOnChain(toBundle(s.receipt, apostille), { rpc: opts.rpc, programId: apostille, domain: f.domain });
             add({ name: "Apostille receipt (chain)", ok: c.ok, detail: `${c.level}, registered grade ${c.chain.registered_grade}` });
             seat.receipt_level = c.level;
             continue;
