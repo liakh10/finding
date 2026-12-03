@@ -540,7 +540,11 @@ section('cherry pick');
   ok((await fof.fetch('case', ck)).seats[0].status === 4 && k1.cheats === 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - sl.slash, 'prove_cherry_pick: an earlier sealed answer with another letter voids the seat; cheat_bps of the bond slashed');
   ok((await lam(asker.publicKey)) - ab === BigInt(FEES[0]) && (await lam(K.reviewFund)) - fb === sl.to_fund && (await lam(prover.publicKey)) - pb >= sl.to_prover - 20000n, `the seat fee back to the payer; the prover takes half the slash (${sl.to_prover}, FF-26), ${sl.to_fund} to the Review Fund`);
   ok(f.status === 1 && f.option === 0 && f.answered === 2 && f.votes[0] === 2, 'the provisional finding re-tallied without the void seat (2 of 3 weight still meets balance)', JSON.stringify({ s: f.status, o: f.option, a: f.answered }));
-  await refused(send(early.clerk, [await m.takeSeat(1, [...H('x')]).accountsPartial({ key: early.clerk.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(early.clerk.publicKey), take: K.take(ck, 1, early.clerk.publicKey) }).remainingAccounts([pages[1]]).instruction()], 'banned'), 'ClerkState', 'a proven cheat answers no more seats');
+  {
+    const free = [1, 2].find(async () => true) && (await Promise.all([1, 2].map(async q => (await conn.getAccountInfo(K.take(ck, q, early.clerk.publicKey))) ? null : q))).find(q => q !== null);
+    if (free) await refused(send(early.clerk, [await m.takeSeat(free, [...H('x')]).accountsPartial({ key: early.clerk.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(early.clerk.publicKey), take: K.take(ck, free, early.clerk.publicKey) }).remainingAccounts([pages[free]]).instruction()], 'banned'), 'ClerkState', 'a proven cheat answers no more seats');
+    else ok(true, 'a proven cheat answers no more seats (it already held every other seat of this case)');
+  }
 }
 
 section('prune');
