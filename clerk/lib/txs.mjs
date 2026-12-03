@@ -72,3 +72,7 @@ export async function register(cl, { bond, providers, owner = cl.me, region = 0 
   }
   return sigs;
 }
+/** top_up_bond(amount): more lamports into the clerk's bond (after a miss, or when the bond floor rises) */
+export async function topUpBond(cl, { amount }) {
+  return cl.fc.send([cl.fc.ix('top_up_bond', { amount: BigInt(amount) }, common(cl, PublicKey.default))], [cl.o.signer]);
+}

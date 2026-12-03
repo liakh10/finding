@@ -6,6 +6,7 @@
 //   finding-clerk register --bond <lamports> --providers anthropic,openai [--region <n>]
 //   finding-clerk run                         the daemon (health on 127.0.0.1:$FOF_HEALTH_PORT)
 //   finding-clerk claim                       move earned seat fees to the clerk's owner
+//   finding-clerk top-up --amount <lamports>  add to the clerk's bond
 // Environment: FOF_RPC, FOF_WS_RPC, FOF_NOTARY_URL, FOF_APOSTILLE_TAB, FOF_KEYPAIR, FOF_DATA, FOF_HEALTH_PORT, FOF_MIN_SEAT_FEE (lamports),
 // FOF_MAX_SEATS_PER_DAY (your own cap: each seat is a model bill), and provider keys as
 // ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / XAI_API_KEY / OPENROUTER_API_KEY (or <NAME>_FILE). Keys go only to the notary's
@@ -64,6 +65,8 @@ try {
     const ids = providers.map(p => { if (!PROVIDER_IDS[p]) throw new Error(`unknown provider ${p}`); return PROVIDER_IDS[p]; });
     const c = clerk({ healthPort: 0 });
     out({ sigs: await tx.register(c, { bond: opt('bond'), providers: ids, owner: opt('owner', c.me.toBase58()), region: Number(opt('region', 0)) }), clerk: c.me.toBase58(), providers: ids });
+  } else if (cmd === 'top-up') {
+    out({ sig: await tx.topUpBond(clerk({ healthPort: 0 }), { amount: opt('amount') }) });
   } else if (cmd === 'claim') {
     out({ sig: await tx.claim(clerk({ healthPort: 0 })) });
   } else if (cmd === 'run') {
@@ -75,7 +78,7 @@ try {
     const stop = async () => { await c.stop(); process.exit(0); };
     process.on('SIGINT', stop); process.on('SIGTERM', stop);
   } else {
-    console.error('usage: finding-clerk keygen | templates | doctor | register --bond <lamports> --providers a,b | run | claim');
+    console.error('usage: finding-clerk keygen | templates | doctor | register --bond <lamports> --providers a,b | run | claim | top-up --amount <lamports>');
     process.exit(2);
   }
 } catch (e) { console.error(`[clerk] ${scrub(e.message)}`); process.exit(1); }
