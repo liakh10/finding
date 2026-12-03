@@ -84,6 +84,12 @@ const receiptOf = (notary, t, o) => A.encodeReceipt({
 });
 /** posts one batch of receipts on a notary; returns [{ receipt, proof }] */
 async function postBatch(notary, receipts) {
+  // the quick build's ring holds 16 batches: fold the epochs (4 batches each) that the next post would overwrite
+  notary.folded = notary.folded || 0;
+  while (notary.seq >= 16 && notary.folded <= Math.floor((notary.seq - 16) / 4)) {
+    await send(admin, [await ap.m.foldEpoch(new BN(notary.folded)).accountsPartial({ payer: admin.publicKey, config: AK.config, notary: AK.notary(notary.kp.publicKey), batchLog: notary.log, epoch: AK.epoch(notary.kp.publicKey, notary.folded) }).instruction()], 'fold epoch');
+    notary.folded++;
+  }
   const leaves = receipts.map(A.leafHash), root = A.merkleRoot(leaves);
   const afters = receipts.map(r => Number(A.decodeReceipt(r).after_slot));
   const first = Math.min(...afters), last = Math.max(...afters);
@@ -164,7 +170,13 @@ const capIx = async (k, p, on, extra = []) => m.setCap(p, on).accountsPartial({ 
 {
   const low = await fresh(5);
   await refused(send(low, [await regIx(low, SOL / 20)], 'low'), 'LowBond', 'register_clerk: bond at least clerk_bond_sealed (0.1 SOL)');
-  await refused(send(low, [await regIx(low, SOL / 10)], 'unsigned owner'), 'ignature', 'register_clerk: the owner must sign (a key someone holds, never a reserved address, A2-17)');
+  {
+    // without the owner's signature the transaction does not verify (owner_account is a Signer, A2-17)
+    const tx = new web3.VersionedTransaction(new web3.TransactionMessage({ payerKey: low.publicKey, recentBlockhash: (await conn.getLatestBlockhash()).blockhash, instructions: [await regIx(low, SOL / 10)] }).compileToV0Message());
+    tx.sign([low]);
+    const sim = await conn.simulateTransaction(tx, { sigVerify: true });
+    ok(JSON.stringify(sim.value.err || '').includes('Signature') && tx.message.header.numRequiredSignatures === 2, 'register_clerk: the owner must sign (a key someone holds, never a reserved address, A2-17)', JSON.stringify(sim.value.err));
+  }
 }
 for (let i = 0; i < 5; i++) { const k = await fresh(5); await reg(k, i < 4 ? SOL : SOL / 2); clerks.push(k); }
 // clerks 0..3 serve providers 1, 2, 3; clerk 4 serves provider 1 only
@@ -605,9 +617,9 @@ section('prune');
     if (!prune && !low) continue;
     for (const p of [1, 2, 3]) if (c.rollPos[p] !== 0xffffffff) { await leave(k, p, prune); if (prune) pruned++; }
   }
-  const all = [...await rollKeys(1), ...await rollKeys(2), ...await rollKeys(3)];
+  const all = [...await rollKeys(1), ...await rollKeys(2), ...await rollKeys(3)].filter(k => !k.equals(PublicKey.default));
   const states = await Promise.all(all.map(k => fof.fetch('clerk', K.clerk(k))));
-  ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls), by anyone; low-bond clerks left by set_cap off`);
+  ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls, tombstones), by anyone; low-bond clerks left by set_cap off`);
 }
 
 section('redraw (Grade B evidence)');
@@ -630,7 +642,16 @@ section('redraw (Grade B evidence)');
 
 section('attested seats');
 {
-  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 3, { answer: 500 })], 'ask'); const ck = K.case(asker.publicKey, n);
+  // fresh well-bonded clerks for providers 1..3 (the rolls now hold tombstones and low-bond clerks)
+  for (let i = 0; i < 6; i++) {
+    const k = await fresh(5);
+    await reg(k, SOL);
+    for (const p of [1, 2, 3]) await send(k, [await capIx(k, p, true)], 'cap');
+    clerks.push(k); byKey.set(k.publicKey.toBase58(), k);
+  }
+}
+{
+  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 3, { answer: 1500 })], 'ask'); const ck = K.case(asker.publicKey, n);
   await waitSlots(3); await assignNow(ck);
   let c = await fof.fetch('case', ck);
   const commitIx = async (code, k, commit) => m.commitAttested(code, [...commit]).accountsPartial({ key: k.publicKey, config: K.config, case: ck, clerk: K.clerk(k.publicKey) }).remainingAccounts([pages[c.seats[code].provider - 1]]).instruction();
@@ -682,7 +703,7 @@ section('attested seats');
 }
 {
   // a missed reveal costs miss_bps of the bond
-  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 3, { answer: 200 })], 'ask'); const ck = K.case(asker.publicKey, n);
+  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 3, { answer: 600 })], 'ask'); const ck = K.case(asker.publicKey, n);
   await waitSlots(3); await assignNow(ck);
   await ensureSeat(ck, 0, { attested: true });
   const c = await fof.fetch('case', ck);
