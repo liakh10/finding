@@ -221,6 +221,8 @@ const H = {
     seat.status = 'void'; seat.void_reason = 'cherry_pick';
     seat.cherry_pick = { prover: d.prover, counted_leaf: hexOf(d.counted_leaf), earlier_leaf: hexOf(d.earlier_leaf), earlier_notary: d.earlier_notary, earlier_batch_seq: String(d.earlier_batch_seq), earlier_leaf_index: d.earlier_leaf_index, to_prover: String(d.to_prover), to_fund: String(d.to_fund), slot: ctx.slot, sig: ctx.sig };
     if (was === 'sealed') s.counters.seats_void++;
+    // the program re-tallies a provisional bench finding in place (no event): the indexer takes the Finding account on refresh
+    if (c.finding && seatCode(d)[0] === Number(d.seat) && !seatCode(d)[1] && c.finding.status !== 'overturned') c.finding.retally = true;
     clerkOf(s, d.clerk, ctx).cheats++;
     s.counters.cheats++;
     add(s.counters, 'cherry_pick_paid', d.to_prover);

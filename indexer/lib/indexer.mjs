@@ -43,6 +43,19 @@ export function recordText(o) {
   return { question, options, record };
 }
 
+/** after a proven cherry-pick the program re-tallies a provisional finding without an event: take option, status and votes from
+    the account (chain wins) */
+export function adoptRetally(st, c, acc) {
+  const f = c.finding;
+  const opt = Number(acc.option) === 255 ? null : Number(acc.option);
+  const status = ({ 1: 'provisional', 2: 'final', 3: 'overturned', 4: 'no_finding' })[Number(acc.status)] ?? f.status;
+  // counters stay as the program keeps them (it does not count a re-tally); /state/stats derives finding counts from statuses
+  f.retallied = { from: { option: f.option, status: f.status } };
+  f.option = opt; f.status = status;
+  if (Array.isArray(acc.votes)) f.weights = acc.votes.map(Number);
+  delete f.retally;
+}
+
 export class Indexer {
   constructor({ rpc, coder, programId, stateFile = null, log = () => {}, pageLimit = 1000, seeds = SEEDS }) {
     Object.assign(this, { rpc, coder, programId, stateFile, log, pageLimit, seeds });
@@ -261,7 +274,11 @@ export class Indexer {
       if (!caseInfos[i]) c.account = c.closed ? 'closed' : 'missing'; else c.account = acc ? 'ok' : 'undecoded';
       compareCase(cmp, st, c, acc, slot);
     });
-    fCases.forEach((c, i) => compareFinding(cmp, st, c, this.decodeAs('Finding', findingInfos[i]), slot));
+    fCases.forEach((c, i) => {
+      const acc = this.decodeAs('Finding', findingInfos[i]);
+      if (acc && c.finding.retally) adoptRetally(st, c, acc);
+      compareFinding(cmp, st, c, acc, slot);
+    });
     const rCases = cases.filter(c => c.review?.review);
     const reviewInfos = await this.rpc.accounts(rCases.map(c => c.review.review));
     rCases.forEach((c, i) => compareReview(cmp, st, c, this.decodeAs('Review', reviewInfos[i])));

@@ -49,7 +49,7 @@ export function countedSeats(state) {
  * @param readLetter optional async ({seat, response, receipt}) → option number | null (the program's readAnswer on the seat's template)
  * @returns {found, redraws, pending, skipped}; found items carry `kind` ('streamed' | 'different_letter') and `evidence`
  */
-export async function hunt({ state, index, apostille, store, includeErrors = false, done = new Set(), readLetter = null, revealMargin = 64 }) {
+export async function hunt({ state, index, apostille, store, includeErrors = false, done = new Set(), readLetter = null, revealMargin = Number(process.env.FOF_EVIDENCE_GAP || 64) }) {
   const found = [], redraws = [], pending = [], skipped = [];
   for (const seat of countedSeats(state)) {
     const id = `${seat.case}/${seat.code}`;
