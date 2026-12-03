@@ -18,7 +18,7 @@ cleanup() { zsh $clerk/test/stack/stack.sh stop >/dev/null 2>&1 || true; }
 # the program under test: a build-head.sh build of the committed program; refuse one older than the program's last commit
 hb=$base/build/head
 if [[ $FOF_FINDING_SO == $hb/quick/finding.so ]]; then
-  built=$(cat $hb/rev.txt); last=$(git -C ${clerk:h} log -1 --format=%h -- program)
+  built=$(cat $hb/rev.txt); last=$(git -C ${clerk:h} log -1 --format=%h -- program/programs program/idl vendor) # the bytes that matter, not the program's tests
   git -C ${clerk:h} merge-base --is-ancestor $last $built || { echo "the build ($built) predates the program's last commit ($last): run clerk/test/stack/build-head.sh"; exit 1; }
 fi
 trap cleanup EXIT

@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-/* The two ways a clerk ends a seat it cannot answer (LOCAL ONLY), on program 7b65980 (R2-02/R3-01/R3-04, audit2 A2-08):
+/* The two ways a clerk hands back a seat it cannot answer (LOCAL ONLY), on program 802cd81 (R2-02/R3-01/R3-04, audit2 A2-08):
    A. nothing was ever sealed under the seat's commit (the notary refuses every call: a lab template naming a model the lab gateway's
       budget guard does not allow, 403 before sealing) → after three refused calls the daemon sends release_seat (no receipt): the seat
       is handed back, no penalty, the salt public, the Take can never post.
    B. a sealed 200 the program cannot read (a lab template that cuts Claude Haiku 5.5 off at 8 output tokens) → the daemon never calls
-      again (A2-08) and does NOT release (R3-01 would slash a release made while holding a sealed answer without an upstream error):
-      the seat is left and the tally charges the silent taker max(miss_bps of its bond, the seat fee).
+      again (A2-08) and releases the seat: since 802cd81 only a READABLE sealed answer proves a dropped one (R3-01), so no penalty.
    The crank daemon sends assign and tally. One Haiku call in all. */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,7 +60,7 @@ try {
   assert.equal(kA.bond, bondA, 'no penalty for a released seat'); assert.equal(kA.misses, 0);
   assert.equal(journalCalls(caseA), 3, 'three calls, each refused before sealing');
 
-  // ---- B: an unreadable sealed 200 → one call, no release, the silent taker pays at the tally
+  // ---- B: an unreadable sealed 200 → one call, released, no penalty
   const kB0 = await fc.readClerk(kp.publicKey);
   const caseB = await ask(6);
   step('B asked (Haiku cut at 8 output tokens)', { case: caseB.toBase58() });
@@ -69,16 +68,12 @@ try {
   const takeB = await fc.decoded('Take', fc.pda('take', caseB, Buffer.from([0]), kp.publicKey));
   const kB = await fc.readClerk(kp.publicKey);
   const job = clerk.status().jobs.find(j => j.seat === `${caseB.toBase58()}:0`);
-  const fee = (await fc.readCase(caseB).catch(() => null))?.seats?.[0]?.fee ?? 2_000_000n;
-  step('B left by the clerk, tallied by the crank', { job: job?.state, take_released: takeB?.released, calls: journalCalls(caseB), option: fB.option === 255 ? 'none' : fB.option, bond_before: kB0.bond, bond_after: kB.bond, misses: kB.misses });
+  step('B released by the clerk, tallied by the crank', { job: job?.state, take_released: takeB?.released, calls: journalCalls(caseB), option: fB.option === 255 ? 'none' : fB.option, bond_before: kB0.bond, bond_after: kB.bond, misses: kB.misses });
   assert.equal(journalCalls(caseB), 1, 'one model call: never a second after a sealed 200');
-  assert.equal(takeB.released, false, 'not released (R3-01)');
-  assert.equal(job?.state, 'gave_up');
+  assert.equal(takeB.released, true, 'released (an unreadable answer proves nothing, R3-01)');
+  assert.equal(job?.state, 'released');
   assert.equal(fB.option, 255);
-  const charge = kB0.bond - kB.bond;
-  const expect = [kB0.bond * 1000n / 10000n, BigInt(fee)].reduce((m, x) => (x > m ? x : m));
-  assert.equal(charge, expect, `the silent taker paid max(miss_bps of bond, seat fee) = ${expect}`);
-  assert.equal(kB.misses, kB0.misses + 1);
+  assert.equal(kB.bond, kB0.bond, 'no penalty'); assert.equal(kB.misses, kB0.misses);
   report.ok = true;
 } catch (e) {
   report.ok = false; report.error = String(e.message).slice(0, 800); report.logs = (e.logs || []).slice(-10);

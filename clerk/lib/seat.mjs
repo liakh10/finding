@@ -87,10 +87,9 @@ export async function runSealedSeat(s, ctx) {
       // audit2 A2-08: a sealed 200 is the seat's one answer even when the program cannot read it. A second call would leave two
       // sealed answers under one commit, and anyone could then void the counted seat. The clerk hands the seat back (release_seat,
       // R2-02: no penalty, the next phase's clerk answers) or, without that instruction, leaves it.
-      // R3-01: an unreadable sealed 200 has no upstream error, so a release would be provable (prove_released slashes): the seat is
-      // left and the clerk pays the silent-taker miss at the tally, the smaller cost
-      J({ kind: 'gave_up', call, id: r.id, why: `a sealed ${r.status} answer the program cannot read (${why}): never called again (A2-08); not released (R3-01)` });
-      return { state: 'gave_up', why: 'unreadable' };
+      // A2-08: never a second call. R3-01 (802cd81): only an answer the program can read (or a streamed one) proves a dropped answer,
+      // so an unreadable sealed 200 is a fair reason to hand the seat back without a penalty
+      return releaseOrGiveUp(s, ctx, { why: `a sealed ${r.status} answer the program cannot read (${why}): never called again (A2-08)`, unreadable: true });
     }
     await new Promise(res => setTimeout(res, (ctx.retryMs ?? 1500) * call));
   }
@@ -113,11 +112,11 @@ async function postEntry(s, ctx, entry) {
 }
 
 /**
- * release_seat (no receipt, R3-04) when it is safe, else the seat is left; never a second call. Safe = every sealed answer this clerk
- * holds under the seat's commit carries an upstream error (bit5) or nothing was sealed (refusals before sealing): R3-01 slashes a
- * release made while holding a sealed answer without an upstream error, and a call whose outcome is unknown may have sealed one.
+ * release_seat (no receipt, R3-04) when it is safe, else the seat is left; never a second call. Safe = this clerk holds no sealed answer
+ * the program can read under the seat's commit (upstream errors, unreadable 200s, refusals before sealing) and no call of unknown
+ * outcome (it may have sealed a readable one): R3-01 slashes a release only with a readable (or streamed) sealed answer from before it.
  */
-async function releaseOrGiveUp(s, ctx, { why, refused = null }) {
+async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false }) {
   const { journal } = ctx;
   const J = e => journal.append(s.caseKey, s.seat, e);
   const es = journal.read(s.caseKey, s.seat);
@@ -125,9 +124,10 @@ async function releaseOrGiveUp(s, ctx, { why, refused = null }) {
   const answered = es.filter(e => e.kind === 'answer' || e.kind === 'not_sent');
   const settled = new Set(answered.map(e => e.call));
   const unknown = [...callIds].some(c => !settled.has(c));
-  const nonError = answered.some(e => e.kind === 'answer' && e.id && e.status >= 200 && e.status < 300);
-  const done = refused ? { state: 'refused', status: refused } : { state: 'gave_up', why: 'upstream_errors' };
-  if (!ctx.release || unknown || nonError) { J({ kind: 'gave_up', why: `${why}${!ctx.release ? '' : ': not released (a sealed answer may exist under the commit, R3-01)'}` }); return done; }
+  // R3-01 (802cd81) proves a dropped answer only with a READABLE sealed answer (or a streamed one, which this clerk never makes)
+  const readable = answered.some(e => e.kind === 'answer' && e.id && e.readable);
+  const done = refused ? { state: 'refused', status: refused } : { state: 'gave_up', why: unreadable ? 'unreadable' : 'upstream_errors' };
+  if (!ctx.release || unknown || readable) { J({ kind: 'gave_up', why: `${why}${!ctx.release ? '' : ': not released (a sealed answer may exist under the commit, R3-01)'}` }); return done; }
   try {
     const sig = await ctx.release();
     J({ kind: 'released', sig, why });

@@ -142,14 +142,18 @@ test('salt v2: take_seat goes on chain once, before the first call; a refused ta
   await m.close();
 });
 
-test('R3-01: a sealed unreadable 200 is never released (a release would be provable) and never called again', async () => {
+test('R3-01 (802cd81): a sealed unreadable 200 is released without a receipt, never called again', async () => {
   const m = await mockNotary(['unreadable', 'ok:A']); const posts = []; const c = ctx(posts);
   let releases = 0; c.release = async () => { releases++; return 'release-sig'; };
   const r = await runSealedSeat(seat(m.url), c);
-  assert.equal(r.state, 'gave_up'); assert.equal(r.why, 'unreadable'); assert.equal(releases, 0);
+  assert.equal(r.state, 'released'); assert.equal(releases, 1);
   assert.equal(m.seen.length, 1); assert.equal(posts.length, 0);
-  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 1);
-  await m.close();
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'done'); assert.equal(m.seen.length, 1);
+  // without a release instruction (an older program) the seat is left
+  const m2 = await mockNotary(['unreadable']); const c2 = ctx([]);
+  const r2 = await runSealedSeat(seat(m2.url), c2);
+  assert.equal(r2.state, 'gave_up'); assert.equal(r2.why, 'unreadable'); assert.equal(m2.seen.length, 1);
+  await m.close(); await m2.close();
 });
 
 test('R3-04: three sealed upstream errors (all bit5) → release_seat without a receipt; a failed release leaves the seat', async () => {
@@ -164,12 +168,13 @@ test('R3-04: three sealed upstream errors (all bit5) → release_seat without a 
   await m.close(); await m2.close();
 });
 
-test('R3-04: refused before sealing → release; an upstream error then an unreadable 200 → no release (a non-error answer exists)', async () => {
+test('R3-04: refused before sealing → release; a lost answer (unknown outcome) → no release', async () => {
   const m = await mockNotary(['refuse429', 'refuse429', 'refuse429']); const c = ctx([]); c.retryMs = 5;
   let releases = 0; c.release = async () => { releases++; return 'r'; };
   assert.equal((await runSealedSeat(seat(m.url), c)).state, 'released'); assert.equal(releases, 1);
-  const m2 = await mockNotary(['error529', 'unreadable']); const c2 = ctx([]); c2.retryMs = 5;
+  // a sealed answer lost on the way back (receipt id known, outcome unknown to the clerk): no release, the seat is left
+  const m2 = await mockNotary(['drop']); const c2 = ctx([]); c2.retryMs = 5;
   let rel2 = 0; c2.release = async () => { rel2++; return 'r'; };
-  assert.equal((await runSealedSeat(seat(m2.url), c2)).state, 'gave_up'); assert.equal(rel2, 0); assert.equal(m2.seen.length, 2);
+  assert.equal((await runSealedSeat(seat(m2.url), c2)).state, 'gave_up'); assert.equal(rel2, 0); assert.equal(m2.seen.length, 1);
   await m.close(); await m2.close();
 });
