@@ -11,17 +11,33 @@ const fc = W.fc;
 const RUN = Date.now().toString(36);
 const QUICK = quickGaps(); // state.rs floors of the `quick` build under test
 const NONE = 255;
-/** registers a fresh clerk and makes it the only key on provider 1's roll, so every draw designates it */
-async function solo(name) {
-  await W.clearRoll();
-  return W.clerk(`${name}-${RUN}`);
+/** the run's one honest clerk on provider 1 (a fresh chain per run; rolls are append-only since 6daea6d, so nobody else joins
+    provider 1 until FF-14 and FF-38 at the end); topped up whenever a miss or a redraw took it under the minimum bond */
+let H1 = null;
+async function solo() {
+  if (!H1) H1 = await W.clerk(`H-${RUN}`);
+  const k = await fc.readClerk(H1.publicKey);
+  const min = BigInt(W.params.clerk_bond_sealed);
+  if (BigInt(k.bond) < min) await W.topUp(H1, min - BigInt(k.bond));
+  return H1;
+}
+/** a fresh provider lane (2..7) with n fresh clerks on its own roll: for tests that mark a clerk a cheat or need a roll they control */
+let nextLane = 2;
+async function lane(name, n = 1) {
+  const p = nextLane++;
+  assert.ok(p <= 7, 'out of provider lanes');
+  await W.setupLane(p);
+  const ks = [];
+  for (let i = 0; i < n; i++) ks.push(await W.clerk(`${name}${i}-${RUN}`, p));
+  return { p, H: ks[0], ks };
 }
 const caseOf = C => fc.readCase(C.key);
 const seatOf = async (C, i) => (await caseOf(C)).seats[i];
 /** a receipt sealed under `salt` reading `letter`, at `after`, by notary N (flags extra) */
 async function sealAs(C, salt, letter, after, { N = W.notaryA, flags = 0 } = {}) {
+  const provider = C.lane.p;
   const response = W.answer(letter);
-  const [sealed] = await W.seal(N, [{ request_commit: W.reqCommit(C, salt), response_commit: fof.responseCommit(salt, response), after_slot: after, flags }]);
+  const [sealed] = await W.seal(N, [{ request_commit: W.reqCommit(C, salt), response_commit: fof.responseCommit(salt, response), after_slot: after, flags, provider }]);
   sealed.after_slot = after;
   return { sealed, response };
 }
@@ -81,9 +97,9 @@ async function seatWithSpare(C, seat, H, spareLetter, spareOpts = {}) {
 }
 
 test('FF-23 + FF-03 + FF-24: only pre-reveal evidence counts; only Grade A evidence that is streamed or reads another letter slashes', async () => {
-  const H = await solo('ff23');
+  const { H, p } = await lane('ff23');
   const prover = await W.newKey(5);
-  const C = await W.ask();
+  const C = await W.ask({ provider: p });
   const p0 = await seatWithSpare(C, 0, H, 'A');                       // spare: same letter, Grade A
   const p1 = await seatWithSpare(C, 1, H, 'B', { N: W.notaryB });     // spare: another letter, Grade B
   const p2 = await seatWithSpare(C, 2, H, 'B');                       // spare: another letter, Grade A
@@ -123,8 +139,8 @@ test('FF-23 + FF-03 + FF-24: only pre-reveal evidence counts; only Grade A evide
 });
 
 test('FF-26: proving one\'s own cherry pick (bytes shown) costs the clerk at least a quarter of its bond', async () => {
-  const H = await solo('ff26');
-  const C = await W.ask();
+  const { H, p: lp } = await lane('ff26');
+  const C = await W.ask({ provider: lp });
   const p = await seatWithSpare(C, 0, H, 'B');
   const before = await wealth(H);
   const r = await W.prove(C, 0, H, H.publicKey, p.spare.sealed, p.spare.response); // the clerk proves against itself
@@ -232,10 +248,10 @@ test('FF-27 (INV): every pool holds exactly rent + inflow - outflow after review
 });
 
 test('FF-28: a cherry pick proven on a Full Court seat refunds that seat\'s fee to the reviewer who paid it', async () => {
-  const H = await solo('ff28');
+  const { H, p: lp } = await lane('ff28');
   const reviewer = await W.newKey(5);
   const prover = await W.newKey(5);
-  const C = await W.ask({ standard: 0, answerSlots: 400n, reviewSlots: 400n });
+  const C = await W.ask({ standard: 0, answerSlots: 400n, reviewSlots: 400n, provider: lp });
   await benchOf(C, 'A', H);
   assert.ok((await W.tally(C)).ok);
   await W.requestReview(C, reviewer);
@@ -244,20 +260,6 @@ test('FF-28: a cherry pick proven on a Full Court seat refunds that seat\'s fee 
   const r = await W.prove(C, 16, prover, H.publicKey, p.spare.sealed, p.spare.response);
   assert.ok(r.ok, r.code);
   assert.equal((await W.balance(reviewer.publicKey)) - bal0, SEAT_FEE, 'the court seat\'s fee did not come back to the reviewer');
-});
-
-test('FF-14: a clerk with a counted seat cannot leave before the seat is final', async () => {
-  const H = await solo('ff14');
-  const C = await W.ask({ answerSlots: 400n, reviewSlots: 400n });
-  assert.ok((await W.sealedSeat(C, 0, H, 'A')).ok);
-  await W.clearRoll();
-  await W.send([fc.ix('request_exit', {}, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) })], [H]);
-  const k = await fc.readClerk(H.publicKey);
-  const c = await caseOf(C);
-  assert.ok(BigInt(k.exit_after_slot) >= BigInt(c.answer_end_slot) + BigInt(c.review_slots), `exit at ${k.exit_after_slot}, the case can be reviewed until ${BigInt(c.answer_end_slot) + BigInt(c.review_slots)}`);
-  await W.waitSlot((await W.slot()) + 4n);
-  const ex = await W.try([fc.ix('exit_clerk', {}, { config: fc.config, clerk: fc.clerkPda(H.publicKey), owner: H.publicKey })], [W.admin]);
-  assert.equal(ex.ok, false, 'exit_clerk paid the bond out while the seat can still be reviewed');
 });
 
 test('FF-13: a seat whose notary is faulted at or before its batch loses its vote before final; another notary\'s fault touches nothing', async () => {
@@ -296,19 +298,18 @@ test('FF-06: assign fixes the seed to the SlotHashes entry of the first slot >= 
 });
 
 test('FF-07: with two clerks on the roll exactly one may take a seat in a phase (no open phase, one commit per clerk)', async () => {
-  const a = await solo('ff07a');
-  const b = await W.clerk(`ff07b-${RUN}`);
-  const C = await W.ask();
+  const { ks: [a, b], p } = await lane('ff07', 2);
+  const C = await W.ask({ provider: p });
   const res = [];
   for (const k of [a, b]) {
     const salt = W.salt(C, 0, k, crypto.randomBytes(32));
     const take = fc.pda('take', C.key, Buffer.from([0]), k.publicKey);
-    res.push(await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt) }, { key: k.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(k.publicKey), take, system_program: W.web3.SystemProgram.programId }), [W.ro(W.roll0)])], [k]));
+    res.push(await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt) }, { key: k.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(k.publicKey), take, system_program: W.web3.SystemProgram.programId }), [W.ro(C.lane.roll)])], [k]));
   }
   assert.equal(res.filter(r => r.ok).length, 1, `takes accepted in one phase: ${res.map(r => r.ok)}`);
   const winner = res[0].ok ? a : b;
   const salt2 = W.salt(C, 0, winner, crypto.randomBytes(32));
-  const second = await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt2) }, { key: winner.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(winner.publicKey), take: fc.pda('take', C.key, Buffer.from([0]), winner.publicKey), system_program: W.web3.SystemProgram.programId }), [W.ro(W.roll0)])], [winner]);
+  const second = await W.try([W.withRem(fc.ix('take_seat', { seat: 0, salt_hash: fof.saltHash(salt2) }, { key: winner.publicKey, config: fc.config, case: C.key, review: null, clerk: fc.clerkPda(winner.publicKey), take: fc.pda('take', C.key, Buffer.from([0]), winner.publicKey), system_program: W.web3.SystemProgram.programId }), [W.ro(C.lane.roll)])], [winner]);
   assert.equal(second.ok, false, 'a clerk committed a second salt for the same seat');
 });
 
@@ -332,9 +333,9 @@ test('FF-15: the Finding is not final while its window runs or a review is pendi
 });
 
 test('FF-29: a clerk that claimed its fee still pays the seat fee back when its cherry pick is proven', async () => {
-  const H = await solo('ff29');
+  const { H, p: lp } = await lane('ff29');
   const prover = await W.newKey(5);
-  const C = await W.ask();
+  const C = await W.ask({ provider: lp });
   const p = await seatWithSpare(C, 0, H, 'B');
   await W.send([fc.ix('claim_clerk', {}, { key: H.publicKey, clerk: fc.clerkPda(H.publicKey), owner: H.publicKey })], [H]);
   const bal0 = await W.balance(C.asker.publicKey);
@@ -424,23 +425,64 @@ test('FF-35: an honest clerk that took its seat in its phase and posts as fast a
 });
 
 test('FF-36: a roll change made after the seed slot is hashed cannot re-roll the draw before assign', async () => {
-  const a = await solo('ff36a');
-  const b = await W.clerk(`ff36b-${RUN}`); // a second key of the same operator, on the roll
-  const C = await W.ask({ assign: false });
+  const { ks: [a, b], p } = await lane('ff36', 2); // two keys of one operator
+  const C = await W.ask({ provider: p, assign: false });
   const c0 = await caseOf(C);
-  // the hash of ask_slot + 2 is public now: the operator computes the draw, dislikes it, and flips one of its clerks off the roll
+  const target = BigInt(c0.ask_slot) + 2n;
+  // the hash of ask_slot + 2 is public now; the roll as it stood then (entries joined before the slot)
   const sh = Buffer.from((await W.conn.getAccountInfo(W.SLOT_HASHES, 'confirmed')).data);
-  let want = null;
-  for (let i = 0; i < Number(sh.readBigUInt64LE(0)); i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < BigInt(c0.ask_slot) + 2n) break; want = Buffer.from(sh.subarray(16 + 40 * i, 48 + 40 * i)); }
-  assert.ok(want, 'the entry left SlotHashes before this test read it');
-  let flip;
-  for (let t = 0; t < 20; t++) { flip = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: b.publicKey, config: fc.config, clerk: fc.clerkPda(b.publicKey) }), [W.rw(W.roll0)])], [b]); if (flip.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  let hash = null;
+  for (let i = 0; i < Number(sh.readBigUInt64LE(0)); i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < target) break; hash = Buffer.from(sh.subarray(16 + 40 * i, 48 + 40 * i)); }
+  assert.ok(hash, 'the entry left SlotHashes before this test read it');
+  const before = Buffer.from((await fc.info(C.lane.roll)).data);
+  const keyAt = i => new W.web3.PublicKey(before.subarray(32 + 32 * i, 64 + 32 * i));
+  const expected = keyAt(fof.draw(hash, C.key.toBuffer(), 0, 0, 2));
+  // the operator flips the key the draw did not name, and a third key joins: neither may move the draw
+  const other = expected.equals(a.publicKey) ? b : a;
+  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: p, on: false }, { key: other.publicKey, config: fc.config, clerk: fc.clerkPda(other.publicKey) }), [W.rw(C.lane.roll)])], [other]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  await W.clerk(`ff36c-${RUN}`, p);
   await W.waitSlot((await W.slot()) + 3n);
-  const as = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0)])], [W.admin]);
+  const as = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(C.lane.roll)])], [W.admin]);
   assert.ok(as.ok, as.code);
-  void a; void want;
-  // draw_hash takes the SlotHashes entry of max(ask_slot + 2, the roll's last change + 1): an accepted change here IS a fresh draw
-  const rerolled = flip.ok && (await rollChangedAfter(BigInt(c0.ask_slot) + 2n));
-  assert.equal(rerolled, false, 'the operator saw the draw of ask_slot + 2, changed the roll before assign and got a fresh draw from a later hash (one re-roll per spare clerk key)');
+  const s0 = await seatOf(C, 0);
+  assert.ok(new W.web3.PublicKey(s0.drawn[0]).equals(expected), `roll changes after the seed slot moved the draw from ${expected.toBase58()} to ${new W.web3.PublicKey(s0.drawn[0]).toBase58()}`);
 });
-async function rollChangedAfter(slot) { const d = Buffer.from((await fc.info(W.roll0)).data); return d.readBigUInt64LE(24) >= slot; }
+
+test('FF-37: a streamed draw the clerk cut after reading the letter cannot release the seat for free (no peek-and-release re-roll)', async () => {
+  const H = await solo();
+  const C = await W.ask();
+  const secret = crypto.randomBytes(32);
+  const tk = await W.take(C, 0, H, secret);
+  const after = tk.slot + QUICK.TAKE_GAP + 1n;
+  await W.waitSlot(after + 1n);
+  // a streamed call the clerk aborted after the opening `{"finding":"B"`: the notary seals it incomplete (bit0 streamed + bit5)
+  const cut = await sealAs(C, tk.salt, 'B', after, { flags: 1 | (1 << 5) });
+  const r = await W.release(C, 0, H, secret, cut.sealed, cut.response);
+  assert.equal(r.ok, false, 'release_seat accepted a streamed, cut draw: the clerk saw the letter, gave the seat back without a penalty and the next phase draws the model again');
+});
+
+test('FF-14: a clerk with a counted seat cannot leave before the seat is final', async () => {
+  const H = await solo('ff14');
+  const C = await W.ask({ answerSlots: 400n, reviewSlots: 400n });
+  assert.ok((await W.sealedSeat(C, 0, H, 'A')).ok);
+  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) }), [W.rw(W.roll0)])], [H]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  await W.send([fc.ix('request_exit', {}, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) })], [H]);
+  const k = await fc.readClerk(H.publicKey);
+  const c = await caseOf(C);
+  assert.ok(BigInt(k.exit_after_slot) >= BigInt(c.answer_end_slot) + BigInt(c.review_slots), `exit at ${k.exit_after_slot}, the case can be reviewed until ${BigInt(c.answer_end_slot) + BigInt(c.review_slots)}`);
+  await W.waitSlot((await W.slot()) + 4n);
+  const ex = await W.try([fc.ix('exit_clerk', {}, { config: fc.config, clerk: fc.clerkPda(H.publicKey), owner: H.publicKey })], [W.admin]);
+  assert.equal(ex.ok, false, 'exit_clerk paid the bond out while the seat can still be reviewed');
+});
+
+
+test('FF-38: one clerk key adds at most one entry to a provider\'s roll (on/off cycling cannot fill the append-only roll)', async () => {
+  const X = await W.clerk(`ff38-${RUN}`); // joins provider 1 (H left in FF-14)
+  const total = async () => Buffer.from((await fc.info(W.roll0)).data).readUInt32LE(16);
+  const t0 = await total();
+  for (let i = 0; i < 4; i++) for (const on of [false, true]) {
+    for (let t = 0; t < 30; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on }, { key: X.publicKey, config: fc.config, clerk: fc.clerkPda(X.publicKey) }), [W.rw(W.roll0)])], [X]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  }
+  const grew = (await total()) - t0;
+  assert.ok(grew <= 1, `one key added ${grew} entries in 4 on/off cycles: ${Math.ceil(262144 / grew)} cycles fill a provider's whole roll (RollFull for every honest clerk), and the tombstones dilute every draw`);
+});

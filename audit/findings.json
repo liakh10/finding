@@ -1,18 +1,19 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 8,
+ "round": 9,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 36,
+  "total": 38,
   "open_by_severity": {
-   "Medium": 2,
-   "Low": 2
+   "Medium": 1,
+   "Low": 2,
+   "High": 2
   },
-  "runs": "chain proofs (audit/chain, own lab notaries A and B, receipts minted): 22/23 twice on program 5fe084d (quick build of 3478661, vendor Apostille bc4a570); the one red test is FF-36 (Medium, open). Earlier: 21/21 on 50a54b2; 21/22 x2 on 893ac1b (FF-35, since fixed). r0 design/encoder suite: 18 pass, 2 fail (FF-10, FF-25: open Medium/Low by design), x2.",
-  "note": "0 Critical / 0 High open in FF-NN. A second independent audit (audit2/, A2-NN) runs beside this one; its findings are tracked there."
+  "runs": "chain proofs on 6daea6d (quick build b2f0b5ea): 25 tests, 23 green in both runs; red: FF-37, FF-38 (new, open). Before: 22/23 x2 on 5fe084d; 21/22 x2 on 893ac1b; 21/21 on 50a54b2.",
+  "note": "A second independent audit (audit2/, A2-NN and R2-NN) runs beside this one; its findings are tracked there."
  },
  "findings": [
   {
@@ -284,7 +285,7 @@
    "severity": "Low",
    "title": "Seed fallback (+512k) lets a lone cranker choose between draws by delaying assign",
    "owner": "program",
-   "status": "open (Low): the late seed is known at ask (audit2 A2-14 states the same); accepted unless the owner objects",
+   "status": "open (Low): unchanged in 6daea6d: the late seed sha256(FOF-SEED-LATE || seed0 || case) is known at ask; draws now use the roll as of the seed slot, so only an asker that also stops everyone from cranking assign for 512 slots gains",
    "where": "draw seed = SlotHashes(first held slot >= ask_slot+2), else ask_slot+2+512k when assign is late",
    "issue": "If nobody else cranks within 512 slots (quiet hours, the house crank), the only cranker sees seed(ask+2), and if it dislikes the draw it waits past 512 slots for seed(ask+514). Phases are measured from assigned_slot, so the delay does not even cost it window.",
    "proof": "r0-design FF-25.",
@@ -394,7 +395,7 @@
    "severity": "High",
    "title": "redesignate charges a miss to an honest clerk that is still inside the program's own minimum take-to-post time (and Apostille's allowed batch latency)",
    "owner": "program",
-   "status": "fixed in Rust (5fe084d); chain proof green x2 on 5fe084d",
+   "status": "fixed in Rust (5fe084d; LATE_TAKE 1,100 at launch in 6daea6d); chain proof green x2 on 5fe084d and 6daea6d",
    "where": "redesignate (893ac1b, audit2 A2-02): allowed at slot >= drawn_slot + designated_slots; a seat taken this phase with no post costs the taker miss_bps; take_seat accepts a take until the last slot of the phase",
    "issue": "A post needs after_slot >= take + TAKE_GAP (64) and slot >= after_slot + POST_GAP (128), plus the notary's batch on chain (150 slots typical, up to max_merge_slots 600). So a take in the last 192 slots of a 750-slot phase can never post before the phase ends, and with a slow but in-bounds notary any take after the first ~86 slots cannot either. The program accepts those takes, and at the phase end anyone cranks redesignate: the honest clerk loses 10% of its bond (and falls under the minimum bond), while its answer still posts and counts a little later. A restart, a lagging RPC or a congested slot is enough.",
    "proof": "audit/chain/proofs.test.mjs FF-35 (quick build: phase = TAKE_GAP + POST_GAP + 12 slots, take 8 slots before the phase end, redesignate at the end, the post then accepted).",
@@ -405,11 +406,33 @@
    "severity": "Medium",
    "title": "A roll change between the seed slot and assign re-rolls the draw: an operator with spare clerk keys vetoes draws it dislikes",
    "owner": "program",
-   "status": "open (Medium): proven x2 on 5fe084d (a set_cap after the seed slot is accepted before assign and moves the draw to a later hash)",
+   "status": "fixed in Rust (6daea6d: append-only rolls, draws over the roll as of the seed slot); chain proof green x2 on 6daea6d; side effect FF-38",
    "where": "draw_hash (893ac1b): the draw uses the SlotHashes entry of max(target, the roll's last change + 1); set_cap is open to any clerk once per CAP_GAP",
    "issue": "The rule stops anyone predicting a draw from a roll change, but not vetoing one: when the hash of ask_slot + 2 appears, the operator computes the draw (assign is not cranked yet, or its set_cap wins the slot by priority fee), flips one of its clerks on or off the roll, and the draw moves to a fresh, later hash. Each spare clerk key gives one re-roll per CAP_GAP, so the chance of being designated rises from f to 1 - (1 - f)^(k + 1). The same works for redesignate and the Full Court draw. With FF-05 a designated sealed clerk can only weaken a finding; for attested seats this is capture of the pair.",
    "proof": "audit/chain/proofs.test.mjs FF-36.",
    "fix": "Freeze the roll for a case between its seed slot and its assign: keep the hash of ask_slot + 2 and ignore roll changes made after ask for that draw by refusing set_cap while a provider's page 0 counts cases awaiting assign (ask increments, assign decrements; assign is permissionless and prompt), or apply roll changes only at fixed epoch boundaries and draw from the roll as of the case's epoch."
+  },
+  {
+   "id": "FF-37",
+   "severity": "High",
+   "title": "release_seat accepts a streamed draw the clerk cut after reading the letter: a free, unprovable re-roll of a seat's model answer",
+   "owner": "program (+ clerk policy)",
+   "status": "open",
+   "where": "release_seat (6daea6d, R2-02): 'unusable' = bit5 set, or a 2xx the answer check cannot read; bit0 (streamed) is not checked",
+   "issue": "The designated clerk takes the seat, calls the notary with stream: true, reads the opening {\"finding\":\"B\" and drops the connection. The gateway seals the cut stream as incomplete (bit0 + bit5). release_seat accepts it: no miss, the Take is released, and the seat waits for the next phase, whose clerk asks the model again. The seat was never counted, so prove_cherry_pick (which needs a counted seat) cannot touch the streamed receipt. A clerk thus re-rolls any answer it dislikes for the price of one model call; with a sybil in the next phase it picks the letter. An honest clerk never streams (CONTRACT §5, clerk policy).",
+   "proof": "audit/chain/proofs.test.mjs FF-37 (red in both runs on 6daea6d).",
+   "fix": "release_seat refuses any receipt with bit0 (streamed) set, and a streamed receipt under a seat's commit is itself proof against the taker even while the seat is open (charge cheat_bps, prover half), since only the taker could have made it before the salt was revealed."
+  },
+  {
+   "id": "FF-38",
+   "severity": "High",
+   "title": "Append-only rolls fill up: one clerk key adds a new entry every on/off cycle, so ~262 keys fill a provider's roll in about a week with refundable bonds (RollFull for every honest clerk; tombstones dilute every draw)",
+   "owner": "program",
+   "status": "open",
+   "where": "set_cap (6daea6d, FF-36 fix): on = append a new entry; off = tombstone; CAP_GAP 750 per clerk and provider; ROLL_PAGES 1,024 x 256 = 262,144 entries",
+   "issue": "Each on/off cycle of one key adds one permanent entry (one per 1,500 slots at launch). 262,144 entries / (1,500,000 slots a week / 1,500) is about 262 keys: about 26 SOL of fully refundable bonds plus about 2.6 SOL of transaction fees bricks a provider's roll for good (every later join is RollFull; FF-09 regressed). Long before that, tombstones dilute the draws: a phase that draws a tombstone names nobody, so seats go empty (liveness; FF-05 turns that into no finding).",
+   "proof": "audit/chain/proofs.test.mjs FF-38 (one key: 4 entries in 4 cycles; red in both runs).",
+   "fix": "One roll entry per clerk key per provider for life (a rejoin reuses the key's own entry index, keeping its joined slot as the rejoin slot so roll_prefix stays valid: rejoining entries are excluded from draws seeded before the rejoin), or compaction of tombstones older than every open case's seed slot; raise ROLL_PAGES to u16::MAX in any case."
   }
  ]
 }

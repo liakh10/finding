@@ -167,7 +167,7 @@ export async function world() {
       if (!done) break;
     }
     const receipts = items.map((it, i) => encodeReceipt({
-      version: 1, notary: N.key.pk.toBuffer(), batch_seq: seq, leaf_index: i, provider_id: 1, endpoint_id: 1,
+      version: 1, notary: N.key.pk.toBuffer(), batch_seq: seq, leaf_index: i, provider_id: it.provider ?? 1, endpoint_id: 1,
       model_requested: TEMPLATE.model, model_reported: TEMPLATE.model, request_commit: it.request_commit, response_commit: it.response_commit,
       usage_in: 200, usage_out: 30, after_slot: it.after_slot, t_start_ms: 1, t_end_ms: 2,
       flags: (it.flags ?? 0) | FLAG.salted | gradeBits(N.grade === 1 ? 'A' : 'B'),
@@ -217,26 +217,49 @@ export async function world() {
   const rw = k => ({ pubkey: new PublicKey(k), isSigner: false, isWritable: true });
   const withRem = (ix, keys) => { ix.keys.push(...keys); return ix; };
   W.ro = ro; W.rw = rw; W.withRem = withRem;
-  async function bench(id, review) {
+  async function bench(id, review, tpl = W.template) {
     const b = fc.benchPda(id);
     if (await fc.info(b)) return b;
-    await W.send([withRem(fc.ix('propose_bench', { id, name: Buffer.from(`audit ${id}`), weights: [1, 1, 1], fees: [SEAT_FEE, SEAT_FEE, SEAT_FEE], min_grade: 0, mode: 0, min_seats: 1, require_witnessed: false, review_bench: review }, { admin: admin.publicKey, config: fc.config, bench: b, system_program: SystemProgram.programId }), [ro(W.template), ro(W.template), ro(W.template)])], [admin]);
+    await W.send([withRem(fc.ix('propose_bench', { id, name: Buffer.from(`audit ${id}`), weights: [1, 1, 1], fees: [SEAT_FEE, SEAT_FEE, SEAT_FEE], min_grade: 0, mode: 0, min_seats: 1, require_witnessed: false, review_bench: review }, { admin: admin.publicKey, config: fc.config, bench: b, system_program: SystemProgram.programId }), [ro(tpl), ro(tpl), ro(tpl)])], [admin]);
     await W.waitSlot((await W.slot()) + 3n);
-    await W.send([withRem(fc.ix('activate_bench', {}, { bench: b }), [ro(W.template), ro(W.template), ro(W.template)])], [admin]);
+    await W.send([withRem(fc.ix('activate_bench', {}, { bench: b }), [ro(tpl), ro(tpl), ro(tpl)])], [admin]);
     return b;
   }
   W.court = await bench(2, 65535);
   W.bench = await bench(1, 2);
   W.roll0 = fc.rollPda(1, 0);
   if (!(await fc.info(W.roll0))) await W.send([fc.ix('open_roll', { provider: 1, page: 0 }, { payer: admin.publicKey, config: fc.config, roll: W.roll0, previous: null, system_program: SystemProgram.programId })], [admin]);
+  W.lanes = { 1: { p: 1, template: W.template, bench: 1, court: W.court, roll: W.roll0 } };
+  /** a provider "lane": its own template (same bytes, provider id p), bench 10+p with Full Court 20+p, and its own roll (append-only
+      rolls keep every tombstone, so a test that needs a roll it controls takes a fresh lane: providers 2..7) */
+  W.setupLane = async p => {
+    if (W.lanes[p]) return W.lanes[p];
+    const tp = { ...t, provider_id: p };
+    const h = fof.templateHash(tp);
+    const tpl = fc.templatePda(h);
+    if (!(await fc.info(tpl))) {
+      const body = Buffer.concat([t.prefix, t.suffix]);
+      await W.send([fc.ix('propose_template', { hash: h, provider: p, endpoint: 1, model: Buffer.from(t.model), max_tokens: t.max_tokens, prefix_len: t.prefix.length, body_len: body.length, locator: Buffer.from(t.locator), stop_ok: Buffer.from(t.stop_ok), close: Buffer.from(t.close) }, { admin: admin.publicKey, config: fc.config, template: tpl, system_program: SystemProgram.programId })], [admin]);
+      for (let o = 0; o < body.length; o += 800) await W.send([fc.ix('write_template', { offset: o, bytes: body.subarray(o, o + 800) }, { admin: admin.publicKey, config: fc.config, template: tpl })], [admin]);
+      await W.send([fc.ix('publish_template', {}, { admin: admin.publicKey, config: fc.config, template: tpl })], [admin]);
+      await W.waitSlot((await W.slot()) + 3n);
+      await W.send([fc.ix('activate_template', {}, { template: tpl })], [admin]);
+    }
+    const court = await bench(20 + p, 65535, tpl);
+    await bench(10 + p, 20 + p, tpl);
+    const roll = fc.rollPda(p, 0);
+    if (!(await fc.info(roll))) await W.send([fc.ix('open_roll', { provider: p, page: 0 }, { payer: admin.publicKey, config: fc.config, roll, previous: null, system_program: SystemProgram.programId })], [admin]);
+    W.lanes[p] = { p, template: tpl, bench: 10 + p, court, roll };
+    return W.lanes[p];
+  };
 
   /** a registered clerk on provider 1's roll (its own key file in the run dir) */
-  W.clerk = async name => {
+  W.clerk = async (name, p = 1) => {
     const k = keyFile(`clerk-${name}`);
     if (!(await fc.readClerk(k.publicKey))) {
       await W.fund(k, 5);
       await W.send([fc.ix('register_clerk', { owner: k.publicKey, bond: BigInt(BOND), region: 0 }, { key: k.publicKey, owner_account: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
-      await W.send([withRem(fc.ix('set_cap', { provider: 1, on: true }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(W.roll0)])], [k]);
+      await W.send([withRem(fc.ix('set_cap', { provider: p, on: true }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(fc.rollPda(p, 0))])], [k]);
     }
     return k;
   };
@@ -266,7 +289,8 @@ export async function world() {
 
   const REC = { question: 'Did the record show the invoice was paid?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Invoice 17 marked paid on the ledger page.' };
   /** asks a case on bench 1 (or `benchId`), assigns it; returns the case context */
-  W.ask = async ({ standard = 0, answerSlots = 400n, reviewSlots = 60n, rec = REC, benchId = 1, assign = true } = {}) => {
+  W.ask = async ({ standard = 0, answerSlots = 400n, reviewSlots = 60n, rec = REC, provider = 1, assign = true } = {}) => {
+    const lane = W.lanes[provider]; const benchId = lane.bench;
     const asker = await W.newKey(5);
     const nonce = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
     const caseKey = fc.casePda(asker.publicKey, nonce);
@@ -281,20 +305,20 @@ export async function world() {
       if (Buffer.from(a.data)[82] === 2) break; // REC_PREP == PREP_READY
       await W.send([fc.ix('prepare_record', { nonce, max_bytes: 1500 }, { asker: asker.publicKey, record })], [asker], { cu: 1_400_000 });
     }
-    await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, review_bench: reviewSlots > 0n ? W.court : null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
-    const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey) };
+    await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, review_bench: reviewSlots > 0n ? lane.court : null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
+    const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey), lane };
     const c = await fc.readCase(caseKey);
     await W.waitSlot(BigInt(c.ask_slot) + 4n);
     if (!assign) return C;
-    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES }), [ro(W.roll0)])], [admin]);
+    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES }), [ro(lane.roll)])], [admin]);
     return C;
   };
   W.requestReview = async (C, reviewer) => {
     const review = fc.reviewPda(C.key);
-    await W.send([fc.ix('request_review', {}, { reviewer: reviewer.publicKey, config: fc.config, case: C.key, finding: C.finding, court_bench: W.court, review, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [reviewer]);
+    await W.send([fc.ix('request_review', {}, { reviewer: reviewer.publicKey, config: fc.config, case: C.key, finding: C.finding, court_bench: C.lane.court, review, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [reviewer]);
     const r = await fc.readReview(review);
     await W.waitSlot(BigInt(r.request_slot) + 4n);
-    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: C.key, review, slot_hashes: SLOT_HASHES }), [ro(W.roll0)])], [admin]);
+    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: C.key, review, slot_hashes: SLOT_HASHES }), [ro(C.lane.roll)])], [admin]);
     C.review = review;
     return review;
   };
@@ -309,7 +333,7 @@ export async function world() {
   W.take = async (C, seat, clerk, secret, review = null) => {
     const salt = W.salt(C, seat, clerk, secret);
     const take = fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey);
-    await W.send([withRem(fc.ix('take_seat', { seat, salt_hash: fof.saltHash(salt) }, { key: clerk.publicKey, config: fc.config, case: C.key, review, clerk: fc.clerkPda(clerk.publicKey), take, system_program: SystemProgram.programId }), [ro(W.roll0)])], [clerk]);
+    await W.send([withRem(fc.ix('take_seat', { seat, salt_hash: fof.saltHash(salt) }, { key: clerk.publicKey, config: fc.config, case: C.key, review, clerk: fc.clerkPda(clerk.publicKey), take, system_program: SystemProgram.programId }), [ro(C.lane.roll)])], [clerk]);
     return { salt, take, slot: BigInt((await fc.decoded('Take', take)).slot) };
   };
   /** writes the payload into owner's answer buffer for (case, seat) */
@@ -326,17 +350,22 @@ export async function world() {
   W.post = async (C, seat, clerk, secret, sealed, response, { waitPost = true } = {}) => {
     const buf = await buffer(C, seat, clerk, sealed, response);
     if (waitPost) await W.waitSlot(BigInt(sealed.after_slot ?? 0) + quickGaps().POST_GAP + 1n);
-    return W.try([fc.ix('post_sealed_answer', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: W.template, clerk: fc.clerkPda(clerk.publicKey), take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey), buffer: buf, ...apAccounts(sealed) })], [clerk], { cu: 1_400_000 });
+    return W.try([fc.ix('post_sealed_answer', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: C.lane.template, clerk: fc.clerkPda(clerk.publicKey), take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey), buffer: buf, ...apAccounts(sealed) })], [clerk], { cu: 1_400_000 });
   };
   W.prove = async (C, seat, prover, clerkKey, sealed, response) => {
     const buf = await buffer(C, seat, prover, sealed, response);
     const c = await fc.readCase(C.key);
     const refundTo = seat >= 16 ? new PublicKey((await fc.readReview(C.review)).reviewer) : new PublicKey(c.payer);
-    return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: W.template, clerk: fc.clerkPda(clerkKey), payer: refundTo, review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
+    return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: C.lane.template, clerk: fc.clerkPda(clerkKey), payer: refundTo, review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
+  };
+  /** release_seat(seat, secret) with the clerk's own sealed answer in its buffer */
+  W.release = async (C, seat, clerk, secret, sealed, response) => {
+    const buf = await buffer(C, seat, clerk, sealed, response);
+    return W.try([fc.ix('release_seat', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: C.lane.template, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey), buffer: buf, ...apAccounts(sealed) })], [clerk], { cu: 1_400_000 });
   };
   W.tally = async C => {
     const c = await fc.readCase(C.key);
-    return W.try([fc.ix('tally', {}, { cranker: admin.publicKey, config: fc.config, case: C.key, finding: C.finding, payer: new PublicKey(c.payer) })], [admin]);
+    return W.try([fc.ix('tally', {}, { cranker: admin.publicKey, config: fc.config, review_fund: fc.pool(1), case: C.key, finding: C.finding, payer: new PublicKey(c.payer) })], [admin]);
   };
   W.tallyReview = async (C, voters = []) => {
     const r = await fc.readReview(C.review);
@@ -349,7 +378,7 @@ export async function world() {
     const after = tk.slot + quickGaps().TAKE_GAP + 1n + afterDelta;
     await W.waitSlot(after);
     const response = W.answer(letter);
-    const [sealed] = await W.seal(N, [{ request_commit: W.reqCommit(C, tk.salt), response_commit: fof.responseCommit(tk.salt, response), after_slot: after }]);
+    const [sealed] = await W.seal(N, [{ request_commit: W.reqCommit(C, tk.salt), response_commit: fof.responseCommit(tk.salt, response), after_slot: after, provider: C.lane.p }]);
     sealed.after_slot = after;
     const r = await W.post(C, seat, clerk, secret, sealed, response);
     return { ...r, secret, salt: tk.salt, take: tk, sealed, response, after };
