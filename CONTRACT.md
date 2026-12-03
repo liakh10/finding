@@ -101,6 +101,24 @@ seats run the same template directly at the provider and compute `reasons_hash` 
 2026-12-02 · clerk · first version: shapes, seven templates (two live-tested), vectors with Apostille's canonicaliser, rules above.
 2026-12-02 · clerk · program vectors v2: `close` bytes per template (FF-12; Anthropic chat close from live bytes), FOF-TEMPLATE-2 hash, salt v2 + take_seat client side, the clerk's retry journal (FF-03); thought-part and thinking-first refusal vectors.
 
+Clerk rules on program 893ac1b (audit2), all in `clerk/lib/`:
+- **Record.** A seat's request is built from the prepared, locked Record (`FOFREC02`): its escaped prompt is sent as the prompt; the seat is
+  refused unless the Record was prepared for this case, its bytes hash to the case's `record_hash`, and the clerk's own assembly of the
+  prompt (§3) gives the same bytes (`daemon.mjs` `preparedPrompt`).
+- **Designation (A2-01).** The clerk never draws for itself. It takes a seat only when the designation stored on chain by `assign` /
+  `redesignate` names it now (`draw.mjs` `designation`): sealed = `Seat.drawn[0]` inside the phase (`drawn_slot + Case.designated_slots`)
+  and not within LATE_TAKE of the window end; attested = `drawn[0]` / `drawn[1]` inside the phase on an attested bench (or on a
+  sealed-or-attested bench past the middle of the window once a pair was drawn), or `drawn[2]` after a split; never a second commit.
+- **One sealed answer per seat (A2-08).** After any sealed 2xx answer under the seat's commit, readable or not, the clerk never calls
+  again for that seat (an unreadable one is a lost seat). It retries only after a sealed upstream error (non-2xx, receipt bit5) or a
+  refusal before sealing, at most three calls. The journal enforces this across restarts.
+- **The crank (A2-06).** `finding-clerk crank` (or `run --crank`) sends the permissionless instructions when they are due: `assign`
+  (case and review), `redesignate` (a seat still open when its phase ended; the third attested clerk right after a split),
+  `settle_attested`, `tally`, `callback`, `tally_review`, `close_case` (`crank.mjs` `nextActions` is the rule). It simulates before it
+  sends, sends each due action once, backs off after a refusal and stops at the operator's daily fee limit.
+
+2026-12-03 · clerk · the four rules above (Record v2, stored designation, one sealed answer per seat, the crank).
+
 ## §5 Sealed seat (program + clerk; fixed, vectors "case.seats", "refusals", "cherry_pick", "timing")
 ```
 salt      = sha256("FOF-SALT-2" ‖ domain ‖ program_id ‖ case ‖ u8 seat_code ‖ clerk ‖ secret[32])     seat codes 0..8 bench, 16..24 court

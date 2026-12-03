@@ -114,5 +114,7 @@ FOF_APOSTILLE_IDL=$run/apostille.json nohup node test/stack/lab.mjs relay --run 
 echo $! > $run/relay.pid
 cat > $run/env <<EOF
 export FOF_RPC=http://127.0.0.1:$rpc FOF_NOTARY_URL=http://127.0.0.1:$gwport FOF_APOSTILLE_IDL=$run/apostille.json FOF_CLERK_RUN=$run
+# the IDL copied next to the loaded .so (a run stays on one pair even when the program part rebuilds meanwhile)
+[[ -f $run/finding.json ]] && export FOF_FINDING_IDL=$run/finding.json
 EOF
 echo "run=$run"

@@ -43,12 +43,7 @@ try {
   const cl = { fc, ap, conn: court.conn, me: cheat.publicKey, o: { signer: cheat } };
   await tx.register(cl, { bond: 100_000_000n, providers: [1] });
   // only this clerk may be drawn: earlier lab clerks leave the roll (set_cap off) so the draw lands here
-  const roll = Buffer.from((await fc.info(fc.rollPda(1, 0))).data);
-  const total = roll.readUInt32LE(16);
-  for (let i = 0; i < total; i++) {
-    const k = new web3.PublicKey(roll.subarray(24 + 32 * i, 56 + 32 * i));
-    if (!k.equals(cheat.publicKey)) step('note: another clerk on the roll', { clerk: k.toBase58() });
-  }
+  for (const k of await court.roll(1)) if (k !== cheat.publicKey.toBase58()) step('note: another clerk on the roll', { clerk: k });
 
   const asker = court.key('asker'), cranker = court.key('cranker'), prover = court.key(`prover-${Date.now()}`);
   await court.fund(prover, 5);
@@ -89,7 +84,7 @@ try {
     const canon = canonicalResponse(r.status, r.bytes);
     const ans = readAnswer(t, canon, rec.options.length);
     const p = await waitPosted({ base: NOTARY, id: r.id, ap, notaryKey: r.notary });
-    await court.waitSlot(BigInt(p.view.receipt.after_slot) + 5n);
+    await court.waitSlot(BigInt(p.view.receipt.after_slot) + 17n); // POST_GAP of the quick build
     const sig = await tx.postSealed(cl, { caseKey: a.case, seat, secret, payload: encodePayload({ receipt: Buffer.from(p.view.receipt_hex, 'hex'), proof: p.view.proof.path.map(h => Buffer.from(h, 'hex')), response: canon }), notaryKey: r.notary, batchLog: p.batchLog, templateKey: c0.seats[seat].template, record: c0.record });
     posts.push(sig);
     step(`seat ${seat} posted${cheatIt ? ' (the later of two calls)' : ''}`, { letter: ans.letter, id: r.id, seq: p.view.seq, index: p.view.index, sig });

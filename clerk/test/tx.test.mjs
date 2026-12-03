@@ -14,6 +14,7 @@ import { IdlCoder } from '../lib/idl.mjs';
 import { b58encode } from '../lib/b58.mjs';
 import { Clerk } from '../lib/daemon.mjs';
 import { KeyVault } from '../lib/vault.mjs';
+import * as H from './helpers.mjs';
 
 const idl = loadFindingIdl();
 const coder = new IdlCoder(idl);
@@ -90,21 +91,30 @@ test('the daemon: a transaction that is not readable yet is not skipped (cursor 
   const me = web3.Keypair.generate();
   const caseKey = web3.Keypair.generate().publicKey.toBase58();
   let ready = false;
+  const Z = web3.PublicKey.default.toBase58();
+  const configKey = new FindingChain({ conn: new web3.Connection('http://127.0.0.1:1'), idl }).config.toBase58();
+  const cfg = H.zero('Config'); cfg.params.designated_slots = 750n; cfg.params.reveal_slots = 600n;
+  const configAccount = H.account('Config', cfg);
+  const caseAccount = H.account('Case', { ...H.zero('Case'), status: 1, mode: 0, n_options: 3, ask_slot: 990n, assigned_slot: 1000n, answer_end_slot: 9000n, designated_slots: 750n,
+    seats: [H.seat({ drawn: [me.publicKey.toBase58(), Z, Z], drawn_slot: 1000n }), H.seat({ drawn: [OTHER, Z, Z], drawn_slot: 1000n })] });
   const row = (signature, slot) => ({ signature, slot, err: null, memo: null, blockTime: null, confirmationStatus: 'confirmed' });
   const rpc = await mockRpc({
     getSignaturesForAddress: params => (params[1]?.until === 'sigB' ? [] : params[1]?.until === 'sigA' ? [row('sigB', 11)] : [row('sigB', 11), row('sigA', 10)]),
     getTransaction: params => (params[0] === 'sigA' ? { slot: 10, version: 1, transaction: { signatures: ['sigA'], message: { accountKeys: [PROGRAM] } }, meta: { err: null, logMessages: [], innerInstructions: [] } } : ready ? v1Tx({ caseKey, clerks: [me.publicKey.toBase58(), OTHER] }) : null),
-    getAccountInfo: () => ({ context: { slot: 1 }, value: null }),
+    // the Case the event points at: its stored designation names this clerk for seat 0 and another clerk for seat 1
+    getAccountInfo: params => { const d = params[0] === caseKey ? caseAccount : params[0] === configKey ? configAccount : null; return { context: { slot: 1 }, value: d ? { data: [d.toString('base64'), 'base64'], executable: false, lamports: 1, owner: PROGRAM, rentEpoch: 0, space: d.length } : null }; },
+    getSlot: () => 1005,
   });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fof-daemon-'));
-  const d = new Clerk({ rpc: rpc.url, signer: me, vault: new KeyVault(), notary: 'http://127.0.0.1:1', dataDir: dir, healthPort: 0, txTries: 2, txRetryMs: 5, log: () => {} });
+  const vault = new KeyVault(); vault.put('anthropic', Buffer.from('sk-ant-test-0000000000000000'));
+  const d = new Clerk({ rpc: rpc.url, signer: me, vault, notary: 'http://127.0.0.1:1', dataDir: dir, healthPort: 0, txTries: 2, txRetryMs: 5, log: () => {} });
   assert.equal(await d.pollOnce(), 1, 'sigA folded, sigB not readable yet');
   assert.equal(d.stats.cursor, 'sigA');
   assert.equal(d.jobs.size, 0);
   ready = true;
   assert.equal(await d.pollOnce(), 1);
   assert.equal(d.stats.cursor, 'sigB');
-  assert.deepEqual([...d.jobs.keys()], [`${caseKey}:0`], 'only the seat drawn for this clerk');
+  assert.deepEqual([...d.jobs.keys()], [`${caseKey}:0`], 'only the seat whose stored designation names this clerk');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cursor.json'), 'utf8')).cursor, 'sigB');
   assert.ok(rpc.calls.filter(c => c.method === 'getTransaction').every(c => c.params[1].maxSupportedTransactionVersion === 1 && c.params[1].encoding === 'json'));
   await new Promise(r => setTimeout(r, 100)); // the job fails on the mock (no Case account): an error state, not a crash

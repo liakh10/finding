@@ -35,7 +35,7 @@ try {
   const vault = new KeyVault();
   vault.put('anthropic', Buffer.from(fs.readFileSync(path.join(os.homedir(), '.config/anthropic/api_key'), 'utf8').trim()));
   const dataDir = path.join(run, `clerk-data-${Date.now()}`);
-  daemon = new Clerk({ rpc: RPC, signer: clerkKey, vault, notary: NOTARY, dataDir, healthPort: 5952, takeGap: 2, postGap: 4, pollMs: 1000, log: m => step('clerk', { m }) });
+  daemon = new Clerk({ rpc: RPC, signer: clerkKey, vault, notary: NOTARY, dataDir, healthPort: 5952, takeGap: 2, postGap: 16, lateTake: 24, pollMs: 1000, log: m => step('clerk', { m }) });
   const reg = await tx.register(daemon, { bond: 100_000_000n, providers: [1] });
   const k = await court.fc.readClerk(clerkKey.publicKey);
   assert.equal(k.status, 1); assert.ok(k.caps & 2);

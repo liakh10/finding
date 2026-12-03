@@ -43,7 +43,7 @@ try {
     await court.fund(kp, 20);
     const vault = new KeyVault();
     vault.put('anthropic', Buffer.from(key));
-    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: 'http://127.0.0.1:5951', dataDir: path.join(run, `att-data-${name}-${Date.now()}`), healthPort: 0, pollMs: 800, onUsage: book, caseFilter: k => wanted.has(k), log: () => {} });
+    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: 'http://127.0.0.1:5951', dataDir: path.join(run, `att-data-${name}-${Date.now()}`), healthPort: 0, pollMs: 800, lateTake: 24, onUsage: book, caseFilter: k => wanted.has(k), log: () => {} });
     await tx.register(d, { bond: 600_000_000n, providers: [1] });
     await d.start();
     daemons.push(d); clerks.push(kp.publicKey.toBase58());
@@ -60,7 +60,7 @@ try {
   }
   if (!a) throw new Error('the attested pair was never the two lab clerks (other clerks stay on the roll)');
   wanted.add(a.case.toBase58());
-  for (const d of daemons) d.enqueue(a.case.toBase58(), 0);
+  for (const d of daemons) d.enqueue(a.case.toBase58(), 0, 'attested');
   let st;
   for (let i = 0; i < 300; i++) {
     st = (await court.fc.readCase(a.case)).seats[0];

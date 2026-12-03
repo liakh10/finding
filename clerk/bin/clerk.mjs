@@ -5,10 +5,15 @@
 //   finding-clerk doctor                      checks: RPC, program, notary, Apostille registration, which provider keys are present
 //   finding-clerk register --bond <lamports> --providers anthropic,openai [--region <n>]
 //   finding-clerk run                         the daemon (health on 127.0.0.1:$FOF_HEALTH_PORT)
+//   finding-clerk run --crank                 the daemon and the crank in one process
+//   finding-clerk crank                       only the crank: the permissionless instructions that move cases along (assign, settle,
+//                                             tally, callback, review tally, close); holds no provider key, never answers a seat
 //   finding-clerk claim                       move earned seat fees to the clerk's owner
 //   finding-clerk top-up --amount <lamports>  add to the clerk's bond
 // Environment: FOF_RPC, FOF_WS_RPC, FOF_NOTARY_URL, FOF_APOSTILLE_TAB, FOF_KEYPAIR, FOF_DATA, FOF_HEALTH_PORT, FOF_MIN_SEAT_FEE (lamports),
-// FOF_MAX_SEATS_PER_DAY (your own cap: each seat is a model bill), and provider keys as
+// FOF_MAX_SEATS_PER_DAY (your own cap: each seat is a model bill), FOF_CRANK_KEYPAIR (default: the clerk key),
+// FOF_CRANK_MAX_LAMPORTS_PER_DAY (the crank's transaction fee limit, default 10,000,000), FOF_CRANK_CLOSE=0 (leave close_case to
+// others), and provider keys as
 // ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / XAI_API_KEY / OPENROUTER_API_KEY (or <NAME>_FILE). Keys go only to the notary's
 // pass-through (or the provider itself for attested seats); they are never logged, written or sent anywhere else.
 import fs from 'node:fs';
@@ -17,6 +22,8 @@ import path from 'node:path';
 import web3 from '@solana/web3.js';
 import { KeyVault, scrub } from '../lib/vault.mjs';
 import { Clerk } from '../lib/daemon.mjs';
+import { Crank } from '../lib/crank.mjs';
+import http from 'node:http';
 import { allTemplates } from '../lib/templates.mjs';
 import { PROVIDER_IDS } from '../lib/template.mjs';
 import * as tx from '../lib/txs.mjs';
@@ -38,6 +45,14 @@ function clerk(extra = {}) {
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
   return new Clerk({ rpc: RPC, wsRpc: env.FOF_WS_RPC, signer: loadSigner(), vault, notary: NOTARY, tab: env.FOF_APOSTILLE_TAB, dataDir: DATA, healthPort: Number(env.FOF_HEALTH_PORT || 5952), healthHost: env.FOF_HEALTH_HOST,
     minSeatFee: env.FOF_MIN_SEAT_FEE ? BigInt(env.FOF_MIN_SEAT_FEE) : 0n, maxSeatsPerDay: Number(env.FOF_MAX_SEATS_PER_DAY || 0), ...extra });
+}
+
+function crank() {
+  const kf = env.FOF_CRANK_KEYPAIR || KEYPAIR;
+  if (!fs.existsSync(kf)) throw new Error(`no crank key at ${kf}: run \`finding-clerk keygen\` or set FOF_CRANK_KEYPAIR`);
+  fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+  return new Crank({ rpc: RPC, wsRpc: env.FOF_WS_RPC, signer: web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(kf, 'utf8')))), dataDir: DATA,
+    maxLamportsPerDay: Number(env.FOF_CRANK_MAX_LAMPORTS_PER_DAY || 10_000_000), closeCases: env.FOF_CRANK_CLOSE !== '0' });
 }
 
 try {
@@ -65,6 +80,14 @@ try {
     const ids = providers.map(p => { if (!PROVIDER_IDS[p]) throw new Error(`unknown provider ${p}`); return PROVIDER_IDS[p]; });
     const c = clerk({ healthPort: 0 });
     out({ sigs: await tx.register(c, { bond: opt('bond'), providers: ids, owner: opt('owner', c.me.toBase58()), region: Number(opt('region', 0)) }), clerk: c.me.toBase58(), providers: ids });
+  } else if (cmd === 'crank') {
+    const k = crank();
+    const port = Number(env.FOF_HEALTH_PORT || 5952);
+    const health = port ? http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(k.status())); }).listen(port, env.FOF_HEALTH_HOST || '127.0.0.1') : null;
+    await k.start();
+    console.error(`[crank] ${k.me.toBase58()} on ${RPC}; fee limit ${k.o.maxLamportsPerDay} lamports a day${port ? `; health http://127.0.0.1:${port}` : ''}`);
+    const stop = async () => { health?.close(); await k.stop(); process.exit(0); };
+    process.on('SIGINT', stop); process.on('SIGTERM', stop);
   } else if (cmd === 'top-up') {
     out({ sig: await tx.topUpBond(clerk({ healthPort: 0 }), { amount: opt('amount') }) });
   } else if (cmd === 'claim') {
@@ -73,12 +96,15 @@ try {
     const c = clerk();
     if (!c.o.vault.providers().length) throw new Error('no provider key in the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, ...)');
     if (!isLocal(RPC)) console.error('[clerk] note: a non-local RPC; this daemon sends transactions from the clerk key');
+    const k = argv.includes('--crank') ? crank() : null;
+    if (k) { const st = c.status.bind(c); c.status = () => ({ ...st(), crank: k.status() }); }
     await c.start();
-    console.error(`[clerk] ${c.me.toBase58()} serving ${c.o.vault.providers().join(', ')} through ${NOTARY}; health http://127.0.0.1:${c.o.healthPort}`);
-    const stop = async () => { await c.stop(); process.exit(0); };
+    if (k) await k.start();
+    console.error(`[clerk] ${c.me.toBase58()} serving ${c.o.vault.providers().join(', ')} through ${NOTARY}${k ? `; crank ${k.me.toBase58()}` : ''}; health http://127.0.0.1:${c.o.healthPort}`);
+    const stop = async () => { await k?.stop(); await c.stop(); process.exit(0); };
     process.on('SIGINT', stop); process.on('SIGTERM', stop);
   } else {
-    console.error('usage: finding-clerk keygen | templates | doctor | register --bond <lamports> --providers a,b | run | claim | top-up --amount <lamports>');
+    console.error('usage: finding-clerk keygen | templates | doctor | register --bond <lamports> --providers a,b | run [--crank] | crank | claim | top-up --amount <lamports>');
     process.exit(2);
   }
 } catch (e) { console.error(`[clerk] ${scrub(e.message)}`); process.exit(1); }

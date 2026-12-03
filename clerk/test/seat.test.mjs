@@ -79,8 +79,16 @@ test('sealed upstream error then success: retry allowed, the success is posted',
   await m.close();
 });
 
-test('unreadable answers are retried at most MAX_CALLS times, then the seat is given up', async () => {
-  const m = await mockNotary(['unreadable', 'unreadable', 'unreadable', 'ok:A']); const posts = []; const c = ctx(posts);
+test('a sealed 200 the program cannot read is never retried (A2-08): one call, the seat is given up, also after a restart', async () => {
+  const m = await mockNotary(['unreadable', 'ok:A']); const posts = []; const c = ctx(posts);
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'gave_up'); assert.equal(r.why, 'unreadable'); assert.equal(m.seen.length, 1); assert.equal(posts.length, 0);
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 1, 'the journal forbids a second call');
+  await m.close();
+});
+
+test('sealed upstream errors are retried at most MAX_CALLS times, then the seat is given up', async () => {
+  const m = await mockNotary(['error529', 'error529', 'error529', 'ok:A']); const posts = []; const c = ctx(posts); c.retryMs = 5;
   const r = await runSealedSeat(seat(m.url), c);
   assert.equal(r.state, 'gave_up'); assert.equal(m.seen.length, MAX_CALLS); assert.equal(posts.length, 0);
   await m.close();
@@ -121,7 +129,7 @@ test('a notary refusal before sealing (429) is retried; a request commit mismatc
 });
 
 test('salt v2: take_seat goes on chain once, before the first call; a refused take gives the seat up without a call', async () => {
-  let m = await mockNotary(['error529', 'ok:A']); const posts = []; let c = ctx(posts);
+  let m = await mockNotary(['error529', 'ok:A']); const posts = []; let c = ctx(posts); c.retryMs = 5;
   const takes = [];
   c.take = async h => { takes.push({ h: h.toString('hex'), calls: m.seen.length }); return 'take-sig'; };
   const r = await runSealedSeat(seat(m.url), c);

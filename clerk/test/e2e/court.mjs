@@ -8,6 +8,8 @@ import { FindingChain } from '../../lib/finding.mjs';
 import { loadTemplate } from '../../lib/templates.mjs';
 import { recordBytes, promptBytes, b58decode } from '../../lib/case.mjs';
 import { jsonEscape } from '../../lib/template.mjs';
+import { IdlCoder } from '../../lib/idl.mjs';
+import { ROLL_KEYS_AT } from '../../lib/draw.mjs';
 
 const { Connection, Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -36,7 +38,7 @@ export class Court {
   ix(name, args, accounts) { return this.fc.ix(name, args, accounts); }
 
   /** config + lab params, templates, bench `benchId` of the given templates, roll page 0 of provider 1 */
-  async setup({ templates = ['anthropic-messages-claude-haiku-5-5', 'anthropic-chat-claude-haiku-5-5'], benchId = 1, seatFee = 2_000_000n, params = {}, mode = 0, minSeats = null, name = 'Lab Bench of Two' } = {}) {
+  async setup({ templates = ['anthropic-messages-claude-haiku-5-5', 'anthropic-chat-claude-haiku-5-5'], benchId = 1, seatFee = 2_000_000n, params = {}, mode = 0, minSeats = null, name = 'Lab Bench of Two', reviewBench = NO_BENCH } = {}) {
     const fc = this.fc, admin = this.admin;
     await this.fund(admin, 100);
     let cfg = await fc.readConfig();
@@ -70,7 +72,7 @@ export class Court {
     let b = await fc.decoded('Bench', bk);
     if (!b) {
       const n = this.templateKeys.length;
-      const ixn = this.ix('propose_bench', { id: benchId, name: Buffer.from(name), weights: Array(n).fill(1), fees: Array(n).fill(seatFee), min_grade: 0, mode, min_seats: minSeats ?? n, require_witnessed: false, review_bench: NO_BENCH },
+      const ixn = this.ix('propose_bench', { id: benchId, name: Buffer.from(name), weights: Array(n).fill(1), fees: Array(n).fill(seatFee), min_grade: 0, mode, min_seats: minSeats ?? n, require_witnessed: false, review_bench: reviewBench },
         { admin: admin.publicKey, config: fc.config, bench: bk, system_program: SystemProgram.programId });
       ixn.keys.push(...this.templateKeys.map(k => ({ pubkey: k, isSigner: false, isWritable: true })));
       await this.send([ixn], [admin]);
@@ -83,7 +85,7 @@ export class Court {
   }
 
   /** the asker writes the Record and states a case; returns {case, record, prompt} */
-  async ask({ asker, payer = asker, nonce, question, options, record = '', standard = 0, answerSlots = 6000n, reviewSlots = 0n }) {
+  async ask({ asker, payer = asker, nonce, question, options, record = '', standard = 0, answerSlots = 6000n, reviewSlots = 0n, reviewBench = null }) {
     const fc = this.fc;
     await this.fund(payer, 20);
     const rec = fc.recordPda(asker.publicKey, nonce), caseKey = fc.casePda(asker.publicKey, nonce);
@@ -99,7 +101,7 @@ export class Court {
     }
     if (!(await fc.readRecord(rec)).prepared) throw new Error('prepare_record did not finish');
     const sig = await this.send([this.ix('ask', { nonce: BigInt(nonce), bench_id: this.benchId, standard, answer_slots: BigInt(answerSlots), review_slots: BigInt(reviewSlots), callback: null },
-      { payer: payer.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(this.benchId), review_bench: null, record: rec, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })],
+      { payer: payer.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(this.benchId), review_bench: reviewBench === null ? null : fc.benchPda(reviewBench), record: rec, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })],
       [payer, asker].filter((k, i, a) => a.findIndex(x => x.publicKey.equals(k.publicKey)) === i), { cu: 600_000 });
     return { case: caseKey, record: rec, prompt, sig };
   }
@@ -130,11 +132,47 @@ export class Court {
     if (!k || k.roll_pos[provider] === 0xffffffff) return null;
     const page = Buffer.from((await fc.info(fc.rollPda(provider, 0))).data);
     const total = page.readUInt32LE(16);
-    const last = new PublicKey(page.subarray(24 + 32 * (total - 1), 56 + 32 * (total - 1)));
+    const last = new PublicKey(page.subarray(ROLL_KEYS_AT + 32 * (total - 1), ROLL_KEYS_AT + 32 * total));
     const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
     ixn.keys.push({ pubkey: fc.rollPda(provider, 0), isSigner: false, isWritable: true });
     if (!last.equals(kp.publicKey)) ixn.keys.push({ pubkey: fc.clerkPda(last), isSigner: false, isWritable: true });
-    return this.send([ixn], [kp]);
+    try { return await this.send([ixn], [kp]); } catch (e) {
+      // a clerk that may no longer answer (a proven cheat, a low bond, exiting) is removed by anyone: prune_clerk, same remaining accounts
+      if (!fc.has('prune_clerk')) throw e;
+      const px = this.ix('prune_clerk', { provider }, { config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
+      px.keys.push(...ixn.keys.slice(-(last.equals(kp.publicKey) ? 1 : 2)));
+      return this.send([px], [this.admin]);
+    }
+  }
+  /** the keys on a provider's roll (page 0) */
+  async roll(provider = 1) {
+    const a = await this.fc.info(this.fc.rollPda(provider, 0));
+    if (!a) return [];
+    const d = Buffer.from(a.data), total = d.readUInt32LE(16);
+    return Array.from({ length: Math.min(total, 256) }, (_, i) => new PublicKey(d.subarray(ROLL_KEYS_AT + 32 * i, ROLL_KEYS_AT + 32 * (i + 1))).toBase58());
+  }
+  /** anyone sends a tallied, still provisional finding to the Full Court (deposit = the court's seat fees + the stake + two cranks) */
+  async requestReview(caseKey, reviewer) {
+    const fc = this.fc, c = await fc.readCase(caseKey);
+    return this.send([this.ix('request_review', {}, { reviewer: reviewer.publicKey, config: fc.config, case: caseKey, finding: fc.findingPda(caseKey), court_bench: fc.benchPda(c.review_bench), review: fc.reviewPda(caseKey), slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [reviewer], { cu: 400_000 });
+  }
+  /** the example consumer (program/programs/finding-consumer): a bounty whose PDA states a case by CPI with a callback to on_finding */
+  async consumerAsk({ creator, id, benchId, question, options, record = '', answerSlots = 6000n }) {
+    const fc = this.fc;
+    const cidl = JSON.parse(fs.readFileSync(process.env.FOF_CONSUMER_IDL || new URL('../../../program/idl/finding_consumer.json', import.meta.url), 'utf8'));
+    const cc = new IdlCoder(cidl), CID = new PublicKey(cidl.address);
+    const cix = (name, args, accounts) => { const { data, keys } = cc.instruction(name, args, accounts); return new web3.TransactionInstruction({ programId: CID, data: Buffer.from(data), keys: keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) }); };
+    const idb = Buffer.alloc(8); idb.writeBigUInt64LE(BigInt(id));
+    const bounty = PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), idb], CID)[0];
+    const rec = fc.recordPda(bounty, id), caseKey = fc.casePda(bounty, id);
+    const raw = recordBytes({ question, options, record }), esc = jsonEscape(promptBytes({ caseKey, question, options, record }));
+    const common = { creator: creator.publicKey, bounty, config: fc.config, record: rec, finding_program: fc.program, system_program: SystemProgram.programId };
+    await this.send([cix('open_bounty', { id: BigInt(id), hunter: creator.publicKey, pay_option: 0, lamports: 10_000_000n, raw_len: raw.length, prompt_len: esc.length }, common)], [creator]);
+    for (let o = 0; o < raw.length; o += 800) await this.send([cix('write', { offset: o, bytes: raw.subarray(o, o + 800) }, common)], [creator]);
+    for (let i = 0; i < 64 && !(await fc.readRecord(rec)).prepared; i++) await this.send([cix('prepare', { max_bytes: 4096 }, common)], [creator], { cu: 1_400_000 });
+    const sig = await this.send([cix('ask', { bench_id: benchId, standard: 0, answer_slots: BigInt(answerSlots), review_slots: 0n, with_callback: true },
+      { ...common, bench: fc.benchPda(benchId), case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), slot_hashes: SLOT_HASHES })], [creator], { cu: 1_000_000 });
+    return { case: caseKey, bounty, consumer: CID, sig };
   }
   finding(caseKey) { return this.fc.decoded('Finding', this.fc.findingPda(caseKey)); }
   async events(sig) { let t = null; for (let i = 0; i < 20 && !t; i++) { t = await this.fc.tx(sig).catch(() => null); if (!t) await sleep(250); } return this.fc.eventsOf(t); }

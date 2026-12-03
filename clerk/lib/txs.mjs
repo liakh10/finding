@@ -5,7 +5,7 @@ import { chunks } from './payload.mjs';
 import { SYSVAR_INSTRUCTIONS, SYSVAR_SLOT_HASHES } from './finding.mjs';
 
 const { PublicKey, SystemProgram } = web3;
-const ROLL_PAGE = 256;
+import { ROLL_PAGE, ROLL_TOTAL_AT } from './draw.mjs';
 
 function common(cl, caseKey, seat = 0) {
   const fc = cl.fc, me = cl.me, c = new PublicKey(caseKey);
@@ -24,7 +24,7 @@ async function rollPages(cl, provider) {
   const p0 = fc.rollPda(provider, 0);
   const a = await fc.info(p0);
   if (!a) return [];
-  const total = Buffer.from(a.data).readUInt32LE(16);
+  const total = Buffer.from(a.data).readUInt32LE(ROLL_TOTAL_AT);
   const pages = Math.max(1, Math.ceil(total / ROLL_PAGE));
   return Array.from({ length: Math.min(pages, 16) }, (_, i) => fc.rollPda(provider, i));
 }
@@ -33,7 +33,7 @@ const withRemaining = (ixn, keys) => { ixn.keys.push(...keys); return ixn; };
 /** take_seat(seat, salt_hash) with the provider's roll pages; returns {sig, slot} (the slot the Take landed in) */
 export async function takeSeat(cl, { caseKey, seat, saltHash, provider, review = null }) {
   const acc = { ...common(cl, caseKey, seat), review };
-  const ixn = withRemaining(cl.fc.ix('take_seat', { seat, salt_hash: saltHash }, acc), (await rollPages(cl, provider)).map(ro));
+  const ixn = cl.fc.ix('take_seat', { seat, salt_hash: saltHash }, acc); // the stored designation is checked: no roll pages (A2-01)
   const sig = await cl.fc.send([ixn], [cl.o.signer]);
   const t = await cl.fc.decoded('Take', acc.take).catch(() => null);
   return { sig, slot: t ? BigInt(t.slot) : BigInt(await cl.conn.getSlot('confirmed')) };
@@ -50,8 +50,7 @@ export async function postSealed(cl, { caseKey, seat, secret, payload, notaryKey
   return fc.send([fc.ix('post_sealed_answer', { seat, secret }, acc)], [signer], { cu: 1_400_000 });
 }
 export async function commitAttested(cl, { caseKey, seat, commit, provider }) {
-  const ixn = withRemaining(cl.fc.ix('commit_attested', { seat, commit }, common(cl, caseKey, seat)), (await rollPages(cl, provider)).map(ro));
-  return cl.fc.send([ixn], [cl.o.signer]);
+  return cl.fc.send([cl.fc.ix('commit_attested', { seat, commit }, common(cl, caseKey, seat))], [cl.o.signer]);
 }
 export async function revealAttested(cl, { caseKey, seat, option, reasonsHash, nonce }) {
   return cl.fc.send([cl.fc.ix('reveal_attested', { seat, option, reasons_hash: reasonsHash, nonce }, common(cl, caseKey, seat))], [cl.o.signer]);
@@ -63,7 +62,7 @@ export async function claim(cl) {
 /** register_clerk(owner, bond, region), then set_cap(provider, on) per provider (roll page 0 and the last page as remaining) */
 export async function register(cl, { bond, providers, owner = cl.me, region = 0 }) {
   const fc = cl.fc, sigs = [];
-  if (!(await fc.readClerk(cl.me))) sigs.push(await fc.send([fc.ix('register_clerk', { owner: new PublicKey(owner), bond: BigInt(bond), region }, common(cl, PublicKey.default))], [cl.o.signer]));
+  if (!(await fc.readClerk(cl.me))) sigs.push(await fc.send([fc.ix('register_clerk', { owner: new PublicKey(owner), bond: BigInt(bond), region }, { ...common(cl, PublicKey.default), owner_account: new PublicKey(owner) })], [cl.o.signer]));
   for (const p of providers) {
     const pages = await rollPages(cl, p);
     if (!pages.length) throw new Error(`provider ${p} has no roll yet (open_roll page 0 first)`);

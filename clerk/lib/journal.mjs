@@ -21,7 +21,7 @@ export class Journal {
    * What the seat's history allows next:
    *  - 'post'   : a readable sealed answer exists (its receipt id): post that one, never call again
    *  - 'lookup' : a call was sent and its outcome is unknown (crash or lost answer): only look its receipt up by id; no new call
-   *  - 'call'   : nothing sealed yet that could count (no call, or only sealed upstream errors / unreadable answers)
+   *  - 'call'   : nothing sealed yet that could count (no call, or only sealed upstream errors and refusals before sealing)
    *  - 'done' / 'gave_up'
    */
   next(caseKey, seat) {
@@ -30,6 +30,8 @@ export class Journal {
     if (es.some(e => e.kind === 'gave_up')) return { action: 'gave_up' };
     const readable = es.find(e => e.kind === 'answer' && e.readable);
     if (readable) return { action: 'post', entry: readable };
+    // audit2 A2-08: a sealed 2xx answer the program cannot read ends the seat for this clerk (no second sealed answer, ever)
+    if (es.some(e => e.kind === 'answer' && !e.readable && e.id && e.status >= 200 && e.status < 300)) return { action: 'gave_up' };
     const calls = es.filter(e => e.kind === 'call');
     const outcomes = new Set(es.filter(e => e.kind === 'answer' || e.kind === 'not_sent').map(e => e.call));
     const open = calls.find(c => !outcomes.has(c.call));

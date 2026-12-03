@@ -16,10 +16,11 @@ import { matchTemplate, allTemplates } from './templates.mjs';
 import { encodePayload } from './payload.mjs';
 import { scrub } from './vault.mjs';
 import * as tx from './txs.mjs';
-import { designatedSealed, phaseOf } from './draw.mjs';
+import { designation, LATE_TAKE } from './draw.mjs';
 
 const { PublicKey } = web3;
 const S_OPEN = 0, S_COMMITTING = 5, MODE_ATTESTED = 2;
+const FINISHED = new Set(['posted', 'done', 'gave_up', 'closed', 'revealed', 'error', 'refused', 'no_key', 'fee_below_minimum', 'daily_cap', 'bond_below_attested', 'unreadable']);
 const PROVIDER_NAME = { 1: 'anthropic', 2: 'openai', 3: 'google', 4: 'xai', 5: 'openrouter' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /**
@@ -54,12 +55,12 @@ export async function waitNotaryClock(base, slot, timeoutMs = 300_000) {
 export class Clerk {
   /**
    * @param o {rpc, wsRpc?, signer (Keypair), vault, notary (base URL), tab?, dataDir, findingIdl?, apostilleIdl?, healthPort?, log,
-   *           claimEverySlots, pollMs, takeGap/postGap (slots, FF-22/23), caseFilter (case => bool: lab runs answer only chosen cases),
+   *           claimEverySlots, pollMs, takeGap/postGap/lateTake (slots: the program's floors), caseFilter (case => bool: lab runs answer only chosen cases),
    *           minSeatFee (lamports: seats below it are left), maxSeatsPerDay (the operator's daily cap; each seat is a model bill),
    *           onUsage (attested calls: (template, usage) => void)}
    */
   constructor(o) {
-    this.o = { pollMs: 2000, claimEverySlots: 9000, answerOpen: false, takeGap: 64, postGap: 128, ...o };
+    this.o = { pollMs: 2000, claimEverySlots: 9000, takeGap: 64, postGap: 128, lateTake: LATE_TAKE, ...o };
     this.conn = new web3.Connection(o.rpc, { commitment: 'confirmed', wsEndpoint: o.wsRpc });
     this.fc = new FindingChain({ conn: this.conn, ...(o.findingIdl ? { idl: o.findingIdl } : {}) });
     this.ap = new ApostilleChain({ conn: this.conn, ...(o.apostilleIdl ? { idl: o.apostilleIdl } : {}) });
@@ -131,48 +132,48 @@ export class Clerk {
     return true;
   }
   async onEvent({ name, data }) {
-    if (name === 'SeatsAssigned') {
+    // assign fixes each seat's first clerk(s), redesignate the next phase's (or the third attested clerk); a settle may open a third round
+    if ((name === 'SeatsAssigned' || name === 'SeatRedesignated' || name === 'AttestedSettled') && data.case) {
       const caseKey = new PublicKey(data.case).toBase58();
-      const court = !!data.court;
-      const clerks = (data.clerks || []).map(k => new PublicKey(k).toBase58());
-      this.track(caseKey, court);
-      clerks.forEach((k, i) => { if (k === this.me.toBase58()) this.enqueue(caseKey, (court ? 16 : 0) + i); });
-      // attested seats draw two clerks; the event names the first, the Case holds both (drawn[0..2])
-      if (!court) {
-        const c = await this.fc.readCase(new PublicKey(caseKey)).catch(() => null);
-        c?.seats.forEach((s, i) => { if (s.drawn.some(k => new PublicKey(k).equals(this.me))) this.enqueue(caseKey, i); });
-      }
+      this.track(caseKey, !!data.court);
+      await this.look(caseKey, !!data.court);
     }
   }
-  /** open cases are watched for later phases: when a seat is still open after a phase, the next phase's clerk may be this one (FF-07) */
+  /** open cases are watched: a later phase (redesignate) may name this clerk for a seat that is still open */
   track(caseKey, court) {
     const k = `${caseKey}:${court ? 1 : 0}`;
     if (this.watch.has(k)) return;
     this.watch.set(k, { caseKey, court, next: 0n });
     if (this.watch.size > 5000) this.watch.delete(this.watch.keys().next().value);
   }
-  /** for every watched case whose next phase began: is this clerk the phase's designated clerk for a seat that is still open? */
+  /**
+   * Reads a case (and its review for Full Court seats) and takes every seat whose STORED designation names this clerk now
+   * (draw.mjs `designation`): sealed for the phase's clerk, attested for the phase's pair or the third clerk after a split.
+   * Returns false when the case is no longer open (stop watching).
+   */
+  async look(caseKey, court, slot = null) {
+    slot = BigInt(slot ?? await this.conn.getSlot('confirmed'));
+    const c = await this.fc.readCase(new PublicKey(caseKey)).catch(() => null);
+    const holder = court ? await this.fc.readReview(this.fc.reviewPda(caseKey)).catch(() => null) : c;
+    if (!c || !holder || holder.status !== 1) return false;
+    const params = await this.params();
+    holder.seats.forEach((st, i) => {
+      const code = (court ? 16 : 0) + i;
+      if (!this.providerKeyFor(st.provider)) return;
+      const kind = designation({ me: this.me.toBase58(), slot, c, holder, st, court, designatedSlots: params.designated_slots, lateTake: this.o.lateTake });
+      if (kind) this.enqueue(caseKey, code, kind);
+    });
+    return slot <= BigInt(holder.answer_end_slot) + BigInt(c.reveal_slots ?? params.reveal_slots) + BigInt(c.designated_slots ?? params.designated_slots);
+  }
+  /** the backstop for missed events: every watched case is looked at once per phase length */
   async checkPhases(slot) {
     if (!this.watch.size) return;
-    const d = BigInt((await this.params()).designated_slots);
+    slot = BigInt(slot);
+    const d = BigInt((await this.params()).designated_slots) > 0n ? BigInt((await this.params()).designated_slots) : 1n;
     for (const [k, w] of [...this.watch]) {
-      if (BigInt(slot) < w.next) continue;
-      const c = await this.fc.readCase(new PublicKey(w.caseKey)).catch(() => null);
-      const holder = w.court ? await this.fc.readReview(this.fc.reviewPda(w.caseKey)).catch(() => null) : c;
-      if (!c || !holder || holder.status !== 1 || BigInt(slot) > BigInt(holder.answer_end_slot) || (holder.mode ?? c.mode) === MODE_ATTESTED || !BigInt(holder.assigned_slot)) {
-        if (!holder || holder.status !== 1 || BigInt(slot) > BigInt(holder.answer_end_slot ?? 0)) this.watch.delete(k);
-        else w.next = BigInt(slot) + d;
-        continue;
-      }
-      const phase = phaseOf(slot, holder.assigned_slot, d);
-      w.next = BigInt(holder.assigned_slot) + (phase + 1n) * d;
-      if (phase === 0n) continue; // phase 0 comes from the SeatsAssigned event
-      for (const [i, st] of holder.seats.entries()) {
-        const code = (w.court ? 16 : 0) + i;
-        if (st.status !== S_OPEN || this.jobs.has(`${w.caseKey}:${code}`) || !this.providerKeyFor(st.provider)) continue;
-        const who = await designatedSealed(this.fc, { seed: holder.seed, caseKey: w.caseKey, seat: code, provider: st.provider, phase }).catch(() => null);
-        if (who && who.equals(this.me)) { this.log(`seat ${w.caseKey}/${code}: designated in phase ${phase}`); this.enqueue(w.caseKey, code); }
-      }
+      if (slot < w.next) continue;
+      if (!(await this.look(w.caseKey, w.court, slot))) { this.watch.delete(k); continue; }
+      w.next = slot + d;
     }
   }
   providerKeyFor(providerId) { const name = PROVIDER_NAME[providerId]; return !!name && this.o.vault.has(name); }
@@ -180,11 +181,12 @@ export class Clerk {
     if (!this.cfg || Date.now() - this.cfgAt > 60_000) { this.cfg = await this.fc.readConfig(); this.cfgAt = Date.now(); }
     return this.cfg.params;
   }
-  enqueue(caseKey, seat) {
-    const k = `${caseKey}:${seat}`;
+  /** kind 'sealed' (through a notary) or 'attested' (commit and reveal); one job per (case, seat, kind) */
+  enqueue(caseKey, seat, kind = 'sealed') {
+    const k = `${caseKey}:${seat}${kind === 'attested' ? ':a' : ''}`;
     if (this.jobs.has(k) || (this.o.caseFilter && !this.o.caseFilter(caseKey))) return;
-    if (this.jobs.size > 5000) for (const [jk, j] of this.jobs) { if (['posted', 'done', 'gave_up', 'closed', 'revealed', 'error', 'refused', 'no_key', 'fee_below_minimum', 'daily_cap'].includes(j.state)) this.jobs.delete(jk); if (this.jobs.size <= 2500) break; }
-    this.jobs.set(k, { state: 'queued', caseKey, seat });
+    if (this.jobs.size > 5000) for (const [jk, j] of this.jobs) { if (FINISHED.has(j.state)) this.jobs.delete(jk); if (this.jobs.size <= 2500) break; }
+    this.jobs.set(k, { state: 'queued', caseKey, seat, kind });
     this.stats.seats++;
     this.runJob(k).catch(e => { this.jobs.get(k).state = 'error'; this.fail(e); });
   }
@@ -213,7 +215,7 @@ export class Clerk {
     if (this.o.minSeatFee && BigInt(L.st.fee) < BigInt(this.o.minSeatFee)) { job.state = 'fee_below_minimum'; return; }
     if (this.o.maxSeatsPerDay && !this.spendSeat()) { job.state = 'daily_cap'; this.log(`seat ${caseKey}/${seat}: the daily cap of ${this.o.maxSeatsPerDay} seats is reached`); return; }
     const s = { caseKey, seat, template: L.template, prompt: L.prompt, nOptions: L.nOptions, notary: this.o.notary, tab: this.o.tab, clerk: this.me };
-    if (L.st.status === S_OPEN && L.mode !== MODE_ATTESTED) {
+    if (job.kind !== 'attested' && L.st.status === S_OPEN && L.mode !== MODE_ATTESTED) {
       job.state = 'sealing';
       this.domain ??= Buffer.from((await this.fc.readConfig()).domain);
       const secret = seatSecret(this.o.signer.secretKey, caseKey, seat);
@@ -229,7 +231,10 @@ export class Clerk {
       if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); } else this.stats.gave_up++;
       return;
     }
-    if (L.st.status === S_OPEN || L.st.status === S_COMMITTING) {
+    if (job.kind === 'attested' && (L.st.status === S_OPEN || L.st.status === S_COMMITTING)) {
+      // the attested bond is checked before any model call (commit_attested refuses a lower bond)
+      const k = await this.fc.readClerk(this.me);
+      if (!k || BigInt(k.bond) < BigInt((await this.params()).clerk_bond_attested)) { job.state = 'bond_below_attested'; return; }
       job.state = 'attested_commit'; this.stats.attested++;
       const r = await attestedCommitPhase(s, { journal: this.journal, vault: this.o.vault, onUsage: this.o.onUsage, commit: commit => tx.commitAttested(this, { caseKey, seat, commit, provider: L.st.provider }) });
       job.state = r.state;

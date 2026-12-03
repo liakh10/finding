@@ -39,6 +39,23 @@ with `image/build.lock.json`.
 | `FOF_MIN_SEAT_FEE`, `FOF_MAX_SEATS_PER_DAY` | leave seats that pay less than this many lamports; your own daily cap on seats (each seat is a model bill) |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY` | provider keys (or `<NAME>_FILE`) |
 
+## The crank
+Cases move along through instructions anyone may send: `assign`, `settle_attested`, `tally`, `callback`, the review's `assign` and
+`tally_review`, and `close_case`. The crank sends them when they are due. It follows the program's events, reads each open case by
+address, simulates before it sends, never sends the same action twice at once, and stops at your daily fee limit. Most cranks pay the
+sender a small fee from the case's escrow. The crank holds no provider key and never answers a seat.
+
+```sh
+finding-clerk run --crank      # the clerk and the crank in one process
+finding-clerk crank            # only the crank
+```
+
+| env | meaning |
+|---|---|
+| `FOF_CRANK_KEYPAIR` | the key that signs and pays for cranks (default: the clerk key) |
+| `FOF_CRANK_MAX_LAMPORTS_PER_DAY` | transaction fee limit for a day (default 10,000,000) |
+| `FOF_CRANK_CLOSE=0` | leave `close_case` to others |
+
 ## What happens to your keys
 - Each provider key is read once and the environment variable is deleted. In memory the key stays masked (XOR with a random pad)
   and is unmasked only while one request's headers are built.
@@ -50,9 +67,10 @@ with `image/build.lock.json`.
 - **One commit per seat.** The salt is derived from the cluster, the program, the case, the seat, the clerk and a secret only the
   clerk holds. The clerk puts its hash on chain with `take_seat` before the first call, so every call for that seat has the same
   request commit.
-- **No lucky draws.** The journal records every call before it is sent. After an answer the program could count, the clerk never calls
-  again. A call whose answer was lost is looked up by its receipt id, or the seat is left. The clerk retries only after a sealed
-  upstream error or an answer the program cannot read. It never streams and never publishes a seat call early.
+- **No lucky draws.** The journal records every call before it is sent. After any sealed answer with status 200, readable or not,
+  the clerk never calls again: a second sealed answer under the seat's commit would let anyone void the seat. A call whose answer
+  was lost is looked up by its receipt id, or the seat is left. The clerk retries only after a sealed upstream error (never
+  evidence) or a refusal before sealing. It never streams and never publishes a seat call early.
 - **Checked before spent.** Every answer is read with the program's own checks (`lib/template.mjs` `readAnswer`) before any
   transaction is sent.
 - **Attested seats.** In attested mode the same template goes straight to the provider. The random 32-byte nonce is written to the

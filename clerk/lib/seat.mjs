@@ -1,8 +1,9 @@
 // One sealed seat, start to finish (SPEC §6, CONTRACT §5 client side, audit FF-01/FF-03 clerk halves):
 //   journal says what is allowed → (call the notary with the derived salt, journalled before it is sent) → read the answer with the
 //   program's own checks → wait until the receipt's batch is on chain → hand {receipt, proof, response} to the poster.
-// Retry policy (FF-03): a new call only when every earlier call ended in a sealed upstream error or an unreadable answer; a call whose
-// outcome is unknown (crash, lost answer, no receipt id) is looked up by its id or the seat is given up, never called again.
+// Retry policy (FF-03, audit2 A2-08): a new call only when every earlier call ended in a sealed upstream error (non-2xx, receipt
+// flag bit5: never evidence) or was refused before sealing. After ANY sealed 2xx answer, readable or not, the clerk never calls
+// again. A call whose outcome is unknown (crash, lost answer, no receipt id) is looked up by its id or the seat is given up.
 import { canonicalResponse, responseCommit, requestCommit, readAnswer, AnswerError, replyText } from './template.mjs';
 import { notaryCall, receiptView, waitPosted } from './apostille.mjs';
 import { scrub } from './vault.mjs';
@@ -43,7 +44,7 @@ export async function runSealedSeat(s, ctx) {
     // FF-22: the call's after_slot (the notary's clock reading) must be at least take_gap slots after the take
     const taken = journal.read(s.caseKey, s.seat).find(e => e.kind === 'taken');
     if (taken?.slot && ctx.waitNotaryClock) await ctx.waitNotaryClock(s.notary, BigInt(taken.slot) + BigInt(ctx.takeGap ?? 64) + 1n);
-    if (next.attempts >= MAX_CALLS) { J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors or unreadable answers` }); return { state: 'gave_up' }; }
+    if (next.attempts >= MAX_CALLS) { J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors` }); return { state: 'gave_up' }; }
     const call = next.attempts + 1;
     J({ kind: 'call', call, notary: s.notary, template: s.template.id, request_commit: hex(rc) });
     let r;
@@ -60,7 +61,7 @@ export async function runSealedSeat(s, ctx) {
       J({ kind: 'not_sent', call, status: r.status, error: r.error || null });
       log(`seat ${s.caseKey}/${s.seat}: the notary refused the call (${r.status} ${r.error || ''})`);
       if (r.status === 401 || r.status === 402 || r.status === 400) { J({ kind: 'gave_up', call, why: `notary refused ${r.status}` }); return { state: 'refused', status: r.status }; }
-      await new Promise(res => setTimeout(res, 2000 * call));
+      await new Promise(res => setTimeout(res, (ctx.retryMs ?? 2000) * call));
       continue;
     }
     if (r.requestCommit !== hex(rc)) {
@@ -79,7 +80,13 @@ export async function runSealedSeat(s, ctx) {
     J({ kind: 'answer', call, id: r.id, notary_key: r.notary, status: r.status, readable: !!a, why, letter: a?.letter ?? null, response_b64: canon.toString('base64') });
     if (a) return postEntry(s, ctx, journal.next(s.caseKey, s.seat).entry);
     log(`seat ${s.caseKey}/${s.seat}: call ${call} sealed but not countable (${r.status} ${why})`);
-    await new Promise(res => setTimeout(res, 1500 * call));
+    if (r.status >= 200 && r.status < 300) {
+      // audit2 A2-08: a sealed 200 is the seat's one answer even when the program cannot read it. A second call would leave two
+      // sealed answers under one commit, and anyone could then void the counted seat. The seat stays without this clerk's vote.
+      J({ kind: 'gave_up', call, id: r.id, why: `a sealed ${r.status} answer the program cannot read (${why}): never called again (A2-08)` });
+      return { state: 'gave_up', why: 'unreadable' };
+    }
+    await new Promise(res => setTimeout(res, (ctx.retryMs ?? 1500) * call));
   }
   J({ kind: 'gave_up', why: 'loop guard' });
   return { state: 'gave_up' };

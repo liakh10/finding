@@ -1,27 +1,52 @@
-// Who is designated for a sealed seat in a phase (program lib.rs designated_sealed, bytes.rs draw; audit FF-06/FF-07): the seed is fixed
-// at assign, each phase of `designated_slots` names one clerk of the provider's roll:
-//   index = u64_le(sha256(seed ‖ case ‖ u8 seat_code ‖ u8 k)[0..8]) mod total,   k = phase mod 64
-// The roll is read by address (page 0 holds the total; 256 keys per page). No account scans.
-import { createHash } from 'node:crypto';
+// Who may answer a seat now (audit2 A2-01): the designation is FIXED ON CHAIN by `assign` and, phase after phase, by the permissionless
+// `redesignate` (Seat.drawn, Seat.phase, Seat.drawn_slot; a phase lasts Case.designated_slots). The clerk never draws for itself: it
+// reads the stored designation. `designation` is the pure rule the daemon applies; the roll helpers read a provider's roll by address.
 import web3 from '@solana/web3.js';
 
-export const ROLL_PAGE = 256, ROLL_TOTAL_AT = 16, ROLL_KEYS_AT = 24;
-export function draw(seed, caseKey32, seat, k, len) {
-  const h = createHash('sha256').update(Buffer.from(seed)).update(Buffer.from(caseKey32)).update(Buffer.from([seat & 0xff, k & 0xff])).digest();
-  return Number(h.readBigUInt64LE(0) % BigInt(len));
-}
-export const phaseOf = (slot, assignedSlot, designatedSlots) => (BigInt(slot) - BigInt(assignedSlot)) / (BigInt(designatedSlots) > 0n ? BigInt(designatedSlots) : 1n);
+export const ROLL_PAGE = 256, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32;
+export const S_OPEN = 0, S_COMMITTING = 5, MODE_SEALED_OR_ATTESTED = 1, MODE_ATTESTED = 2;
+/** take_seat is refused this close to the end of the window (program floors::LATE_TAKE = 64 + 600 + 128) */
+export const LATE_TAKE = 792;
+const ZERO = web3.PublicKey.default.toBase58();
+const b58 = k => new web3.PublicKey(k).toBase58();
+const B = v => BigInt(v ?? 0);
 
-/** the clerk key designated for (case, seat code) in `phase`, or null when the provider's roll is empty */
-export async function designatedSealed(fc, { seed, caseKey, seat, provider, phase }) {
-  const p0 = await fc.info(fc.rollPda(provider, 0));
-  if (!p0) return null;
-  const total = Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT);
-  if (!total) return null;
-  const i = draw(seed, new web3.PublicKey(caseKey).toBytes(), seat, Number(BigInt(phase) % 64n), total);
-  const page = Math.floor(i / ROLL_PAGE);
-  const acc = page === 0 ? p0 : await fc.info(fc.rollPda(provider, page));
-  if (!acc) return null;
-  const at = ROLL_KEYS_AT + 32 * (i % ROLL_PAGE);
-  return new web3.PublicKey(Buffer.from(acc.data).subarray(at, at + 32));
+/**
+ * 'sealed' | 'attested' | null: what this clerk (`me`, base58) may do on a seat at `slot`.
+ *   sealed    the phase's clerk (drawn[0]) of an open seat, inside its phase, early enough to post (LATE_TAKE)
+ *   attested  one of the phase's pair (drawn[0], drawn[1]) on an attested bench, or on a sealed-or-attested bench once a pair was
+ *             drawn after the middle of the window; or the third clerk (drawn[2]) after a split; never a second commit
+ * @param c the Case; holder the Case or the Review holding the seat; st the Seat; court true for a Full Court seat (always sealed)
+ */
+export function designation({ me, slot, c, holder, st, court = false, designatedSlots = 0, lateTake = LATE_TAKE }) {
+  slot = B(slot);
+  const d = B(c.designated_slots) > 0n ? B(c.designated_slots) : B(designatedSlots) > 0n ? B(designatedSlots) : 1n;
+  const end = B(holder.answer_end_slot);
+  if (holder.status !== 1 || !B(holder.assigned_slot)) return null;
+  const mine = i => b58(st.drawn[i]) === me;
+  const inPhase = slot < B(st.drawn_slot) + d;
+  const committed = [...st.committers].slice(0, st.n_commits).some(k => b58(k) === me);
+  if (!court && st.needed === 3) return st.status === S_COMMITTING && mine(2) && !committed && st.n_commits < 3 && slot <= B(st.commit_end_slot) ? 'attested' : null;
+  const fallback = B(c.ask_slot) + (B(c.answer_end_slot) - B(c.ask_slot)) / 2n;
+  const pairDrawn = b58(st.drawn[1]) !== ZERO;
+  const attestedSeat = !court && (c.mode === MODE_ATTESTED || (c.mode === MODE_SEALED_OR_ATTESTED && slot >= fallback && pairDrawn));
+  if (attestedSeat) return (st.status === S_OPEN || st.status === S_COMMITTING) && st.n_commits < st.needed && !committed && inPhase && (mine(0) || mine(1)) && slot <= end ? 'attested' : null;
+  return st.status === S_OPEN && mine(0) && inPhase && slot + B(lateTake) <= end ? 'sealed' : null;
+}
+
+/** a provider's roll read by address: total and the key at an index (pages fetched once each) */
+export async function readRoll(fc, provider) {
+  const pages = new Map();
+  const page = async n => { if (!pages.has(n)) pages.set(n, await fc.info(fc.rollPda(provider, n))); return pages.get(n); };
+  const p0 = await page(0);
+  const total = p0 ? Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT) : 0;
+  return {
+    total, pages: Math.max(1, Math.ceil(total / ROLL_PAGE)), exists: !!p0,
+    async at(i) {
+      const acc = await page(Math.floor(i / ROLL_PAGE));
+      if (!acc) return null;
+      const o = ROLL_KEYS_AT + 32 * (i % ROLL_PAGE);
+      return new web3.PublicKey(Buffer.from(acc.data).subarray(o, o + 32));
+    },
+  };
 }
