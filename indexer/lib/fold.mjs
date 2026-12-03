@@ -128,9 +128,11 @@ const H = {
   TreasuryWithdrawn(s, d) { add(s.counters, 'treasury_out', d.amount); },
 
   ClerkRegistered(s, d, ctx) {
+    const fresh = !s.clerks[d.clerk] || s.clerks[d.clerk].partial;
     const k = clerkOf(s, d.clerk, ctx);
-    Object.assign(k, { owner: d.owner, bond: String(d.bond), caps: String(d.caps ?? k.caps ?? 0), status: 'active', registered_slot: ctx.slot, partial: false, region: d.region ?? null });
-    s.counters.clerks_registered++;
+    // top_up_bond re-emits ClerkRegistered with the new bond: same clerk, bond replaced, registration slot kept
+    Object.assign(k, { owner: d.owner, bond: String(d.bond), caps: String(d.caps ?? k.caps ?? 0), status: k.status === 'exiting' ? 'exiting' : 'active', registered_slot: fresh ? ctx.slot : k.registered_slot, partial: false, region: d.region ?? null });
+    if (fresh) s.counters.clerks_registered++;
   },
   ClerkCapsSet(s, d, ctx) { clerkOf(s, d.clerk, ctx).caps = String(d.caps); },
   ClerkExitRequested(s, d, ctx) { const k = clerkOf(s, d.clerk, ctx); k.status = 'exiting'; k.exit_after_slot = String(d.exit_after_slot); },
