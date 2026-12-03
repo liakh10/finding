@@ -197,7 +197,7 @@ export async function world() {
     const programData = PublicKey.findProgramAddressSync([fc.program.toBuffer()], LOADER)[0];
     await W.send([fc.ix('init_config', { apostille_program: AP, domain: W.domain }, { admin: admin.publicKey, config: fc.config, review_fund: fc.pool(1), treasury: fc.pool(2), program_data: programData, system_program: SystemProgram.programId })], [admin]);
     const c = await fc.decoded('Config', fc.config);
-    const params = { ...c.params, designated_slots: 40n, reveal_slots: 6n, notice_delay: 2n, exit_slots: 2n, min_answer_slots: 2n };
+    const params = { ...c.params, designated_slots: 300n, reveal_slots: 6n, notice_delay: 2n, exit_slots: 2n, min_answer_slots: 2n };
     await W.send([fc.ix('set_params', { params }, { admin: admin.publicKey, config: fc.config })], [admin]);
   }
   W.params = (await fc.decoded('Config', fc.config)).params;
@@ -235,7 +235,7 @@ export async function world() {
     const k = keyFile(`clerk-${name}`);
     if (!(await fc.readClerk(k.publicKey))) {
       await W.fund(k, 5);
-      await W.send([fc.ix('register_clerk', { owner: k.publicKey, bond: BigInt(BOND), region: 0 }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
+      await W.send([fc.ix('register_clerk', { owner: k.publicKey, bond: BigInt(BOND), region: 0 }, { key: k.publicKey, owner_account: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
       await W.send([withRem(fc.ix('set_cap', { provider: 1, on: true }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(W.roll0)])], [k]);
     }
     return k;
@@ -243,18 +243,26 @@ export async function world() {
 
   /** takes every clerk off provider 1's roll, last place first (keys are this run dir's clerk key files) */
   W.clearRoll = async () => {
+    const src = fs.readFileSync('/Users/artem/Desktop/sol/scratchpad/finding-audit/build/src/program/programs/finding/src/state.rs', 'utf8');
+    const KEYS = Number((src.match(/pub const ROLL_KEYS_AT: usize = (\d+);/) || [0, 24])[1]);
     const files = fs.readdirSync(path.join(RUN, 'keys')).filter(f => f.startsWith('clerk-'));
     const byKey = new Map(files.map(f => { const k = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(path.join(RUN, 'keys', f), 'utf8')))); return [k.publicKey.toBase58(), k]; }));
     for (;;) {
       const a = await fc.info(W.roll0);
       const total = Buffer.from(a.data).readUInt32LE(16);
       if (!total) return;
-      const last = new PublicKey(Buffer.from(a.data).subarray(24 + 32 * (total - 1), 56 + 32 * (total - 1)));
+      const last = new PublicKey(Buffer.from(a.data).subarray(KEYS + 32 * (total - 1), KEYS + 32 * total));
       const k = byKey.get(last.toBase58());
       if (!k) throw new Error(`roll holds a clerk this run dir has no key for: ${last.toBase58()}`);
-      await W.send([withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(W.roll0)])], [k]);
+      for (let t = 0; ; t++) { // set_cap waits CAP_GAP slots per clerk and provider
+        const r = await W.try([withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(W.roll0)])], [k]);
+        if (r.ok) break;
+        if (t > 20) throw r.err;
+        await sleep(400);
+      }
     }
   };
+  W.topUp = (k, amount) => W.send([fc.ix('top_up_bond', { amount: BigInt(amount) }, { key: k.publicKey, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
 
   const REC = { question: 'Did the record show the invoice was paid?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Invoice 17 marked paid on the ledger page.' };
   /** asks a case on bench 1 (or `benchId`), assigns it; returns the case context */
@@ -271,7 +279,7 @@ export async function world() {
     if (fc.has('prepare_record')) for (let i = 0; i < 64; i++) {
       const a = await fc.info(record);
       if (Buffer.from(a.data)[82] === 2) break; // REC_PREP == PREP_READY
-      await W.send([fc.ix('prepare_record', { nonce, max_bytes: 1500 }, { record })], [asker], { cu: 1_400_000 });
+      await W.send([fc.ix('prepare_record', { nonce, max_bytes: 1500 }, { asker: asker.publicKey, record })], [asker], { cu: 1_400_000 });
     }
     await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, review_bench: reviewSlots > 0n ? W.court : null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
     const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey) };

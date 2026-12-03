@@ -94,12 +94,18 @@ test('FF-23 + FF-03 + FF-24: only pre-reveal evidence counts; only Grade A evide
   // an upstream error (bit5) before the retry is no evidence
   const e5 = await sealAs(C, p0.tk.salt, 'B', p0.spare.sealed.after_slot, { flags: 1 << 5 });
   assert.equal((await W.prove(C, 0, prover, H.publicKey, e5.sealed, e5.response)).ok, false, 'a bit5 receipt was accepted');
-  // same letter (seat 0) and Grade B evidence (seat 1): never a slash
-  await W.prove(C, 0, prover, H.publicKey, p0.spare.sealed, p0.spare.response);
-  await W.prove(C, 1, prover, H.publicKey, p1.spare.sealed, p1.spare.response);
+  // Grade B evidence against a Grade A seat (seat 1) is refused outright (FF-33); a same-letter Grade A second answer (seat 0) is
+  // a redraw: the vote is void, the clerk is not a cheat and loses miss_bps of its bond, never the cherry-pick slash (FF-30)
+  const gb = await W.prove(C, 1, prover, H.publicKey, p1.spare.sealed, p1.spare.response);
+  assert.equal(gb.ok, false, 'Grade B evidence was accepted against a Grade A seat');
+  assert.equal(BigInt((await fc.readClerk(H.publicKey)).bond), bond0);
+  const pb0 = await W.balance(prover.publicKey);
+  const rd = await W.prove(C, 0, prover, H.publicKey, p0.spare.sealed, p0.spare.response);
+  assert.ok(rd.ok, rd.code);
   let k = await fc.readClerk(H.publicKey);
-  assert.equal(BigInt(k.cheats), 0n, 'a same-letter or Grade B receipt marked the clerk a cheat');
-  assert.ok(bond0 - BigInt(k.bond) <= 2n * SEAT_FEE, `a same-letter or Grade B receipt slashed the bond (${bond0} -> ${k.bond})`);
+  assert.equal(BigInt(k.cheats), 0n, 'a same-letter second answer marked the clerk a cheat');
+  assert.equal(bond0 - BigInt(k.bond), bond0 * BigInt(W.params.miss_bps) / 10_000n, 'a redraw must cost exactly miss_bps of the bond');
+  assert.ok((await W.balance(prover.publicKey)) <= pb0 + 10_000_000n, 'a redraw paid its prover a share of the bond'); // only the buffer rent comes back
   // the cheater's own pre-post draw with another letter, Grade A: slash, the prover takes at most half, the fund never falls
   const fund0 = await W.pool(1);
   const bond1 = BigInt(k.bond), pb = await W.balance(prover.publicKey);
@@ -148,7 +154,8 @@ test('FF-30b: voiding a bench seat while a review is pending never turns an uphe
   assert.equal((await fc.decoded('Finding', C.finding)).option, 0);
   await W.requestReview(C, reviewer);
   await W.prove(C, 0, reviewer, H.publicKey, p.spare.sealed, Buffer.alloc(0)); // the reviewer (or its clerk) voids bench seat 0
-  for (const seat of [16, 17, 18]) assert.ok((await W.sealedSeat(C, seat, H, 'A')).ok); // the Full Court finds the same option A
+  await W.topUp(H, BOND); // the redraw left H under the minimum bond; it tops up and answers the Full Court seats it was drawn for
+  for (const seat of [16, 17, 18]) { const r = await W.sealedSeat(C, seat, H, 'A'); assert.ok(r.ok, r.code); } // the same option A
   const voters = (await caseOf(C)).seats.filter(s => s.status === 1).map(s => s.clerk);
   const tr = await W.tallyReview(C, voters);
   assert.ok(tr.ok, tr.code);
@@ -168,6 +175,7 @@ test('FF-05 + FF-16: a withheld seat never strengthens a finding; close_case kee
   assert.ok(t.ok, t.code);
   const f = await fc.decoded('Finding', C.finding);
   assert.equal(f.option, NONE, 'two of three seats made a "beyond" finding');
+  await W.waitSlot((await W.slot()) + BigInt(W.params.exit_slots) + 2n); // FZ-05: close_case waits exit_slots after final
   const close = await W.try([fc.ix('close_case', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, finding: C.finding, record: C.record, review: null, payer: C.asker.publicKey, reviewer: C.asker.publicKey })], [W.admin]);
   assert.ok(close.ok, close.code);
   assert.ok(await fc.info(C.finding), 'close_case closed the Finding consumers read');
@@ -191,7 +199,7 @@ test('FF-02: the Review Fund never falls when the asker reviews its own case and
   assert.ok(after.lamports >= before.lamports, `fund ${before.lamports} -> ${after.lamports}`);
 });
 
-test('FF-02b: a Full Court that reaches no finding is not an overturn; the stake comes back; the bench\'s finding goes final', async () => {
+test('FF-02b: a Full Court that reaches no finding is not an overturn and pays no reward; the bench\'s finding goes final', async () => {
   const H = await solo('ff02b');
   const reviewer = await W.newKey(5);
   const C = await W.ask({ standard: 0, answerSlots: 400n, reviewSlots: 400n });
@@ -207,8 +215,9 @@ test('FF-02b: a Full Court that reaches no finding is not an overturn; the stake
   const f = await fc.decoded('Finding', C.finding);
   assert.equal(f.status, 2, 'status'); // F_FINAL
   assert.equal(f.option, 0);
+  // A2-07 (893ac1b): a review that ends with no court finding costs half the stake (to the Review Fund), never a reward
   const back = (await W.balance(reviewer.publicKey)) - bal0;
-  assert.ok(back >= BigInt(r.stake), `stake ${r.stake} not returned (got ${back})`);
+  assert.ok(back >= BigInt(r.stake) / 2n && back <= BigInt(r.stake) + 3n * SEAT_FEE + 100_000n, `the reviewer got ${back} back (stake ${r.stake})`);
   assert.ok((await W.pool(1)).lamports >= fundBefore.lamports);
 });
 
@@ -343,6 +352,10 @@ test('FF-32: a reviewer who overturns a finding gets back its stake and the whol
   const tr = await W.tallyReview(C);
   assert.ok(tr.ok, tr.code);
   assert.equal((await fc.decoded('Finding', C.finding)).status, 3);
+  // the Review account's rent comes back to the reviewer when the case closes
+  await W.waitSlot((await W.slot()) + BigInt(W.params.exit_slots) + 2n);
+  const cl = await W.try([fc.ix('close_case', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, finding: C.finding, record: C.record, review: C.review, payer: C.asker.publicKey, reviewer: reviewer.publicKey })], [W.admin]);
+  assert.ok(cl.ok, cl.code);
   const net = (await W.balance(reviewer.publicKey)) - bal0;
   assert.ok(net >= -200_000n, `being right cost the reviewer ${-net} lamports (court fees ${3n * SEAT_FEE})`);
 });
@@ -376,7 +389,33 @@ test('FF-34: nobody but the asker can stop the asker from finishing its Record (
   // the asker's first chunk lands (version, question, options, record length, the start of the record text)...
   await W.send([fc.ix('write_record', { nonce, offset: 0, bytes: raw.subarray(0, 800) }, { asker: asker.publicKey, record })], [asker]);
   // ...and a stranger calls the permissionless prepare_record before the rest is written
-  const g = await W.try([fc.ix('prepare_record', { nonce, max_bytes: 1 }, { record })], [griefer], { cu: 1_400_000 });
+  const g = await W.try([fc.ix('prepare_record', { nonce, max_bytes: 1 }, { asker: griefer.publicKey, record })], [griefer], { cu: 1_400_000 });
   const w = await W.try([fc.ix('write_record', { nonce, offset: 800, bytes: raw.subarray(800, 1600) }, { asker: asker.publicKey, record })], [asker]);
   assert.ok(w.ok, `a stranger's prepare_record (accepted: ${g.ok}) froze the half-written Record: the asker's next chunk is refused (${w.code}); it must close the Record and start again, and the stranger repeats`);
+});
+
+test('FF-35: an honest clerk that took its seat in its phase and posts as fast as the program allows is not charged a miss by redesignate', async () => {
+  const H = await solo('ff35');
+  // a phase barely longer than the program's own minimum take-to-post time (TAKE_GAP + POST_GAP), as 750 vs 64 + up to 600 + 128 at launch
+  const phase = QUICK.TAKE_GAP + QUICK.POST_GAP + 12n;
+  const setPhase = async d => W.send([fc.ix('set_params', { params: { ...(await fc.decoded('Config', fc.config)).params, designated_slots: d } }, { admin: W.admin.publicKey, config: fc.config })], [W.admin]);
+  await setPhase(phase);
+  let C;
+  try { C = await W.ask({ answerSlots: 400n }); } finally { await setPhase(BigInt(W.params.designated_slots)); }
+  const s0 = await seatOf(C, 0);
+  const phaseEnd = BigInt(s0.drawn_slot) + phase;
+  await W.waitSlot(phaseEnd - 8n); // the clerk's take lands late in its phase (a restart, a slow RPC, a congested slot)
+  const secret = crypto.randomBytes(32);
+  const tk = await W.take(C, 0, H, secret);
+  assert.ok(tk.slot < phaseEnd, 'the take missed the phase (rerun)');
+  const after = tk.slot + QUICK.TAKE_GAP + 1n;
+  await W.waitSlot(after + 1n);
+  const counted = await sealAs(C, tk.salt, 'A', after);
+  const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
+  await W.waitSlot(phaseEnd + 1n);
+  // anyone cranks redesignate the moment the phase ends; the clerk cannot have posted yet (post needs after_slot + POST_GAP)
+  const rd = await W.try([W.withRem(fc.ix('redesignate', { seat: 0 }, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, review_fund: fc.pool(1), slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0), W.rw(fc.clerkPda(H.publicKey))])], [W.admin]);
+  const post = await W.post(C, 0, H, secret, counted.sealed, counted.response);
+  const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
+  assert.ok(lost === 0n, `redesignate (accepted: ${rd.ok}) took ${lost} lamports of the bond of a clerk whose answer the program then accepted (post ok: ${post.ok}): a take late in a phase is a certain miss`);
 });

@@ -1,18 +1,19 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 5,
+ "round": 6,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 34,
+  "total": 35,
   "open_by_severity": {
    "Medium": 1,
-   "Low": 1,
+   "Low": 2,
    "High": 1
   },
-  "note": "round 5: program 27868d7 (prepare_record, Record v2, Apostille bb32e86) reviewed; chain proofs x2 running in the third validator slot"
+  "runs": "chain run A: 21/21 on program 50a54b2 (build 1cf931b); runs on 893ac1b in progress",
+  "note": "a second independent audit (audit2/, A2-NN) runs beside this one; its findings are tracked there"
  },
  "findings": [
   {
@@ -152,7 +153,7 @@
    "severity": "Medium",
    "title": "A seat stays counted after its notary is faulted for that batch",
    "owner": "program",
-   "status": "fixed in Rust (10e19b7 void_faulted_seat); chain proof audit/chain FF-13 pending the validator queue; offsets tied to the old Apostille pin, see FF-31",
+   "status": "fixed in Rust (10e19b7 void_faulted_seat); chain proof green (run A 21/21 on program 50a54b2)",
    "where": "post_sealed_answer verify at post time only",
    "issue": "A later Apostille fault with fault_seq <= the seat's batch makes that batch unverifiable, but the seat keeps its vote and the finding goes final.",
    "proof": "r1-chain FF-13 (todo until the program lands).",
@@ -284,7 +285,7 @@
    "severity": "Low",
    "title": "Seed fallback (+512k) lets a lone cranker choose between draws by delaying assign",
    "owner": "program",
-   "status": "partly fixed (late seed = sha256(FOF-SEED-LATE || seed0 || case)); a lone cranker still chooses between the two seeds by waiting 512 slots; Low, accepted unless the owner objects",
+   "status": "open (Low): the late seed is known at ask (audit2 A2-14 states the same); accepted unless the owner objects",
    "where": "draw seed = SlotHashes(first held slot >= ask_slot+2), else ask_slot+2+512k when assign is late",
    "issue": "If nobody else cranks within 512 slots (quiet hours, the house crank), the only cranker sees seed(ask+2), and if it dislikes the draw it waits past 512 slots for seed(ask+514). Phases are measured from assigned_slot, so the delay does not even cost it window.",
    "proof": "r0-design FF-25.",
@@ -317,7 +318,7 @@
    "severity": "Low",
    "title": "A cherry pick proven on a Full Court seat refunds the seat fee to the case payer, not the reviewer who paid it",
    "owner": "program",
-   "status": "fixed in Rust (10e19b7); chain proof pending the validator queue",
+   "status": "fixed in Rust (10e19b7); chain proof green (run A 21/21 on program 50a54b2)",
    "where": "prove_cherry_pick: refund shifted to `payer` constrained to case.payer for every seat code",
    "issue": "Full Court seats are paid from the review's escrow (the reviewer's deposit); voiding one refunds the case payer. On an overturn the void seat's fee also counts as 'spent' in the reviewer's pay.",
    "proof": "audit/chain/proofs.test.mjs FF-28.",
@@ -328,7 +329,7 @@
    "severity": "Low",
    "title": "A clerk can claim a seat fee before the seat is final; a later cherry-pick proof then refunds the payer nothing",
    "owner": "program",
-   "status": "fixed in Rust (10e19b7); chain proof pending the validator queue",
+   "status": "fixed in Rust (10e19b7); chain proof green (run A 21/21 on program 50a54b2)",
    "where": "claim_clerk pays `unclaimed` at any time; prove_cherry_pick refunds min(fee, unclaimed)",
    "issue": "The FF-14 lock covers the bond but not the fee: claim right after the post, and a proven cherry pick returns 0 to the payer (the slash goes to the prover and the fund).",
    "proof": "r1-chain FF-29 (todo).",
@@ -339,7 +340,7 @@
    "severity": "Medium",
    "title": "A 'redraw' proof voids a seat with no slash: a clerk keeps a spare draw and vetoes a provisional finding for free; during a pending review it turns an upheld finding into a paid overturn",
    "owner": "program",
-   "status": "fixed in Rust (c2c8f8f: a redraw costs miss_bps of the bond; no re-tally while a review is pending); chain proof pending the validator queue; side effect FF-33",
+   "status": "fixed in Rust (c2c8f8f: a redraw costs miss_bps of the bond; chain proof green (run A 21/21 on program 50a54b2)",
    "where": "prove_cherry_pick (10e19b7): any second sealed answer under the seat commit voids the vote; slash only when Grade A and (streamed or the bytes read another letter); a provisional finding is re-tallied in place, also while review_pending; tally_review compares the court with the re-tallied option",
    "issue": "(a) The prover chooses whether to show the response bytes: with an empty response the proof is a redraw, so a clerk with a spare pre-post draw voids its own counted seat whenever it likes for the transaction fee (measured: 15,000 lamports on a 0.1 SOL bond), after seeing the provisional finding. FF-26's half-slash is dodged the same way. (b) With a review pending, voiding one pivotal bench seat makes the bench's finding 'none'; the Full Court then finds the same option the bench found, and tally_review calls it an overturn: the reviewer (the clerk itself or a partner) gets its stake back and is paid from the asker's finding bond, and the finding is recorded as overturned.",
    "proof": "audit/chain/proofs.test.mjs FF-30 and FF-30b (both fail on the program build 10e19b7+).",
@@ -350,7 +351,7 @@
    "severity": "High",
    "title": "Launch blocker: the vendored Apostille pin (c9fa9d5) no longer matches Apostille HEAD: VerifyResult and Notary layouts changed, so sealed seats cannot post and void_faulted_seat never voids on the current Apostille build",
    "owner": "program + lead (which Apostille build launches; Apostille is read-only for this team)",
-   "status": "fixed in Rust (e2436f6: vendor at Apostille's frozen interface bb32e86; VerifyResult v2 by version and length at fixed offsets; NotaryStatus by CPI, no account offsets); r0 pin check and chain proofs on the new vendor queued",
+   "status": "fixed in Rust (e2436f6: Apostille frozen interface bb32e86, VerifyResult v2, NotaryStatus by CPI); r0 pin check green; chain proofs run on the new vendor",
    "where": "program/programs/finding/src/apostille.rs (VerifyResult decoded by hand, version stays 1), lib.rs void_faulted_seat (Notary.status @43, fault_seq @305..313); vendor/apostille (pin c9fa9d5); apostille commits 225f007 (Notary.last_free_post_slot) and 50561d3 (VerifyResult.witness_budget)",
    "issue": "Apostille's program gained Notary.last_free_post_slot (fault_seq moved from byte 305 to 313) and VerifyResult.witness_budget (a u64 after `witnessed`) on 12-03, with VerifyResult.version still 1. Against that build every post_sealed_answer and prove_cherry_pick fails to decode the return data (fails closed: no sealed seat can ever post), and void_faulted_seat reads ops_earned/fault_kind bytes as fault_seq (never voids). Every local suite passes because all parts load the old vendored .so.",
    "proof": "r0-design FF-31 (compares the vendored IDL with apostille/program/idl and the offset in lib.rs).",
@@ -361,7 +362,7 @@
    "severity": "Low",
    "title": "An honest reviewer who overturns a finding is paid less than the Full Court cost when the court's fees exceed the finding bond",
    "owner": "program + owner decision",
-   "status": "fixed in Rust (c2c8f8f: finding bond >= the review bench's seat fees; ask takes review_bench); chain proof pending",
+   "status": "fixed in Rust (c2c8f8f: finding bond >= the review bench's seat fees; chain proof green (run A 21/21 on program 50a54b2)",
    "where": "tally_review: pay = min(spent + reward, finding_bond + case.to_fund); finding_bond = max(0.01 SOL, seat fees)",
    "issue": "The review bench is larger than the bench it reviews (Full Court 0.035 SOL vs Bench of Three 0.018 SOL): a correct overturn returns the stake plus about 0.019 SOL of 0.035 SOL spent. Being right costs the reviewer about 0.016 SOL, so nobody rational reviews. (Raising the bond makes FF-30b profitable until it is fixed.)",
    "proof": "r1-chain FF-32 (todo); numbers from program/lib/bytes.mjs overturnPay.",
@@ -372,7 +373,7 @@
    "severity": "High",
    "title": "Evidence of any grade voids a seat: one Grade B notary key backdates receipts under revealed salts and voids every non-final sealed seat (Grade A benches included), costing each honest clerk miss_bps of its bond",
    "owner": "program",
-   "status": "fixed in Rust (e2436f6: evidence grade + 1 >= the seat's grade); chain proof queued",
+   "status": "fixed in Rust (e2436f6: evidence grade + 1 >= the seat's grade); chain proof green (run A 21/21 on program 50a54b2)",
    "where": "prove_cherry_pick (c2c8f8f): the redraw path checks commit, model, bit5, fault and after_slot + EVIDENCE_GAP < posted_slot; grade is checked only for the cherry-pick slash",
    "issue": "After a post the seat's salt is public. A Grade B notary signs with a plain server key and writes after_slot itself (Apostille bounds it only from above). Its operator, or anyone holding that key, mints a receipt under the revealed salt with an after_slot before the post and proves a 'redraw': the seat is void, the fee goes back, and since c2c8f8f the honest clerk also loses miss_bps (10%) of its bond. One Grade B key therefore kills every provisional finding in the system, including benches that require Grade A, and bleeds every clerk. FF-24 limited the cherry-pick slash to Grade A evidence but not the void.",
    "proof": "audit/chain/proofs.test.mjs FF-33 (a Grade A seat, a backdated Grade B receipt minted after the reveal).",
@@ -383,11 +384,22 @@
    "severity": "High",
    "title": "prepare_record is permissionless from the first call: a stranger freezes a half-written Record and the asker can never finish it",
    "owner": "program (+ devx: SDK write order)",
-   "status": "open",
+   "status": "fixed in Rust (19fda9e: prepare_record signed by the asker); chain proof green (run A, build 50a54b2)",
    "where": "prepare_record (27868d7): accounts = the Record only; the first call sets REC_PREP = GOING; write_record then requires REC_PREP == NONE",
    "issue": "A Record over about 800 bytes is written in several transactions. As soon as the chunk holding the header (version, question, options, record length) has landed, the Record parses, so anyone may call prepare_record(max_bytes = 1): it writes the prompt head, marks the Record as being prepared, and every later write_record of the asker is refused. The unwritten tail is zero bytes, so preparation can never finish either. The asker must close the Record and start again; a bot repeats this on every create_record for the price of a transaction fee. Programs that ask by CPI with a fixed nonce are blocked for good. No funds move (rent comes back at close_record), but stating any case with a record over one chunk can be blocked by anyone.",
    "proof": "audit/chain/proofs.test.mjs FF-34.",
    "fix": "The first prepare_record call (REC_PREP NONE -> GOING) needs the asker's signature (later calls stay permissionless), or write_record stays allowed until the asker itself starts the preparation. Defence in depth in the SDK and finding-cpi docs: write the chunk holding the header last, so the Record does not parse until it is whole."
+  },
+  {
+   "id": "FF-35",
+   "severity": "High",
+   "title": "redesignate charges a miss to an honest clerk that is still inside the program's own minimum take-to-post time (and Apostille's allowed batch latency)",
+   "owner": "program",
+   "status": "open",
+   "where": "redesignate (893ac1b, audit2 A2-02): allowed at slot >= drawn_slot + designated_slots; a seat taken this phase with no post costs the taker miss_bps; take_seat accepts a take until the last slot of the phase",
+   "issue": "A post needs after_slot >= take + TAKE_GAP (64) and slot >= after_slot + POST_GAP (128), plus the notary's batch on chain (150 slots typical, up to max_merge_slots 600). So a take in the last 192 slots of a 750-slot phase can never post before the phase ends, and with a slow but in-bounds notary any take after the first ~86 slots cannot either. The program accepts those takes, and at the phase end anyone cranks redesignate: the honest clerk loses 10% of its bond (and falls under the minimum bond), while its answer still posts and counts a little later. A restart, a lagging RPC or a congested slot is enough.",
+   "proof": "audit/chain/proofs.test.mjs FF-35 (quick build: phase = TAKE_GAP + POST_GAP + 12 slots, take 8 slots before the phase end, redesignate at the end, the post then accepted).",
+   "fix": "A taken seat's phase runs until max(drawn_slot + designated_slots, taken_slot + LATE_TAKE): redesignate is refused (TooEarly) before that, and the miss is charged only when nothing was posted by then. Or refuse a take that cannot post inside its phase and never charge a taker whose Take is younger than LATE_TAKE."
   }
  ]
 }
