@@ -5,8 +5,10 @@ set -e
 ROOT=${0:A:h:h:h}
 S=${FINDING_DEVX_SCRATCH:-/Users/artem/Desktop/sol/scratchpad/finding-devx}
 mkdir -p $S
-(cd $ROOT/program && CARGO_TARGET_DIR=$S/target cargo-build-sbf --manifest-path programs/finding/Cargo.toml --features quick --sbf-out-dir $S/so >/dev/null)
-(cd $ROOT/examples/programs && CARGO_TARGET_DIR=$S/ex-target cargo-build-sbf --sbf-out-dir $S/ex-so >/dev/null)
+# build from the committed tree only (git HEAD), never another part's working copy
+rm -rf $S/src && mkdir -p $S/src && (cd $ROOT && git archive HEAD program cpi examples/programs | tar -x -C $S/src)
+(cd $S/src/program && CARGO_TARGET_DIR=$S/target cargo-build-sbf --manifest-path programs/finding/Cargo.toml --features quick --sbf-out-dir $S/so >/dev/null)
+(cd $S/src/examples/programs && CARGO_TARGET_DIR=$S/ex-target cargo-build-sbf --sbf-out-dir $S/ex-so >/dev/null)
 ADMIN=$(cd $ROOT && node -e 'import("./examples/local/stack.mjs").then(async m=>console.log((await m.localKey("admin")).publicKey))')
 EX=""
 for pair in bounty=CBbAExd8rQyFahr3TtU8TkKD46bbjwsoMGUZoAEPs5NC insurance=HvPT5MRjbLwEKKrxNT5xgiDrm5jd3KTL9oUquQPyXx2K grant_dao=DfDQgf99mLBh3tk2YpCJo3ymiBVGgmMmT7iwcWfqKTV8 referee=3nNnDW7dFnZ4ZgjEPPS3vXiDA3qGpC33VK7WpQi5MgqV treasury=BrfqbcKi1H4RR6qheyqyH34mjhD8kYtCqShLdnfQqNmA; do
