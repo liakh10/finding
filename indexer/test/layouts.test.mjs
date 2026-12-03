@@ -15,7 +15,10 @@ test('Record v1 and the FOFREC01 account parse; the program vector hashes alike'
   const head = new Uint8Array(156); head.set(enc.encode('FOFREC01')); new DataView(head.buffer).setUint32(84, raw.length, true); head[80] = 1;
   const caseKey = new Uint8Array(32).fill(7); head.set(caseKey, 92);
   const acc = parseRecordAccount(concat(head, raw, enc.encode('prompt bytes')));
-  assert.equal(acc.options.length, 3); assert.equal(acc.locked, true);
+  assert.equal(acc.options.length, 3); assert.equal(acc.locked, true); assert.equal(acc.layout, 1);
+  const head2 = new Uint8Array(168); head2.set(enc.encode('FOFREC02')); new DataView(head2.buffer).setUint32(84, raw.length, true); head2[82] = 2;
+  const acc2 = parseRecordAccount(concat(head2, raw, enc.encode('prompt')));
+  assert.equal(acc2.layout, 2); assert.equal(acc2.prepared, true); assert.equal(acc2.record, 'log:\n\tshipped 3 units');
   const v = new URL('../../program/test/vectors.json', import.meta.url);
   if (fs.existsSync(v)) {
     const vec = JSON.parse(fs.readFileSync(v, 'utf8'));

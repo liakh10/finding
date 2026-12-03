@@ -153,6 +153,16 @@ const DOCKET = [
 ];
 const cases = [];
 
+/** prepare_record until the Record is prepared (FZ-16, Record v2 prep byte @82 == 2); anyone may send it */
+async function prepare(record, nonce) {
+  for (let k = 0; k < 64; k++) {
+    const a = await fc.info(record);
+    if (Buffer.from(a.data.subarray(0, 8)).toString('latin1') !== 'FOFREC02' || a.data[82] === 2) return;
+    await send([ix('prepare_record', { nonce, max_bytes: 4096 }, { record })], [cranker], { cu: 1_400_000 });
+  }
+  throw new Error('prepare_record did not finish');
+}
+
 async function askCase(i, { benchId = 1, viaConsumer = false } = {}) {
   const d = DOCKET[i % DOCKET.length];
   const rec = { question: d.question, options: d.options, record: d.record };
@@ -168,6 +178,7 @@ async function askCase(i, { benchId = 1, viaConsumer = false } = {}) {
     const plen = B.escapedPrompt(caseKey, rec).length;
     await send([ix('create_record', { nonce, raw_len: raw.length, prompt_len: plen }, { payer: asker.publicKey, asker: asker.publicKey, config, record, system_program: SystemProgram.programId })], [asker]);
     for (const ch of chunks(raw, 800)) await send([ix('write_record', { nonce, offset: ch.offset, bytes: ch.bytes }, { asker: asker.publicKey, record })], [asker]);
+    await prepare(record, nonce);
     await send([ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config, bench: fc.benchPda(benchId), review_bench: fc.benchPda(2), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: reviewFund, treasury, holder_token: null, slot_hashes: SYSVAR_SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
   } else {
     // the example consumer: a bounty PDA is the asker; open_bounty makes the record, write fills it, ask CPIs into finding
@@ -180,6 +191,7 @@ async function askCase(i, { benchId = 1, viaConsumer = false } = {}) {
     const base = { creator: asker.publicKey, bounty, config, record, finding_program: fc.program, system_program: SystemProgram.programId };
     await send([cix('open_bounty', { id, hunter: hunter.publicKey, pay_option: 0, lamports: 10_000_000n, raw_len: raw.length, prompt_len: plen }, base)], [asker]);
     for (const ch of chunks(raw, 800)) await send([cix('write', { offset: ch.offset, bytes: ch.bytes }, base)], [asker]);
+    await prepare(record, id);
     await send([cix('ask', { bench_id: benchId, standard, answer_slots: answerSlots, review_slots: 0n, with_callback: false }, { ...base, bench: fc.benchPda(benchId), case: caseKey, finding: fc.findingPda(caseKey), review_fund: reviewFund, treasury, slot_hashes: SYSVAR_SLOT_HASHES })], [asker], { cu: 1_400_000 });
     cases.push({ consumer: { bounty, cix, base } });
   }

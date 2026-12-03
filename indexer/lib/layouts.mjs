@@ -1,14 +1,17 @@
 /* The program's hand-laid accounts (program/programs/finding/src/state.rs), read by address:
-   Record  "FOFREC01": header 156 bytes (raw_len u32 @84, prompt_len u32 @88, case @92, record_hash @124), then Record v1 bytes:
+   Record  "FOFREC02" (27868d7): header 168 bytes (v1 "FOFREC01": 156) (raw_len u32 @84, prompt_len u32 @88, case @92, record_hash @124), then Record v1 bytes:
            u8 1 ‖ u16 qlen ‖ question ‖ u8 n ‖ n × (u8 len ‖ label) ‖ u16 rlen ‖ record  (CONTRACT §3)
    Answer  "FOFANS01": header 80 bytes, then the payload (also rebuilt from write_answer_chunk data):
            u16 receipt_len ‖ receipt ‖ u8 proof_n ‖ proof_n × 32 ‖ u8 has_epoch ‖ [u32 batch_size ‖ u64 posted_slot ‖ u8 cosigns ‖
            signers_hash 32 ‖ u8 path_n ‖ path_n × 32] ‖ u32 resp_len ‖ resp */
 import { dec, hex, b58 } from './bytes.mjs';
 
-const MAGIC_REC = 'FOFREC01', MAGIC_ANS = 'FOFANS01';
+const MAGIC_ANS = 'FOFANS01';
 const magic = (b, m) => b && b.length >= 8 && Buffer.from(b.subarray(0, 8)).toString('latin1') === m;
-export const isRecordAccount = b => magic(b, MAGIC_REC);
+/** Record hand layouts: v1 FOFREC01 (header 156), v2 FOFREC02 (header 168: prep @82, cursor @156, out @160, lt @164, gt @165) */
+export const RECORD_HEADS = { FOFREC01: 156, FOFREC02: 168 };
+const recordHead = b => (b && b.length >= 8 ? RECORD_HEADS[Buffer.from(b.subarray(0, 8)).toString('latin1')] ?? null : null);
+export const isRecordAccount = b => recordHead(b) !== null;
 export const isAnswerAccount = b => magic(b, MAGIC_ANS);
 
 /** Record v1 bytes → {question, options, record} (strict: the whole buffer, version 1) */
@@ -26,12 +29,13 @@ export function parseRecordV1(raw) {
 }
 
 export function parseRecordAccount(data) {
-  if (!isRecordAccount(data) || data.length < 156) return null;
+  const head = recordHead(data);
+  if (head === null || data.length < head) return null;
   const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const rawLen = dv.getUint32(84, true);
-  if (156 + rawLen > data.length) return null;
+  if (head + rawLen > data.length) return null;
   try {
-    return { ...parseRecordV1(data.subarray(156, 156 + rawLen)), case: b58(data.subarray(92, 124)), record_hash: hex(data.subarray(124, 156)), locked: data[80] === 1 };
+    return { ...parseRecordV1(data.subarray(head, head + rawLen)), case: b58(data.subarray(92, 124)), record_hash: hex(data.subarray(124, 156)), locked: data[80] === 1, layout: head === 168 ? 2 : 1, prepared: head === 168 ? data[82] === 2 : null };
   } catch { return null; }
 }
 
