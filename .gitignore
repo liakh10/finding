@@ -8,3 +8,6 @@ test-ledger/
 *-keypair.json
 .DS_Store
 .vercel
+.run/
+.data/
+/public/

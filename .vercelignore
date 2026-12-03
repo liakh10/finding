@@ -1,0 +1,66 @@
+# Never shipped to Vercel: the program workspace, the clerk, the verifier, the examples, local services, tests, fixtures and secrets.
+# The deploy needs: the page sources and their build (site/), ui/, config.js, api/, sdk/dist, mcp/, indexer/lib, templates/*.json,
+# favicon, llms.txt, skill/finding.zip, deploy/empty-state.json.
+# /reports is rendered at build time (site/build.mjs) from audit/findings.json and <part>/reports/*.md, so those reach the build.
+# The last build step (deploy/publish.mjs) copies only the public files into public/ (vercel.json outputDirectory): the build
+# inputs and the function sources stay outside it and are not served.
+program/*
+!program/reports/
+clerk/*
+!clerk/reports/
+watch/*
+!watch/reports/
+cli/*
+!cli/reports/
+fuzz/*
+!fuzz/reports/
+audit/*
+!audit/findings.json
+!audit/reports/
+audit2/
+cpi/
+examples/
+vendor/
+indexer/*
+!indexer/lib/
+!indexer/package.json
+!indexer/reports/
+sdk/*
+!sdk/dist/
+!sdk/package.json
+!sdk/reports/
+mcp/stdio.js
+mcp/sign.js
+templates/gen.mjs
+templates/specs.json
+templates/vectors.json
+skill/*
+!skill/finding.zip
+site/fixtures/
+site/test/
+site/serve.mjs
+site/lab.mjs
+site/fixture-api.mjs
+# root notes (CHANGELOG.md is built into /changelog)
+/README.md
+/CONTRACT.md
+/SECURITY.md
+# local-only scripts under api/ (Vercel would turn them into functions) and the fixture source
+api/v1/serve.mjs
+api/v1/openapi.build.mjs
+api/v1/_fixture.js
+.data/
+**/.data/
+**/.run/
+**/node_modules/
+**/test/
+**/_test/
+**/target/
+**/*.log
+.env
+.env*
+**/.env*
+*.pem
+*.key
+*-keypair.json
+*.keypair.json

@@ -1,13 +1,13 @@
 {
-  "buildCommand": "node site/build.mjs",
-  "outputDirectory": ".",
+  "buildCommand": "node site/build.mjs && node deploy/publish.mjs",
+  "outputDirectory": "public",
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
     "api/card.js": { "maxDuration": 30, "memory": 1024, "includeFiles": "{ui/card.js,ui/bench.js,ui/fmt.js,ui/mark.js,ui/specimen.js,ui/package.json,config.js,api/_card/*.ttf,node_modules/@resvg/resvg-wasm/**}" },
     "api/f.js": { "maxDuration": 15, "includeFiles": "{f.html,config.js}" },
-    "api/v1/index.js": { "maxDuration": 15, "includeFiles": "{sdk/dist/**,api/v1/*.js,api/v1/openapi.json,api/v1/package.json,indexer/lib/*.mjs,indexer/package.json,templates/*.json}" },
-    "api/mcp.mjs": { "maxDuration": 30, "includeFiles": "{sdk/dist/**,mcp/core.js,mcp/tools.js,mcp/http.js,mcp/package.json,api/v1/*.js,api/v1/openapi.json,api/v1/package.json,indexer/lib/*.mjs,indexer/package.json,templates/*.json}" }
+    "api/v1/index.js": { "maxDuration": 15, "includeFiles": "{sdk/dist/**,api/v1/*.js,api/v1/openapi.json,api/v1/package.json,indexer/lib/*.mjs,indexer/package.json,templates/*.json,deploy/empty-state.json}" },
+    "api/mcp.mjs": { "maxDuration": 30, "includeFiles": "{sdk/dist/**,mcp/core.js,mcp/tools.js,mcp/http.js,mcp/package.json,api/v1/*.js,api/v1/openapi.json,api/v1/package.json,indexer/lib/*.mjs,indexer/package.json,templates/*.json,deploy/empty-state.json}" }
   },
   "rewrites": [
     { "source": "/f/:case", "destination": "/api/f?case=:case" },
