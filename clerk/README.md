@@ -35,6 +35,7 @@ with `image/build.lock.json`.
 | `FOF_NOTARY_URL` | the Apostille notary the seats go through |
 | `FOF_APOSTILLE_TAB` | your Apostille tab token (or hold 1M $APOSTILLE) |
 | `FOF_KEYPAIR`, `FOF_DATA`, `FOF_HEALTH_PORT` | clerk key file, journal and cursor directory, health port (5952) |
+| `FOF_MIN_SEAT_FEE`, `FOF_MAX_SEATS_PER_DAY` | leave seats that pay less than this many lamports; your own daily cap on seats (each seat is a model bill) |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY` | provider keys (or `<NAME>_FILE`) |
 
 ## What happens to your keys

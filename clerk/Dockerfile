@@ -12,7 +12,7 @@ COPY clerk/lib ./lib
 COPY templates/*-*.json ./templates/
 COPY program/idl/finding.json ./vendor/finding.json
 COPY vendor/apostille/apostille.json ./vendor/apostille.json
-ENV NODE_ENV=production FOF_DATA=/data FOF_HEALTH_PORT=5952 FOF_KEYPAIR=/keys/clerk.json
+ENV NODE_ENV=production FOF_DATA=/data FOF_HEALTH_PORT=5952 FOF_HEALTH_HOST=0.0.0.0 FOF_KEYPAIR=/keys/clerk.json
 VOLUME /data
 EXPOSE 5952
 USER node

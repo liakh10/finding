@@ -6,7 +6,8 @@
 //   finding-clerk register --bond <lamports> --providers anthropic,openai [--region <n>]
 //   finding-clerk run                         the daemon (health on 127.0.0.1:$FOF_HEALTH_PORT)
 //   finding-clerk claim                       move earned seat fees to the clerk's owner
-// Environment: FOF_RPC, FOF_WS_RPC, FOF_NOTARY_URL, FOF_APOSTILLE_TAB, FOF_KEYPAIR, FOF_DATA, FOF_HEALTH_PORT, and provider keys as
+// Environment: FOF_RPC, FOF_WS_RPC, FOF_NOTARY_URL, FOF_APOSTILLE_TAB, FOF_KEYPAIR, FOF_DATA, FOF_HEALTH_PORT, FOF_MIN_SEAT_FEE (lamports),
+// FOF_MAX_SEATS_PER_DAY (your own cap: each seat is a model bill), and provider keys as
 // ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / XAI_API_KEY / OPENROUTER_API_KEY (or <NAME>_FILE). Keys go only to the notary's
 // pass-through (or the provider itself for attested seats); they are never logged, written or sent anywhere else.
 import fs from 'node:fs';
@@ -34,7 +35,8 @@ const isLocal = u => /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(u);
 function clerk(extra = {}) {
   const vault = KeyVault.fromEnv(env);
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
-  return new Clerk({ rpc: RPC, wsRpc: env.FOF_WS_RPC, signer: loadSigner(), vault, notary: NOTARY, tab: env.FOF_APOSTILLE_TAB, dataDir: DATA, healthPort: Number(env.FOF_HEALTH_PORT || 5952), ...extra });
+  return new Clerk({ rpc: RPC, wsRpc: env.FOF_WS_RPC, signer: loadSigner(), vault, notary: NOTARY, tab: env.FOF_APOSTILLE_TAB, dataDir: DATA, healthPort: Number(env.FOF_HEALTH_PORT || 5952), healthHost: env.FOF_HEALTH_HOST,
+    minSeatFee: env.FOF_MIN_SEAT_FEE ? BigInt(env.FOF_MIN_SEAT_FEE) : 0n, maxSeatsPerDay: Number(env.FOF_MAX_SEATS_PER_DAY || 0), ...extra });
 }
 
 try {

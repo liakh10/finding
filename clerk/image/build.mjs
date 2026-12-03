@@ -97,7 +97,7 @@ export function build(stage) {
   const config = {
     architecture: 'amd64', os: 'linux', created,
     config: {
-      Env: [...bc.config.Env, 'NODE_ENV=production', 'FOF_DATA=/data', 'FOF_HEALTH_PORT=5952', 'FOF_KEYPAIR=/keys/clerk.json'],
+      Env: [...bc.config.Env, 'NODE_ENV=production', 'FOF_DATA=/data', 'FOF_HEALTH_PORT=5952', 'FOF_HEALTH_HOST=0.0.0.0', 'FOF_KEYPAIR=/keys/clerk.json'],
       Entrypoint: ['node', '--disallow-code-generation-from-strings', '/app/clerk/bin/clerk.mjs'], Cmd: ['run'],
       WorkingDir: '/app/clerk', User: 'node', ExposedPorts: { '5952/tcp': {} }, Volumes: { '/data': {} },
       Labels: { 'org.opencontainers.image.title': 'finding-clerk', 'org.opencontainers.image.source': 'https://github.com/liakh10/finding' },
