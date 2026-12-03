@@ -500,12 +500,13 @@ pub mod finding {
         Ok(())
     }
 
-    /// Anyone, after the Record is written and full size, as many times as it takes (FZ-16): checks the text rules and writes the
+    /// The asker (a program through its PDA signer), after the Record is written and full size, as many times as it takes (FZ-16;
+    /// signed, FF-34: nobody else can freeze a record half-written): checks the text rules and writes the
     /// escaped prompt for the case ["case", asker, nonce] in place, at most `max_bytes` of the record text per call (the head on the
     /// first call, the closing fence, the rule and the record hash on the last). No write_record after the first call.
     pub fn prepare_record(ctx: Context<PrepareRecord>, nonce: u64, max_bytes: u32) -> Result<()> {
         let r = &ctx.accounts.record;
-        let (raw_len, prompt_len) = record_head(r, None, nonce)?;
+        let (raw_len, prompt_len) = record_head(r, Some(&ctx.accounts.asker.key()), nonce)?;
         require!(r.data_len() == REC_HEAD + raw_len + prompt_len, E::BadRecord);
         require!(max_bytes >= 1, E::BadRecord);
         let mut d = r.try_borrow_mut_data()?;
@@ -1988,6 +1989,7 @@ pub struct CloseRecord<'info> {
 
 #[derive(Accounts)]
 pub struct PrepareRecord<'info> {
+    pub asker: Signer<'info>,
     /// CHECK: the Record (checked by hand)
     #[account(mut)]
     pub record: UncheckedAccount<'info>,

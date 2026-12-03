@@ -19,7 +19,7 @@ try {
   await send([await m.createRecord(new BN(nonce), raw.length, promptLen).accountsPartial({ payer: kp.publicKey, asker: kp.publicKey, config: K.config, record: K.record(kp.publicKey, nonce) }).instruction()], 'record');
   for (let i = 0; i < 3; i++) await send([await m.growRecord(new BN(nonce)).accountsPartial({ payer: kp.publicKey, record: K.record(kp.publicKey, nonce) }).instruction()], 'grow');
   for (let o = 0; o < raw.length; o += 900) await send([await m.writeRecord(new BN(nonce), o, raw.subarray(o, o + 900)).accountsPartial({ asker: kp.publicKey, record: K.record(kp.publicKey, nonce) }).instruction()], 'write');
-  await fof.prepare((ixs, label) => send(ixs, label), kp.publicKey, nonce);
+  await fof.prepare((ixs, label) => send(ixs, label), kp.publicKey, nonce);  // the lab key is the asker and signs
   const b = await fof.fetch('bench', K.bench(bench));
   const review = b && b.reviewBench !== 0xffff ? Number(arg('review', '300')) : 0;
   await send([await m.ask(new BN(nonce), bench, 0, new BN(Number(cfg.params.minAnswerSlots)), new BN(review), null).accountsPartial({ payer: kp.publicKey, asker: kp.publicKey, config: K.config, bench: K.bench(bench), reviewBench: review ? K.bench(b.reviewBench) : null, record: K.record(kp.publicKey, nonce), case: caseKey, finding: K.finding(caseKey), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: null, slotHashes: K.slotHashes }).instruction()], 'ask');

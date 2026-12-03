@@ -77,6 +77,19 @@ pub mod finding_consumer {
         )
     }
 
+    /// prepare_record for the bounty's Record (the asker = this bounty's PDA signs), as many times as it takes.
+    pub fn prepare(ctx: Context<WriteBounty>, max_bytes: u32) -> Result<()> {
+        let b = &ctx.accounts.bounty;
+        let id_b = b.id.to_le_bytes();
+        let seeds: &[&[u8]] = &[BOUNTY_SEED, b.creator.as_ref(), &id_b, &[b.bump]];
+        let signer = &[seeds];
+        finding::cpi::prepare_record(
+            CpiContext::new_with_signer(ctx.accounts.finding_program.key(), finding::cpi::accounts::PrepareRecord { asker: ctx.accounts.bounty.to_account_info(), record: ctx.accounts.record.to_account_info() }, signer),
+            b.id,
+            max_bytes,
+        )
+    }
+
     pub fn ask(ctx: Context<AskBounty>, bench_id: u16, standard: u8, answer_slots: u64, review_slots: u64, with_callback: bool) -> Result<()> {
         let b = &ctx.accounts.bounty;
         let id_b = b.id.to_le_bytes();
