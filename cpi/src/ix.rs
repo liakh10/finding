@@ -71,13 +71,13 @@ pub fn write_record(asker: &Pubkey, nonce: u64, offset: u32, bytes: &[u8]) -> In
     raw(WRITE_RECORD, vec![AccountMeta::new_readonly(*asker, true), AccountMeta::new(record_address(asker, nonce).0, false)], &a)
 }
 
-/// `prepare_record(nonce, max_bytes)`: escapes up to `max_bytes` of record text into the prompt (FZ-16); anyone sends it, repeatedly,
-/// until the Record is prepared; then `ask`.
+/// `prepare_record(nonce, max_bytes)`: escapes up to `max_bytes` of record text into the prompt (FZ-16), signed by the asker (FF-34;
+/// a program asker signs with invoke_signed); call until the Record is prepared, then `ask`.
 pub fn prepare_record(asker: &Pubkey, nonce: u64, max_bytes: u32) -> Instruction {
     let mut a = Vec::with_capacity(12);
     a.extend_from_slice(&nonce.to_le_bytes());
     a.extend_from_slice(&max_bytes.to_le_bytes());
-    raw(PREPARE_RECORD, vec![AccountMeta::new(record_address(asker, nonce).0, false)], &a)
+    raw(PREPARE_RECORD, vec![AccountMeta::new_readonly(*asker, true), AccountMeta::new(record_address(asker, nonce).0, false)], &a)
 }
 
 /// A callback the finding program CPIs after the tally (signed by its `["callback"]` PDA).
