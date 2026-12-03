@@ -1,7 +1,7 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 7,
+ "round": 8,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
@@ -11,8 +11,8 @@
    "Medium": 2,
    "Low": 2
   },
-  "runs": "chain: 21/21 on program 50a54b2; 21/22 twice on 893ac1b (FF-35 open there); runs on 5fe084d in progress",
-  "note": "a second independent audit (audit2/, A2-NN) runs beside this one; its findings are tracked there"
+  "runs": "chain proofs (audit/chain, own lab notaries A and B, receipts minted): 22/23 twice on program 5fe084d (quick build of 3478661, vendor Apostille bc4a570); the one red test is FF-36 (Medium, open). Earlier: 21/21 on 50a54b2; 21/22 x2 on 893ac1b (FF-35, since fixed). r0 design/encoder suite: 18 pass, 2 fail (FF-10, FF-25: open Medium/Low by design), x2.",
+  "note": "0 Critical / 0 High open in FF-NN. A second independent audit (audit2/, A2-NN) runs beside this one; its findings are tracked there."
  },
  "findings": [
   {
@@ -394,7 +394,7 @@
    "severity": "High",
    "title": "redesignate charges a miss to an honest clerk that is still inside the program's own minimum take-to-post time (and Apostille's allowed batch latency)",
    "owner": "program",
-   "status": "fixed in Rust (5fe084d: redesignate of a taken seat only after max(phase end, take + LATE_TAKE)); proven open on 893ac1b in two chain runs; proof on 5fe084d queued",
+   "status": "fixed in Rust (5fe084d); chain proof green x2 on 5fe084d",
    "where": "redesignate (893ac1b, audit2 A2-02): allowed at slot >= drawn_slot + designated_slots; a seat taken this phase with no post costs the taker miss_bps; take_seat accepts a take until the last slot of the phase",
    "issue": "A post needs after_slot >= take + TAKE_GAP (64) and slot >= after_slot + POST_GAP (128), plus the notary's batch on chain (150 slots typical, up to max_merge_slots 600). So a take in the last 192 slots of a 750-slot phase can never post before the phase ends, and with a slow but in-bounds notary any take after the first ~86 slots cannot either. The program accepts those takes, and at the phase end anyone cranks redesignate: the honest clerk loses 10% of its bond (and falls under the minimum bond), while its answer still posts and counts a little later. A restart, a lagging RPC or a congested slot is enough.",
    "proof": "audit/chain/proofs.test.mjs FF-35 (quick build: phase = TAKE_GAP + POST_GAP + 12 slots, take 8 slots before the phase end, redesignate at the end, the post then accepted).",
@@ -405,7 +405,7 @@
    "severity": "Medium",
    "title": "A roll change between the seed slot and assign re-rolls the draw: an operator with spare clerk keys vetoes draws it dislikes",
    "owner": "program",
-   "status": "open",
+   "status": "open (Medium): proven x2 on 5fe084d (a set_cap after the seed slot is accepted before assign and moves the draw to a later hash)",
    "where": "draw_hash (893ac1b): the draw uses the SlotHashes entry of max(target, the roll's last change + 1); set_cap is open to any clerk once per CAP_GAP",
    "issue": "The rule stops anyone predicting a draw from a roll change, but not vetoing one: when the hash of ask_slot + 2 appears, the operator computes the draw (assign is not cranked yet, or its set_cap wins the slot by priority fee), flips one of its clerks on or off the roll, and the draw moves to a fresh, later hash. Each spare clerk key gives one re-roll per CAP_GAP, so the chance of being designated rises from f to 1 - (1 - f)^(k + 1). The same works for redesignate and the Full Court draw. With FF-05 a designated sealed clerk can only weaken a finding; for attested seats this is capture of the pair.",
    "proof": "audit/chain/proofs.test.mjs FF-36.",
