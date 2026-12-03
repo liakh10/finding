@@ -150,3 +150,15 @@ fn finding_view_decodes() {
     let v = FindingView::decode(&d).unwrap();
     assert_eq!((v.option, v.status, v.is_final, v.grade, v.votes[0], v.final_after_slot), (0, 2, true, 2, 3, 77));
 }
+
+/// The decoder's field order is the IDL's (a layout change in the program fails here first).
+#[test]
+fn finding_layout_matches_idl() {
+    let idl = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../program/idl/finding.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&idl).unwrap();
+    let t = v["types"].as_array().unwrap().iter().find(|x| x["name"] == "Finding").unwrap();
+    let names: Vec<&str> = t["type"]["fields"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["version", "case", "asker", "option", "standard", "status", "votes", "seated_weight", "answered", "seats", "grade", "bench", "provisional_slot", "final_after_slot", "review_pending", "original_option", "payer", "bump"]);
+    let disc = v["accounts"].as_array().unwrap().iter().find(|x| x["name"] == "Finding").unwrap()["discriminator"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect::<Vec<u8>>();
+    assert_eq!(disc, FINDING_DISCRIMINATOR);
+}
