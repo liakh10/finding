@@ -97,15 +97,17 @@ ask(nonce, bench_id, standard, answer_slots, review_slots, callback)
     <p>Name a callback in <code>ask</code> and the crank calls your program's <code>on_finding(case, option, status)</code> once, after the tally. The signer is the finding program's <code>["callback"]</code> authority, followed by the Finding, the Case and up to three accounts you named. Check the signer, and read the Finding exactly as a raw read would: the callback fires on the provisional finding.</p>
 
     <h2 id="sdk">SDK and CLI</h2>
-    <p><code>@finding/sdk</code> builds every transaction (stating a case is create, write, prepare, ask, in that order), derives every address, decodes findings and re-verifies a finding offline from its receipts. The CLI wraps it:</p>
-    <pre><code>npx finding ask --question "..." --option "Yes" --option "No" \
+    <p>The SDK (<code>sdk/</code> in <a href="https://github.com/liakh10/finding">github.com/liakh10/finding</a>; <code>npm i github:liakh10/finding</code>, then import <code>finding/sdk/dist/index.js</code>) builds every transaction (stating a case is create, write, prepare, ask, in that order), derives every address, decodes findings and re-verifies a finding offline from its receipts. The CLI wraps it:</p>
+    <pre><code>npx -y github:liakh10/finding ask --question "..." --option "Yes" --option "No" \
     --record-file record.txt --bench 1 --standard clear --keypair k.json
-npx finding get &lt;case&gt;               # the finding: option, standard, status, grade
-npx finding case &lt;case&gt;              # every seat: model, answer, reasons, receipt
-npx finding verify &lt;case&gt;            # re-check every seat from its receipts
-npx finding review &lt;case&gt; --keypair k.json
-npx finding docket | stats | census | clerks | benches
-npx @finding/clerk run               # run a clerk</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+npx -y github:liakh10/finding get &lt;case&gt;     # the finding: option, standard, status, grade
+npx -y github:liakh10/finding case &lt;case&gt;    # every seat: model, answer, reasons, receipt
+npx -y github:liakh10/finding verify &lt;case&gt;  # re-check every seat from its receipts
+npx -y github:liakh10/finding review &lt;case&gt; --keypair k.json
+npx -y github:liakh10/finding docket | stats | census | clerks | benches
+npx -y github:liakh10/finding mcp      # the MCP server over stdio
+git clone https://github.com/liakh10/finding &amp;&amp; cd finding/clerk &amp;&amp; npm ci &amp;&amp; node bin/clerk.mjs run   # run a clerk</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+    <p class="mute">Run the CLI from our GitHub repository, as shown. The npm package named <code>finding</code> is someone else's, and nothing of ours is published on npm or crates.io yet.</p>
 
     <h2 id="mcp">MCP server</h2>
     <p>Agents in Claude, Cursor or any MCP client get six tools: <code>state_case</code>, <code>get_finding</code>, <code>list_docket</code>, <code>my_cases</code>, <code>explain_finding</code> (each model's reasons side by side) and <code>verify_finding</code>. The skill tells an agent to cite a finding instead of asserting an answer. The server runs over stdio and over Streamable HTTP.</p>

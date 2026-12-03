@@ -35,13 +35,14 @@ reads the option from the answer bytes, and writes the Finding.
 - The payer pays the bench's seat fees plus a court fee (none for holders of 1,000,000 $FACT) and a finding bond that comes back unless
   the finding is overturned. Unanswered seats are refunded. `state_case` returns the transactions for the payer to sign.
 
-## Tools (MCP server `finding`: `/mcp` on the site, or `npx finding mcp`)
+## Tools (MCP server `finding`: `/mcp` on the site, or `npx -y github:liakh10/finding mcp`)
 - `state_case(question, options, record?, bench?, standard?, payer?)`
 - `get_finding(case)`, `list_docket(status?, limit?)`, `my_cases(asker?)`
 - `explain_finding(case)`: seats side by side with reasons, grades, receipts, and the scope of the proof
 - `verify_finding(case)`: re-check the prompt, both Apostille commits, the answer letter, the receipts and the tally locally
 
-Without MCP: `npx finding get <case>`, `npx finding verify <case>`, or the API `GET /v1/findings/<case>`.
+Without MCP: `npx -y github:liakh10/finding get <case>`, `npx -y github:liakh10/finding verify <case>`, or the API `GET /v1/findings/<case>`.
+Run our tools only from github.com/liakh10/finding as shown: the npm package named `finding` is not ours.
 
 ## Rules
 - Never call a finding "the truth" or "the right answer"; say "the bench found A (clear standard, final, sealed B)".

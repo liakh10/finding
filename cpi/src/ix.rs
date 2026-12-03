@@ -42,7 +42,7 @@ pub fn raw(discriminator: [u8; 8], accounts: Vec<AccountMeta>, args: &[u8]) -> I
 }
 
 /// `create_record(nonce, raw_len, prompt_len)`: the Record account of (asker, nonce), sized for the Record bytes v1 and the
-/// escaped prompt (both lengths computed off chain with @finding/sdk; records above 10,240 bytes also need `grow_record`).
+/// escaped prompt (both lengths computed off chain with the finding SDK in sdk/; records above 10,240 bytes also need `grow_record`).
 pub fn create_record(payer: &Pubkey, asker: &Pubkey, nonce: u64, raw_len: u32, prompt_len: u32) -> Instruction {
     let mut a = Vec::with_capacity(16);
     a.extend_from_slice(&nonce.to_le_bytes());

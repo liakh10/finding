@@ -347,7 +347,8 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
 2026-12-02 · devx · first draft.
 
 ## §10 SDK, CLI, MCP, skill, llms.txt, finding-cpi (draft, devx)
-- **`@finding/sdk`** (TS, no runtime deps, WebCrypto; `sdk/`): `assemblePrompt`, `jsonEscape`, `canonicalRequest`, `seatSalt`,
+- **The SDK** (`sdk/`, package name `@finding/sdk`, NOT published: install from GitHub `npm i github:liakh10/finding`, import
+  `finding/sdk/dist/index.js`; TS, no runtime deps, WebCrypto): `assemblePrompt`, `jsonEscape`, `canonicalRequest`, `seatSalt`,
   `requestCommit`, `responseCommit`, `locateAnswer`, `attestedCommit`, `recordHash`, `tally`, `effectiveStatus`; `buildIx(name, {accounts,
   args})` for **every** instruction of the committed IDL (PDAs resolved from the IDL seeds); account reads by address (`readAs`, owner and
   discriminator checked); `verifyFinding(bundle)` offline and `verifyFindingOnChain(bundle, {rpc})`; `FindingClient` for `/v1`; Apostille's
@@ -362,12 +363,12 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
   readAnswer (letter, reasons hash, close), the leaf the program recorded, the tally over the full bench weight. On chain
   (`verifyFindingOnChain`): the batch root and size from the notary's BatchLog ring, the inclusion proof, registered grade + 1 = the
   seat's grade, notary not faulted for that batch.
-- **CLI** `npx finding` (`cli/`): `ask` (prepare → sign with a local keypair file → send), `get <case>`, `verify <case|bundle.json>`,
+- **CLI** `npx -y github:liakh10/finding <cmd>` (`cli/`, the root package's bin; the npm name `finding` belongs to someone else): `ask` (prepare → sign with a local keypair file → send), `get <case>`, `verify <case|bundle.json>`,
   `review <case>`, `docket`, `census`, `clerk` (hands over to the clerk part's binary), `ix <name>` (print any instruction).
 - **MCP** (`mcp/`, stdio + Streamable HTTP at `/mcp`, stateless, no runtime deps): `state_case` (prepare; returns the transactions to
   sign, or with a local keypair configured signs and sends), `get_finding`, `list_docket`, `my_cases`, `explain_finding` (each seat's
   reasons side by side, grades, receipts, what a finding does and does not prove), `verify_finding`.
-- **`finding-cpi`** crate (`finding/cpi/`, no Anchor dependency; types from solana-account-info 3.2 / solana-pubkey 3 as Anchor 1.x
+- **`finding-cpi`** crate (`finding/cpi/`, NOT on crates.io: `finding-cpi = { git = "https://github.com/liakh10/finding", rev = "<sha>" }`; no Anchor dependency; types from solana-account-info 3.2 / solana-pubkey 3 as Anchor 1.x
   re-exports): `read_finding(account, case)` (owner = program id, discriminator, exact size 160, PDA `["finding", case]` with the stored
   bump, stored case), `require_final(account, case, slot, min_grade) -> option` (errors `WrongOwner | NotAFinding | WrongCase |
   UnknownVersion | Pending | NotFinal | NoFinding | GradeTooLow`, custom codes 0x4646_00xx), `Finding::is_final(slot)`, `FindingView`

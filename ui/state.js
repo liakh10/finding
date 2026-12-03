@@ -41,7 +41,7 @@ function outputs(d) {
   const json = JSON.stringify(body, null, 2);
   if (tab === 'cli') {
     const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
-    const lines = ['npx finding ask', `  --question ${q(d.question)}`, ...d.options.map(o => `  --option ${q(o)}`)];
+    const lines = ['npx -y github:liakh10/finding ask', `  --question ${q(d.question)}`, ...d.options.map(o => `  --option ${q(o)}`)];
     if (d.record) lines.push('  --record-file record.txt');
     lines.push(`  --bench ${d.bench ?? 1} --standard ${d.standard} --review-slots ${d.review_slots}`, '  --keypair k.json --rpc <your RPC>');
     return [lines.join(' \\\n'), `${d.record ? 'Save the record as record.txt first. ' : ''}The CLI creates the Record account, writes the record in chunks, runs prepare_record until the escaped prompt is ready, then sends ask and prints the case key.`];

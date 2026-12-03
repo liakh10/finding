@@ -113,7 +113,7 @@ function review(n) {
   const stake = Math.max(50_000_000, 2 * fees);
   box.innerHTML = `<p>Think the bench got it wrong on this record? Within the review window anyone can post a deposit and send the case to the Full Court: seven seats from at least four providers, none of them a model string on this bench, answering under the same standard.</p>`
     + `<p class="mute">Deposit: the Full Court's seat fees, a stake of ${esc(sol(stake, 4))} SOL (the larger of 0.05 SOL and twice this case's fees) and two crank fees. If the Full Court finds another option, the finding is overturned: you get the stake and the unused court fees back, plus the court fees spent and a reward, paid from this case's finding bond first and then from the Review Fund. If it finds the same, half the stake goes to this bench's clerks and half to the Review Fund. If it writes no finding, the stake comes back and the finding stands.</p>`
-    + `<pre><code>npx finding review ${esc(n.key)} --keypair k.json</code><button class="btn-copy code-copy" type="button">Copy</button></pre>`;
+    + `<pre><code>npx -y github:liakh10/finding review ${esc(n.key)} --keypair k.json</code><button class="btn-copy code-copy" type="button">Copy</button></pre>`;
 }
 
 function record(n) {
@@ -144,7 +144,7 @@ function paint() {
   $('[data-reasons]').innerHTML = n.seats.map(s => reasonCard(s, n)).join('');
   record(n);
   if (!court) review(n);
-  $('[data-verify-cmd]').textContent = `npx finding verify ${n.key}`;
+  $('[data-verify-cmd]').textContent = `npx -y github:liakh10/finding verify ${n.key}`;
   return n;
 }
 

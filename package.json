@@ -3,6 +3,7 @@
   "private": true,
   "description": "Finding of Fact: an on-chain bench of AI models. Root package for the site build and the Vercel functions under api/ (card rendering).",
   "type": "module",
+  "bin": { "finding": "cli/finding.js" },
   "engines": { "node": ">=20" },
   "scripts": {
     "build:site": "node site/build.mjs",

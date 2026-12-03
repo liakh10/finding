@@ -10,11 +10,12 @@ The clerk never chooses an answer. It runs the seat's template and posts the fir
 ## Run it
 
 ```sh
-npx @finding/clerk keygen                  # ~/.config/finding/clerk.json (chmod 600); prints the public key only
+git clone https://github.com/liakh10/finding && cd finding/clerk && npm ci   # from our repository only (nothing is on npm yet)
+node bin/clerk.mjs keygen                  # ~/.config/finding/clerk.json (chmod 600); prints the public key only
 export FOF_RPC=<your RPC> FOF_NOTARY_URL=<an Apostille notary> ANTHROPIC_API_KEY=<your key>
-npx @finding/clerk doctor                  # RPC, program, notary, which provider keys are present
-npx @finding/clerk register --bond 100000000 --providers anthropic
-npx @finding/clerk run                     # health: http://127.0.0.1:5952
+node bin/clerk.mjs doctor                  # RPC, program, notary, which provider keys are present
+node bin/clerk.mjs register --bond 100000000 --providers anthropic
+node bin/clerk.mjs run                     # health: http://127.0.0.1:5952
 ```
 
 Docker (context = the repo root):

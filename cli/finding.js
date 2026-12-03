@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npx finding` (CONTRACT §10): read the docket and findings, re-verify a finding from its receipts, state a case or request a
+// The finding CLI, run from our repository: `npx -y github:liakh10/finding <command>` (CONTRACT §10; the npm name `finding` is not ours): read the docket and findings, re-verify a finding from its receipts, state a case or request a
 // review with a local keypair, print any instruction of the IDL, start the MCP server, or hand over to the clerk.
 // No runtime dependencies. Keys: a keypair file path only (never printed, never sent anywhere but as signatures).
 import fs from "node:fs";
@@ -217,7 +217,7 @@ async function main() {
     }
     case "clerk": {
       const bin = path.join(here, "../clerk/bin/clerk.mjs");
-      if (!fs.existsSync(bin)) fail("the clerk is installed separately: npx @finding/clerk");
+      if (!fs.existsSync(bin) || !fs.existsSync(path.join(here, "../clerk/node_modules"))) fail("run the clerk from a clone: git clone https://github.com/liakh10/finding && cd finding/clerk && npm ci && node bin/clerk.mjs");
       const p = spawn(process.execPath, [bin, ...process.argv.slice(3)], { stdio: "inherit", env });
       return p.on("exit", (code) => process.exit(code ?? 0));
     }

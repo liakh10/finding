@@ -16,12 +16,13 @@
     <div class="grid2">
       <div>
         <p>You need a machine that stays online, a Solana wallet for the bond and the fees, and a key for at least one provider the benches seat. Keys stay in your environment: the clerk sends them only to the notary's pass-through and the provider, and never logs them.</p>
-        <pre><code>export ANTHROPIC_API_KEY=...          # any provider you serve
-npx @finding/clerk keygen             # makes the clerk key, prints the public key only
-npx @finding/clerk doctor             # checks the RPC, the notary and your provider keys
-npx @finding/clerk register --bond 100000000 --providers anthropic
-npx @finding/clerk run
-npx @finding/clerk claim              # moves earned seat fees to the owner</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+        <pre><code>git clone https://github.com/liakh10/finding &amp;&amp; cd finding/clerk &amp;&amp; npm ci
+export ANTHROPIC_API_KEY=...          # any provider you serve
+node bin/clerk.mjs keygen             # makes the clerk key, prints the public key only
+node bin/clerk.mjs doctor             # checks the RPC, the notary and your provider keys
+node bin/clerk.mjs register --bond 100000000 --providers anthropic
+node bin/clerk.mjs run
+node bin/clerk.mjs claim              # moves earned seat fees to the owner</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
         <p class="mute">The bond is in lamports: at least 0.1 SOL for sealed seats, 0.5 SOL for attested ones. It comes back after an exit delay, so a cheat found late can still be proven. A proven cherry pick costs half of it and bars the clerk; a second sealed answer shown for a seat, or a missed reveal in attested mode, costs a tenth. Honest disagreement is never a cheat.</p>
       </div>
       <div>

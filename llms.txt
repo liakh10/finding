@@ -13,13 +13,18 @@ provisional (review window open), final, overturned, no finding.
 
 ## Use it
 - In a Solana program: one CPI `ask`, then read the Finding account (check owner = the finding program, the case you asked, status
-  `final`), or name a callback. Crate `finding-cpi` (Anchor and native).
-- TypeScript: `@finding/sdk` (no dependencies): build every transaction from the IDL, read findings, `verifyFinding(bundle)` offline.
-- CLI: `npx finding get <case>`, `npx finding verify <case>`, `npx finding ask --question … --option … --option … --keypair k.json`
-- MCP: `/mcp` (Streamable HTTP) or `npx finding mcp` (stdio): state_case, get_finding, list_docket, my_cases, explain_finding,
+  `final`), or name a callback. Crate `finding-cpi` (Anchor and native), from GitHub only:
+  `finding-cpi = { git = "https://github.com/liakh10/finding", rev = "12e225981be04a14e1795ab8dc766d81ba287c5e" }`.
+- TypeScript: the SDK in `sdk/` (no dependencies), from GitHub: `npm i github:liakh10/finding`, then
+  `import { verifyFinding } from "finding/sdk/dist/index.js"`: build every transaction from the IDL, read findings, verify offline.
+- CLI, from GitHub: `npx -y github:liakh10/finding get <case>`, `npx -y github:liakh10/finding verify <case>`,
+  `npx -y github:liakh10/finding ask --question … --option … --option … --keypair k.json`
+- MCP: `/mcp` (Streamable HTTP) or `npx -y github:liakh10/finding mcp` (stdio): state_case, get_finding, list_docket, my_cases, explain_finding,
   verify_finding.
 - x402: `POST /v1/cases` answers 402 with an `upto` price and the transactions to sign; the payment is your signature on them.
-- Run a clerk with your own provider keys and earn seat fees: `npx @finding/clerk`.
+- Run a clerk with your own provider keys and earn seat fees: `git clone https://github.com/liakh10/finding`, then in
+  `finding/clerk`: `npm ci && node bin/clerk.mjs keygen` (or the Docker image).
+- Nothing of ours is on npm or crates.io yet: the npm package named `finding` belongs to someone else. Use the GitHub forms above.
 
 ## Docs
 - [Developers](/developers): the CPI, the SDK, the CLI, the MCP server, examples

@@ -420,7 +420,7 @@
   },
   "/v1/findings/{case}/bundle": {
    "get": {
-    "summary": "The verification bundle: re-check every seat offline with @finding/sdk",
+    "summary": "The verification bundle: re-check every seat offline with the finding SDK (sdk/)",
     "operationId": "getBundle",
     "parameters": [
      {
@@ -1585,7 +1585,7 @@
    },
    "Bundle": {
     "type": "object",
-    "description": "finding-bundle-1 (CONTRACT §10): what @finding/sdk verifyFinding checks offline",
+    "description": "finding-bundle-1 (CONTRACT §10): what the finding SDK (sdk/ in github.com/liakh10/finding) verifyFinding checks offline",
     "properties": {
      "format": {
       "const": "finding-bundle-1"
