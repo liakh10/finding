@@ -56,9 +56,10 @@ const RPC = process.env.FINDING_LOCAL_RPC;
   const a = await keypair();
   const b = await keypair();
   const air = await rpc("requestAirdrop", [a.publicKey, 1_000_000_000]);
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 100; i++) {
     const st = await rpc("getSignatureStatuses", [[air]]);
-    if (st.value[0]?.confirmationStatus) break;
+    const bal = await rpc("getBalance", [a.publicKey, { commitment: "confirmed" }]);
+    if (["confirmed", "finalized"].includes(st.value[0]?.confirmationStatus) && bal.value > 0) break;
     await new Promise((r) => setTimeout(r, 300));
   }
   const sig = await sdk.sendInstructions(rpc, { payer: a, instructions: [sdk.setComputeUnitLimit(10_000), transferIx(a.publicKey, b.publicKey, 5_000_000)] });
