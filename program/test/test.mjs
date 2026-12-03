@@ -781,6 +781,7 @@ section('redesignate (A2-02: a take is a commitment)');
 {
   const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 2, { answer: 600 })], 'ask'); const ck = K.case(asker.publicKey, n);
   await waitSlots(3); await assignNow(ck);
+  await ensureSeat(ck, 0); // an eligible designee (a clerk proven above is out)
   let c = await fof.fetch('case', ck);
   const holder = byKey.get(c.seats[0].drawn[0].toBase58());
   await send(holder, [await m.takeSeat(0, [...H('held')]).accountsPartial({ key: holder.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(holder.publicKey), take: K.take(ck, 0, holder.publicKey) }).instruction()], 'take and hold');
