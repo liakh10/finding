@@ -195,3 +195,19 @@ export function rustState() {
     roll_page: num(/pub const ROLL_PAGE: usize = ([0-9_]+);/, src), roll_pages: num(/pub const ROLL_PAGES: u16 = ([0-9_]+);/, src),
   };
 }
+
+/** The timing rules of post_sealed_answer / prove_cherry_pick as the Rust source has them (FF-22, FF-23), or null when absent. */
+export function rustTiming() {
+  let st = '', lib = '';
+  try { st = fs.readFileSync(STATE_RS, 'utf8'); lib = fs.readFileSync(new URL('../../program/programs/finding/src/lib.rs', import.meta.url), 'utf8'); } catch { return null; }
+  const launch = st.slice(st.indexOf('#[cfg(not(feature = "quick"))]'), st.indexOf('#[cfg(feature = "quick")]'));
+  const g = n => { const m = launch.match(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`)); return m ? Number(m[1].replace(/_/g, '')) : null; };
+  return {
+    take_gap: g('TAKE_GAP'), post_gap: g('POST_GAP'), evidence_gap: g('EVIDENCE_GAP'),
+    take_check: /vr\.after_slot\s*>=\s*take\.slot\s*\+\s*floors::TAKE_GAP/.test(lib),
+    post_check: /slot\s*>=\s*vr\.after_slot\s*\+\s*floors::POST_GAP/.test(lib),
+    evidence_check: /vr\.after_slot\s*\+\s*floors::EVIDENCE_GAP\s*<\s*counted\.posted_slot/.test(lib),
+    evidence_grade_a: /vr\.grade\s*>=\s*1\s*&&\s*!vr\.notary_faulted/.test(lib),
+  };
+}
+export const STALE = 50; // Apostille §4: after_slot is the lowest RPC reading, at most 20 s old (~50 slots), never ahead

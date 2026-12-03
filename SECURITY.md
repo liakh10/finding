@@ -14,6 +14,10 @@ and it does not make the model right. Attested seats are bonded clerk answers wi
 - Act only on status `final`; never on a `provisional` finding or one with a review open.
 - Check the grade you need (sealed A, sealed B, attested) before acting.
 - Pay once per finding (keep your own nullifier).
+- Read finality with `finding_of` (its `is_final`) or the same rule: final, or provisional with no review pending and the slot past
+  `final_after_slot`.
+- A callback is signed by one program-wide authority: it proves the call came from the `finding` program, not that the finding is about
+  your case. Check the finding and case accounts it passes against your own case before acting.
 
 ## Reporting
 Open a private security advisory on the repository, or write to the project's X account by DM. Do not test against mainnet cases that

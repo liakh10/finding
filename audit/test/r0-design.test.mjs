@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import {
   P, APOSTILLE, LAMPORTS, sha256, key, u64, canon, jcs,
   prompt, anthropicTemplate, canonicalRequest, requestCommit, locate,
-  tally, recordOk, readAnswer, courtSplit, fof, rustState,
+  tally, recordOk, readAnswer, courtSplit, fof, rustState, rustTiming, STALE,
 } from '../lib/rules.mjs';
 
 const V2 = !!fof && fof.salt.length === 6; // salt v2 (FOF-SALT-2: domain, program id, case, seat, clerk, secret)
@@ -95,12 +95,12 @@ test('FF-05: withholding a sealed seat never makes a finding stronger than the f
   }
 });
 
-// The seed rule as program/lib/bytes.mjs documents it (de4cc86): the SlotHashes hash of the first held slot >= ask_slot + 2, or, when
-// `assign` comes after that entry left SlotHashes (512 slots), of ask_slot + 2 + 512k for the smallest k still held.
+// The seed rule as the Rust has it (ext::seed_from + assign): the SlotHashes hash of the first held slot >= ask_slot + 2; when that
+// entry has left SlotHashes (assign more than ~512 slots late), sha256("FOF-SEED-LATE" ‖ seed0 ‖ case), seed0 = the newest hash at ask.
 const slotHash = s => sha256('slot', u64(s));
 function seedV2(askSlot, crankSlot) {
-  let target = askSlot + 2;
-  while (crankSlot - target >= 512) target += 512;
+  const target = askSlot + 2;
+  if (crankSlot - target >= 512) return sha256('FOF-SEED-LATE', slotHash(askSlot - 1), CASE);
   return slotHash(target);
 }
 test('FF-06: the designated clerk does not depend on the slot at which a cranker calls assign (inside SlotHashes)', () => {
@@ -112,7 +112,7 @@ test('FF-06: the designated clerk does not depend on the slot at which a cranker
 test('FF-25: a lone cranker cannot pick between seeds by delaying assign past 512 slots', () => {
   const early = fof.draw(seedV2(50_000, 50_003), CASE, 0, 0, 100);
   let late = null;
-  for (let d = 514; d < 514 + 512 * 3 && late === null; d += 512) { const x = fof.draw(seedV2(50_000, 50_000 + d), CASE, 0, 0, 100); if (x !== early) late = d; }
+  for (const d of [514, 1_000, 5_000]) { const x = fof.draw(seedV2(50_000, 50_000 + d), CASE, 0, 0, 100); if (x !== early) late = d; }
   assert.equal(late, null, `delaying assign by ${late} slots gives another designated clerk (and the window shrinks by the same delay)`);
 });
 
@@ -174,26 +174,39 @@ test('FF-20: the court fee split conserves every lamport', () => {
   }
 });
 
-// ---- salt v2 (take_seat commit, secret revealed at the post): new findings of the re-check ----
+// ---- salt v2 (take_seat commit, secret revealed at the post): findings of the re-check, now against the Rust rules ----
+const RT = rustTiming();
+/** post_sealed_answer's timing as the program has it (Rust source), else as first stated on BOARD (salt check only). */
+const postTimingOk = (takeSlot, afterSlot, postSlot) => (RT?.take_check ? afterSlot >= takeSlot + RT.take_gap : true) && (RT?.post_check ? postSlot >= afterSlot + RT.post_gap : true);
+const evidenceTimingOk = (evidenceAfter, postedSlot) => (RT?.evidence_check ? evidenceAfter + RT.evidence_gap < postedSlot : true);
+
 test('FF-22: a receipt made before the clerk\'s take_seat is never counted (no pre-take draws with candidate secrets)', () => {
-  // The clerk knows it is designated as soon as SlotHashes(ask_slot+2) exists. Before take_seat it calls a notary with salts
-  // S1..S4 (secrets of its choice), reads the four letters, then take_seat(sha256(S_j)) for the letter it wants and posts receipt j.
-  // As stated (BOARD, de4cc86) post_sealed_answer checks sha256(salt) == take.salt_hash; nothing ties the call to after the take.
-  const takeSlot = 60_000;
-  const draws = [1, 2, 3, 4].map(i => ({ secret: sha256('s' + i), after_slot: takeSlot - 40 + i }));
-  const postAcceptedAsStated = (take, receipt) => sha256(seatSalt(receipt.secret)).equals(take.salt_hash); // + the Apostille checks
-  const take = { slot: takeSlot, salt_hash: sha256(seatSalt(draws[2].secret)) };
-  assert.equal(postAcceptedAsStated(take, draws[2]) && !(draws[2].after_slot > take.slot) ? 'accepted' : 'refused', 'refused',
-    'a pre-take draw (after_slot below the take slot) is counted: one hidden draw per candidate secret, the liked one is taken');
+  const take = 60_000;
+  // a pre-take call at real slot take-1 (or earlier); its after_slot is at most the real slot (never ahead)
+  for (const real of [take - 300, take - 1]) for (const stale of [0, STALE]) {
+    assert.equal(postTimingOk(take, real - stale, real + 600), false, `a pre-take draw (real slot ${real}, take ${take}) is counted`);
+  }
+  // an honest clerk that calls TAKE_GAP + STALE slots after its take still posts
+  if (RT?.take_check) assert.equal(postTimingOk(take, take + RT.take_gap + STALE - STALE, take + 1_000), true);
 });
 
-test('FF-23: once the post reveals the salt, nobody can mint cherry-pick evidence against the counted seat', () => {
-  // After post_sealed_answer the salt is public (stored for hunters). A griefer calls the notary with it on an ambiguous case until
-  // the model gives another letter (temperature 0 is not deterministic across calls), then proves a "cherry pick". The v2 evidence
-  // rule has no order at all, so a receipt sealed after the reveal counts.
-  const counted = { after_slot: 70_000, posted_slot: 70_300, letter: 0 };
-  const grief = { flags: 0b10, letter: 1, after_slot: 70_400 };
-  const provesAsStated = evidence({ flags: grief.flags, letter: grief.letter, counted: counted.letter });
-  const mintedAfterReveal = grief.after_slot >= counted.posted_slot - 64;
-  assert.ok(!(provesAsStated && mintedAfterReveal), 'a receipt sealed after the salt was revealed slashes the honest clerk');
+test('FF-23: once the post reveals the salt, nobody can mint evidence; a cheater\'s own draws before the post still prove', () => {
+  const counted = { after_slot: 70_000, posted_slot: 70_000 + (RT?.post_gap ?? 0) };
+  // griefer: calls at a real slot >= the post (the salt is public only from there), stamped up to STALE slots earlier
+  for (const stale of [0, 20, STALE]) {
+    assert.equal(evidenceTimingOk(counted.posted_slot - stale, counted.posted_slot) && evidence({ flags: 0b10, letter: 1, counted: 0 }), false,
+      `a receipt sealed after the salt was revealed (stamped ${stale} slots stale) slashes the honest clerk`);
+  }
+  // cheater: an earlier draw, a parallel draw, or one up to STALE slots later than the counted call (stale stamping), all before the post
+  for (const d of [-500, 0, STALE]) assert.equal(evidenceTimingOk(counted.after_slot + d, counted.posted_slot), true, `the cheater's draw at counted.after_slot${d >= 0 ? '+' : ''}${d} escapes`);
+});
+
+test('FF-26: proving one\'s own cherry pick costs the clerk a real share of its bond (no free void of a seat)', () => {
+  // A clerk that kept a second valid draw (before the post) can later prove it against itself, from another wallet, and void its
+  // own seat (a provisional finding is re-tallied: a finding becomes no finding). Cost = the slash minus what the prover gets back.
+  for (const bond of [100_000_000n, 1_000_000_000n, 5_000_000_000n]) {
+    const s = fof.cheatSlash({ bond, cheat_bps: 5000, cheat_cap: 1_000_000_000n });
+    const selfCost = s.slash - s.to_prover;
+    assert.ok(selfCost * 4n >= bond, `bond ${bond}: self-proof costs ${selfCost} (slash ${s.slash}, prover gets ${s.to_prover})`);
+  }
 });
