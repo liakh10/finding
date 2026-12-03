@@ -192,9 +192,10 @@ max_bytes of record text per call (chunks end on a character boundary; '<'/'>' r
 **Answer buffer** (hand): `"FOFANS01"` 8 · owner 32 @8 · case 32 @40 · seat u8 @72 · bump u8 @73 · pad 2 · len u32 @76 · = 80, then the
 payload: `u16 receipt_len ‖ receipt ‖ u8 proof_n ‖ proof_n×32 ‖ u8 has_epoch ‖ [u32 batch_size ‖ u64 posted_slot ‖ u8 cosigns ‖ 32 signers_hash ‖
 u8 path_n ‖ path_n×32] ‖ u32 resp_len ‖ resp` (receipt ≤ 405, proofs ≤ 32 hashes, resp ≤ 9,216; resp may be empty in a proof).
-**RollPage** (append-only, FF-36): provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 ·
-changed_slot u64 @24 (page 0: the last change, informational) · keys 256×32 @32 (a zero key = a tombstone: the clerk left) · joined
-256×u32 @8,224 (the slot each entry was appended) · = 9,256 bytes. Entries never move; Clerk.roll_pos[provider] is the entry index.
+**RollPage** (FF-36/FF-38): provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 ·
+changed_slot u64 @24 (page 0: the last change, informational) · keys 220×32 @32 (zero = off the roll now) · created 220×u32 @7,072
+(the slot the entry was made; never changes) · joined 220×u32 @7,952 (the last join) · left 220×u32 @8,832 (0 = on the roll) · = 9,720
+bytes. One entry per clerk per provider for life: entries never move; a rejoin reuses the clerk's entry (Clerk.roll_pos keeps it).
 
 ## §2 Instructions, parameters and caps, errors, return data (program; fixed, IDL)
 The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in it:
@@ -220,14 +221,17 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   attested third after a split). The target slot is fixed in advance: ask_slot + 2 (review: request_slot + 2) for assign, the phase's
   end for redesignate, the split slot + 1 for the third. h = the SlotHashes hash of the first held slot ≥ target (once it left
   SlotHashes, sha256("FOF-SEED-LATE" ‖ seed0 ‖ case [‖ u8 seat ‖ u16 phase]), seed0 = the newest hash at ask: a residual, disclosed,
-  FF-25: it matters only if no cranker acts for 512 slots). The draw reads the roll **as it was at the target**: n = the number of
-  entries appended before it (a prefix); index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod n; a tombstone designates nobody
-  for that phase (a leave never hands a seat to anyone). Sealed k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and +1; third
-  k = 192 + (phase mod 64), walking past committers and tombstones. A clerk changes a provider's roll at most once per CAP_GAP (750).
+  FF-25: it matters only if no cranker acts for 512 slots). The draw reads the roll **as it was at the target T**: n = the entries
+  created before T (a prefix); tries i = 0..31: index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k [‖ u8 i if i > 0])[0..8]) mod n; an
+  entry that (re)joined at or after T, or left at or after T, designates nobody for that phase (no leave or join after T moves a seat
+  to anyone); an entry that left before T, or is excluded, tries again; 32 misses designate nobody (lib/bytes.mjs `pick`, vectors
+  draw.tries / draw.roll_80_departed). Sealed k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and the next k (the second
+  excludes the first); third k = 192 + (phase mod 64), excluding committers. A clerk changes a provider's roll at most once per CAP_GAP.
 - **Commitments (A2-02/A2-18/A2-04, R2-02/03/04/05):** a take locks the clerk's bond (like an answer); no take within LATE_TAKE (1,100:
   take gap 64 + the call and notary clock 150 + merge 600 + post gap 128 + margin) of the window end; a taker whose call sealed an
-  answer that cannot count (bit5, or an unreadable 2xx) gives the seat back with `release_seat(seat, secret)` (no penalty; the salt is
-  revealed in SeatReleased; that Take can never post); a taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
+  answer that cannot count gives the seat back with `release_seat(seat, secret)`: only a complete (no error / incomplete key),
+  unstreamed (bit0 clear) sealed answer whose bytes the answer check cannot read (FF-37: a cut stream never releases); no penalty; the
+  salt is revealed in SeatReleased; that Take can never post; a taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
   fee), at most its bond, to the Review Fund at `redesignate` or at `tally` / `tally_review` (the taker's Clerk address is a required
   remaining account); a Take stays until the case closes; a commit locks the bond until its reveal can be settled; settle_attested and
   the upheld tally_review require every committer's / voter's Clerk address and skip only an account that is really closed.
