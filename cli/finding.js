@@ -18,6 +18,8 @@ read
   get <case>                 the finding: option, standard, status (provisional, final, overturned, no finding), grade
   case <case>                the case: question, options, record, each seat's model, answer, reasons, grade, receipt
   verify <case|bundle.json>  re-check a finding from its receipts without trusting the API (--rpc adds the chain checks)
+                             findings with attested seats (votes under a bond, no proof of a model call) are refused
+                             unless --allow-attested (also for get)
   docket [--status s] [--limit n] [--asker key]
   stats | census | clerks | templates | benches | status
 
@@ -43,7 +45,7 @@ function parse(argv) {
     const a = argv[i];
     if (a.startsWith("--")) {
       const k = a.slice(2);
-      if (k === "json" || k === "help") out[k] = true;
+      if (k === "json" || k === "help" || k === "allow-attested" || k === "verbose") out[k] = true;
       else {
         const v = argv[++i];
         if (v === undefined) throw new Error(`--${k} needs a value`);
@@ -100,7 +102,8 @@ async function cmdVerify(o) {
   let bundle;
   if (fs.existsSync(t)) bundle = JSON.parse(fs.readFileSync(t, "utf8"));
   else bundle = await client(o).bundle(t);
-  const v = o.rpc || env.FINDING_RPC ? await sdk.verifyFindingOnChain(bundle, { rpc: rpcOf(o) }) : await sdk.verifyFinding(bundle);
+  const allowAttested = !!o["allow-attested"];
+  const v = o.rpc || env.FINDING_RPC ? await sdk.verifyFindingOnChain(bundle, { rpc: rpcOf(o), allowAttested }) : await sdk.verifyFinding(bundle, { allowAttested });
   out(o, v, () => {
     const lines = [`${v.ok ? "VERIFIED" : "FAILED"} · case ${v.case} · finding ${v.letter ?? "none"} (recomputed ${v.recomputed_option === 255 ? "none" : sdk.LETTERS[v.recomputed_option]})`];
     for (const c of v.checks) lines.push(`  ${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? ` · ${c.detail}` : ""}`);
@@ -169,6 +172,11 @@ async function main() {
     case "get": {
       if (!o._[1]) fail("get <case>");
       const f = await c().finding(o._[1]);
+      if (f.lowest_grade === "attested" && !o["allow-attested"]) {
+        out(o, f, () => `${findingText(f)}\n  NOT ACCEPTED: attested seats are votes under a bond, with no proof that a model was called (pass --allow-attested to accept)`);
+        process.exitCode = 3;
+        return;
+      }
       return out(o, f, () => findingText(f));
     }
     case "case": {

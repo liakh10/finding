@@ -189,3 +189,13 @@ test("chain-form receipts (receipt bytes + proof from the answer payload) verify
   f.seats[1].leaf = "11".repeat(32);
   assert.equal((await sdk.verifyFinding(f)).ok, false);
 });
+
+test("FF-10: a finding with attested seats verifies only when the caller accepts attested seats", async () => {
+  const f = await makeFixture({ tamper: { fn: (b) => { b.seats[2].kind = "attested"; } } });
+  const no = await sdk.verifyFinding(f);
+  assert.equal(no.ok, false);
+  assert.ok(no.checks.some((c) => c.name === "attested seats accepted" && !c.ok));
+  const yes = await sdk.verifyFinding(f, { allowAttested: true });
+  assert.equal(yes.ok, true, JSON.stringify(yes.checks.filter((c) => !c.ok)));
+  assert.equal((await sdk.verifyFinding(await makeFixture())).ok, true, "all sealed: no flag needed");
+});

@@ -58,18 +58,24 @@ fn reads_and_checks_a_finding() {
     assert!(!f.is_final(8999));
     assert!(f.is_final(9000));
     // finality, grade and status rules
-    let ok = |slot, min| with_account(pda, ID, sample(&case, bump, status::PROVISIONAL, 0, grade::SEALED_B, 9000, false), |a| require_final(a, &case, slot, min));
+    let ok = |slot, min| with_account(pda, ID, sample(&case, bump, status::PROVISIONAL, 0, grade::SEALED_B, 9000, false), |a| require_final(a, &case, slot, Policy { min_grade: min, allow_attested: false }));
     assert_eq!(ok(8999, grade::SEALED_B), Err(FindingError::NotFinal));
     assert_eq!(ok(9000, grade::SEALED_B), Ok(0));
     assert_eq!(ok(9000, grade::SEALED_A), Err(FindingError::GradeTooLow));
-    let review = with_account(pda, ID, sample(&case, bump, status::PROVISIONAL, 0, grade::SEALED_B, 9000, true), |a| require_final(a, &case, 99_999, 0));
+    let review = with_account(pda, ID, sample(&case, bump, status::PROVISIONAL, 0, grade::SEALED_B, 9000, true), |a| require_final(a, &case, 99_999, Policy::default()));
     assert_eq!(review, Err(FindingError::NotFinal));
-    let none = with_account(pda, ID, sample(&case, bump, status::NO_FINDING, NONE, NONE, 9000, false), |a| require_final(a, &case, 9000, 0));
+    let none = with_account(pda, ID, sample(&case, bump, status::NO_FINDING, NONE, NONE, 9000, false), |a| require_final(a, &case, 9000, Policy::default()));
     assert_eq!(none, Err(FindingError::NoFinding));
-    let pending = with_account(pda, ID, sample(&case, bump, status::PENDING, NONE, NONE, 0, false), |a| require_final(a, &case, 9000, 0));
+    let pending = with_account(pda, ID, sample(&case, bump, status::PENDING, NONE, NONE, 0, false), |a| require_final(a, &case, 9000, Policy::default()));
     assert_eq!(pending, Err(FindingError::Pending));
-    let over = with_account(pda, ID, sample(&case, bump, status::OVERTURNED, 1, grade::SEALED_A, u64::MAX, false), |a| require_final(a, &case, 0, 0));
+    let over = with_account(pda, ID, sample(&case, bump, status::OVERTURNED, 1, grade::SEALED_A, u64::MAX, false), |a| require_final(a, &case, 0, Policy::default()));
     assert_eq!(over, Ok(1));
+    // FF-10: attested seats are refused by default and accepted only on purpose
+    let att = |p: Policy| with_account(pda, ID, sample(&case, bump, status::FINAL, 0, grade::ATTESTED, 0, false), |a| require_final(a, &case, 0, p));
+    assert_eq!(att(Policy::default()), Err(FindingError::Attested));
+    assert_eq!(att(Policy::SEALED_A), Err(FindingError::Attested));
+    assert_eq!(att(Policy::ALLOW_ATTESTED), Ok(0));
+    assert_eq!(Policy::default(), Policy::SEALED);
 }
 
 #[test]

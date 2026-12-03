@@ -397,8 +397,9 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
   reasons side by side, grades, receipts, what a finding does and does not prove), `verify_finding`.
 - **`finding-cpi`** crate (`finding/cpi/`, NOT on crates.io: `finding-cpi = { git = "https://github.com/liakh10/finding", rev = "<sha>" }`; no Anchor dependency; types from solana-account-info 3.2 / solana-pubkey 3 as Anchor 1.x
   re-exports): `read_finding(account, case)` (owner = program id, discriminator, exact size 160, PDA `["finding", case]` with the stored
-  bump, stored case), `require_final(account, case, slot, min_grade) -> option` (errors `WrongOwner | NotAFinding | WrongCase |
-  UnknownVersion | Pending | NotFinal | NoFinding | GradeTooLow`, custom codes 0x4646_00xx), `Finding::is_final(slot)`, `FindingView`
+  bump, stored case), `require_final(account, case, slot, policy) -> option` with `Policy { min_grade, allow_attested }`, default `Policy::SEALED`
+  (FF-10: attested seats refused unless allowed; errors `WrongOwner | NotAFinding | WrongCase | UnknownVersion | Pending | NotFinal |
+  NoFinding | GradeTooLow | Attested`, custom codes 0x4646_00xx), `Finding::is_final(slot)`, `FindingView`
   (finding_of return data, 72 bytes), builders `ix::{create_record, write_record, ask, cite, finding_of}` checked against the IDL,
   `invoke::{cite, finding_of, signed}`. Examples (`examples/programs/`): bounty and game referee (native), insurance on a public
   record, grant DAO, AI coin treasury (Anchor); `examples/test/run.sh` builds them with the finding quick build and runs each once on

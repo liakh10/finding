@@ -99,8 +99,11 @@ export async function verifySeat(f, s) {
     return out(checks.every((c) => c.ok), { receipt_level: level, reasons_text: loc.reasons_text });
 }
 /** Verify a whole finding bundle offline. */
-export async function verifyFinding(f) {
+export async function verifyFinding(f, opts = {}) {
     const checks = [];
+    const attested = f.seats.filter((s) => !s.court && s.kind === "attested" && s.option !== NONE).length;
+    if (attested)
+        checks.push({ name: "attested seats accepted", ok: !!opts.allowAttested, detail: `${attested} attested seat(s): votes under a bond, no proof of a model call (FF-10)${opts.allowAttested ? "; accepted on purpose" : "; pass allowAttested to accept them"}` });
     if (f.format && f.format !== FINDING_BUNDLE_FORMAT)
         checks.push({ name: "format", ok: false, detail: `unknown format ${f.format}` });
     const problems = validateCaseText(f.text);
@@ -122,7 +125,7 @@ export async function verifyFinding(f) {
  * not faulted for that batch.
  */
 export async function verifyFindingOnChain(f, opts) {
-    const res = await verifyFinding(f);
+    const res = await verifyFinding(f, opts);
     const apostille = f.apostille_program_id;
     for (const [i, s] of f.seats.filter((x) => !x.court).entries()) {
         if (s.kind !== "sealed" || !s.receipt)

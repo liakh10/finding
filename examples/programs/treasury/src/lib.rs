@@ -4,7 +4,7 @@
 //! The agent key alone can never move the treasury.
 
 use anchor_lang::prelude::*;
-use finding_cpi::{invoke, require_final, FindingError};
+use finding_cpi::{invoke, require_final, FindingError, Policy};
 
 declare_id!("BrfqbcKi1H4RR6qheyqyH34mjhD8kYtCqShLdnfQqNmA");
 
@@ -24,10 +24,11 @@ pub enum TreasuryError {
 pub mod example_treasury {
     use super::*;
 
-    pub fn init_treasury(ctx: Context<InitTreasury>, min_grade: u8) -> Result<()> {
+    pub fn init_treasury(ctx: Context<InitTreasury>, min_grade: u8, allow_attested: bool) -> Result<()> {
         let t = &mut ctx.accounts.treasury;
         t.agent = ctx.accounts.agent.key();
         t.min_grade = min_grade;
+        t.allow_attested = allow_attested;
         t.bump = ctx.bumps.treasury;
         Ok(())
     }
@@ -47,7 +48,7 @@ pub mod example_treasury {
     pub fn execute(ctx: Context<Execute>) -> Result<()> {
         let p = &ctx.accounts.proposal;
         require!(p.state == OPEN, TreasuryError::NotActionable);
-        let approved = match require_final(&ctx.accounts.finding, &p.case, Clock::get()?.slot, ctx.accounts.treasury.min_grade) {
+        let approved = match require_final(&ctx.accounts.finding, &p.case, Clock::get()?.slot, Policy { min_grade: ctx.accounts.treasury.min_grade, allow_attested: ctx.accounts.treasury.allow_attested }) {
             Ok(option) => option == 0,
             Err(FindingError::NoFinding) => false,
             Err(e) => {
@@ -75,6 +76,8 @@ pub mod example_treasury {
 pub struct Treasury {
     pub agent: Pubkey,
     pub min_grade: u8,
+    /// accept attested seats (votes under a bond, no proof of a model call: FF-10); false = sealed seats only
+    pub allow_attested: bool,
     pub bump: u8,
 }
 

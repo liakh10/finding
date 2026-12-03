@@ -47,14 +47,17 @@ t("indexer → /v1 → MCP → SDK verify, on a case answered on the local chain
   const docket = await get("/v1/cases");
   assert.ok(docket.json.cases.some((x) => x.case === r.case && x.option === "A"));
   const b = await get(`/v1/findings/${r.case}/bundle`);
-  const v = await sdk.verifyFinding(b.json);
+  assert.equal((await sdk.verifyFinding(b.json)).ok, false, "attested seats are refused by default (FF-10)");
+  const v = await sdk.verifyFinding(b.json, { allowAttested: true });
   assert.equal(v.ok, true, JSON.stringify(v.checks.concat(v.seats.flatMap((s) => s.checks)).filter((x) => !x.ok)));
   assert.equal(v.letter, "A");
   // MCP over the same state
   const backend = await localBackend(source, {}, env);
-  const call = async (name) => (await handlePayload({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { case: r.case } } }, backend)).result;
-  assert.match((await call("get_finding")).content[0].text, /Finding: A \(Yes\) · standard clear · final · lowest grade attested/);
+  const call = async (name, extra = {}) => (await handlePayload({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { case: r.case, ...extra } } }, backend)).result;
+  assert.equal((await call("get_finding")).isError, true, "attested refused by default");
+  assert.match((await call("get_finding", { allow_attested: true })).content[0].text, /Finding: A \(Yes\) · standard clear · final · lowest grade attested/);
   assert.match((await call("explain_finding")).content[0].text, /Seat 2 · anthropic claude-haiku-5-5 · C · attested/);
-  assert.match((await call("verify_finding")).content[0].text, /^Verified locally/);
+  assert.match((await call("verify_finding")).content[0].text, /^Verification FAILED/);
+  assert.match((await call("verify_finding", { allow_attested: true })).content[0].text, /^Verified locally/);
   fs.rmSync(DIR, { recursive: true, force: true });
 });

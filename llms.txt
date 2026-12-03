@@ -8,7 +8,8 @@
 
 A finding is what these models answered on this record under this standard. It is never the truth.
 A sealed seat proves the named endpoint returned these bytes to exactly this request; it does not prove which weights ran.
-Grades: sealed A (measured enclave), sealed B (the notary's server key), attested (two bonded clerks, not sealed). Status:
+Grades: sealed A (measured enclave), sealed B (the notary's server key), attested (two bonded clerks commit a vote under a bond;
+nothing proves a model was called; our readers refuse attested findings unless the caller passes allow_attested). Status:
 provisional (review window open), final, overturned, no finding.
 
 ## Use it

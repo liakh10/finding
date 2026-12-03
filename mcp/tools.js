@@ -39,7 +39,7 @@ export const TOOLS = [
     name: "get_finding",
     title: "Get a finding",
     description: "The Finding of one case: the option the bench found (or no finding), the standard and whether it was met, votes per option, the lowest seat grade, and whether it is provisional, final or overturned. Programs act on final findings.",
-    inputSchema: { type: "object", properties: { case: CASE }, required: ["case"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { case: CASE, allow_attested: { type: "boolean", default: false, description: "accept a finding with attested seats (votes under a bond, no proof that a model was called). Off by default." } }, required: ["case"], additionalProperties: false },
     annotations: { title: "Get a finding", ...READ_ONLY },
   },
   {
@@ -66,8 +66,8 @@ export const TOOLS = [
   {
     name: "verify_finding",
     title: "Re-verify a finding from its receipts",
-    description: "Fetch the finding's bundle and re-check it locally without trusting the API: the prompt rebuilt from the case, the canonical request and Apostille commits, the answer bytes and the letter in each, the receipts' signatures and Merkle proofs, and the tally.",
-    inputSchema: { type: "object", properties: { case: CASE }, required: ["case"], additionalProperties: false },
+    description: "Fetch the finding's bundle and re-check it locally without trusting the API (attested seats are refused unless allow_attested): the prompt rebuilt from the case, the canonical request and Apostille commits, the answer bytes and the letter in each, the receipts' signatures and Merkle proofs, and the tally.",
+    inputSchema: { type: "object", properties: { case: CASE, allow_attested: { type: "boolean", default: false, description: "accept a finding with attested seats (votes under a bond, no proof that a model was called). Off by default." } }, required: ["case"], additionalProperties: false },
     annotations: { title: "Re-verify a finding", ...READ_ONLY },
   },
 ];
@@ -97,6 +97,8 @@ export async function callTool(name, args, b) {
   switch (name) {
     case "get_finding": {
       const f = must(await b.get(`findings/${encodeURIComponent(args.case)}`), "finding");
+      if (f.lowest_grade === "attested" && !args.allow_attested)
+        throw new ToolError(`${findingLine(f)}\nNot accepted by default: at least one seat is attested, a vote under a bond with no proof that a model was called. Pass allow_attested only if that is acceptable for what you will do with it. ${link(b, args.case)}`);
       return { text: `${findingLine(f)}\n${link(b, args.case)}`, data: f };
     }
     case "list_docket":
@@ -130,7 +132,7 @@ export async function callTool(name, args, b) {
     }
     case "verify_finding": {
       const bundle = must(await b.get(`findings/${encodeURIComponent(args.case)}/bundle`), "finding");
-      const v = await sdk.verifyFinding(bundle);
+      const v = await sdk.verifyFinding(bundle, { allowAttested: !!args.allow_attested });
       const bad = [...v.checks, ...v.seats.flatMap((s) => s.checks.map((c) => ({ ...c, name: `seat ${s.seat}: ${c.name}` })))].filter((x) => !x.ok);
       const text = v.ok
         ? `Verified locally: ${v.seats.length} seats re-checked (prompt rebuilt, request and response commits, answer letter, receipts ${[...new Set(v.seats.map((s) => s.receipt_level).filter(Boolean))].join("/")}), tally ${v.letter ?? "no finding"}.`

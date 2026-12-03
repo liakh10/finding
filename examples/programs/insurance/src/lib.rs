@@ -5,7 +5,7 @@
 //! other final outcome. A provisional finding moves nothing.
 
 use anchor_lang::prelude::*;
-use finding_cpi::{invoke, require_final, FindingError};
+use finding_cpi::{invoke, require_final, FindingError, Policy as Accept};
 
 declare_id!("HvPT5MRjbLwEKKrxNT5xgiDrm5jd3KTL9oUquQPyXx2K");
 
@@ -21,7 +21,7 @@ pub enum CoverError {
 pub mod example_insurance {
     use super::*;
 
-    pub fn create_policy(ctx: Context<CreatePolicy>, id: u64, case: Pubkey, trigger_option: u8, coverage: u64, premium: u64, min_grade: u8) -> Result<()> {
+    pub fn create_policy(ctx: Context<CreatePolicy>, id: u64, case: Pubkey, trigger_option: u8, coverage: u64, premium: u64, min_grade: u8, allow_attested: bool) -> Result<()> {
         require!(trigger_option < 6, CoverError::BadOption);
         let p = &mut ctx.accounts.policy;
         p.insurer = ctx.accounts.insurer.key();
@@ -31,6 +31,7 @@ pub mod example_insurance {
         p.trigger_option = trigger_option;
         p.coverage = coverage;
         p.min_grade = min_grade;
+        p.allow_attested = allow_attested;
         p.bump = ctx.bumps.policy;
         let sys = ctx.accounts.system_program.key();
         anchor_lang::system_program::transfer(CpiContext::new(sys, anchor_lang::system_program::Transfer { from: ctx.accounts.insurer.to_account_info(), to: ctx.accounts.policy.to_account_info() }), coverage)?;
@@ -41,7 +42,7 @@ pub mod example_insurance {
     pub fn resolve(ctx: Context<Resolve>) -> Result<()> {
         let p = &ctx.accounts.policy;
         let slot = Clock::get()?.slot;
-        let pays = match require_final(&ctx.accounts.finding, &p.case, slot, p.min_grade) {
+        let pays = match require_final(&ctx.accounts.finding, &p.case, slot, Accept { min_grade: p.min_grade, allow_attested: p.allow_attested }) {
             Ok(option) => option == p.trigger_option,
             Err(FindingError::NoFinding) => false,
             Err(e) => {
@@ -69,6 +70,8 @@ pub struct Policy {
     pub coverage: u64,
     pub trigger_option: u8,
     pub min_grade: u8,
+    /// accept attested seats (votes under a bond, no proof of a model call: FF-10); false = sealed seats only
+    pub allow_attested: bool,
     pub bump: u8,
 }
 

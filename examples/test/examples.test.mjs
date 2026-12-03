@@ -63,7 +63,7 @@ t("bounty (native): refuses before the finding and another case's finding; pays 
     votes: [0, 0, 0],
     onAsked: async (c) => {
       caseKey = c;
-      await send(rpc, creator, [{ programId: IDS.bounty, keys: [m(creator.publicKey, true, true), m(bounty, true), m(SYS)], data: cat(0, u64(id), c, hunter, 0, u64(500_000_000n), 0) }]);
+      await send(rpc, creator, [{ programId: IDS.bounty, keys: [m(creator.publicKey, true, true), m(bounty, true), m(SYS)], data: cat(0, u64(id), c, hunter, 0, u64(500_000_000n), 0, 1) }]);
       await fails(send(rpc, creator, [await settleIx((await sdk.findingAddress(c))[0])]));
     },
   });
@@ -78,19 +78,23 @@ t("bounty (native): refuses before the finding and another case's finding; pays 
   assert.ok(caseKey);
 });
 
-t("insurance (Anchor): another final option returns the coverage to the insurer", async () => {
+t("insurance (Anchor): a sealed-only policy refuses an attested finding (FF-10); another final option returns the coverage", async () => {
   const insurer = await user("insurer");
   const insured = await user("insured");
   const id = BigInt(Date.now());
   const policy = await pda([enc.encode("policy"), sdk.decodeBase58(insurer.publicKey), u64(id)], IDS.insurance);
+  const sealedOnly = await pda([enc.encode("policy"), sdk.decodeBase58(insurer.publicKey), u64(id + 1n)], IDS.insurance);
   const r = await runCase(rpc, ctx, {
     text: text("Did flight 214 land more than 3 hours late per the arrivals record?", ["Yes", "No", "Undeterminable from the record"]),
     votes: [1, 1, 0],
     onAsked: async (c) => {
-      await send(rpc, insurer, [{ programId: IDS.insurance, keys: [m(insurer.publicKey, true, true), m(insured.publicKey, true, true), m(policy, true), m(SYS)], data: cat(await disc("create_policy"), u64(id), c, 0, u64(300_000_000n), u64(10_000_000n), 0) }], [insured]);
+      await send(rpc, insurer, [{ programId: IDS.insurance, keys: [m(insurer.publicKey, true, true), m(insured.publicKey, true, true), m(policy, true), m(SYS)], data: cat(await disc("create_policy"), u64(id), c, 0, u64(300_000_000n), u64(10_000_000n), 0, 1) }], [insured]);
+      // FF-10: a sealed-only policy on the same case (the default a real cover should use)
+      await send(rpc, insurer, [{ programId: IDS.insurance, keys: [m(insurer.publicKey, true, true), m(insured.publicKey, true, true), m(sealedOnly, true), m(SYS)], data: cat(await disc("create_policy"), u64(id + 1n), c, 0, u64(100_000_000n), u64(0n), 1, 0) }], [insured]);
     },
   });
   assert.equal(r.finding.option, 1, "the bench found B under clear (2 of 3)");
+  await fails(send(rpc, insured, [{ programId: IDS.insurance, keys: [m(sealedOnly, true), m(r.finding.address), m(insurer.publicKey, true), m(insured.publicKey, true), m(cfg, true), m(IXS), m(sdk.programId())], data: await disc("resolve") }]), /NotActionable|custom program error/);
   const before = await bal(insurer.publicKey);
   await send(rpc, insured, [{ programId: IDS.insurance, keys: [m(policy, true), m(r.finding.address), m(insurer.publicKey, true), m(insured.publicKey, true), m(cfg, true), m(IXS), m(sdk.programId())], data: await disc("resolve") }]);
   assert.ok((await bal(insurer.publicKey)) - before >= 300_000_000, "coverage (and the policy rent) back to the insurer");
@@ -102,7 +106,7 @@ t("grant DAO (Anchor): milestone 0 paid on A; milestone 1 returned on no finding
   const id = BigInt(Date.now());
   const grant = await pda([enc.encode("grant"), sdk.decodeBase58(dao.publicKey), u64(id)], IDS.grant);
   const tr = [200_000_000n, 300_000_000n];
-  await send(rpc, dao, [{ programId: IDS.grant, keys: [m(dao.publicKey, true, true), m(grant, true), m(SYS)], data: cat(await disc("create_grant"), u64(id), grantee, sdk.u32le(2), u64(tr[0]), u64(tr[1]), 0) }]);
+  await send(rpc, dao, [{ programId: IDS.grant, keys: [m(dao.publicKey, true, true), m(grant, true), m(SYS)], data: cat(await disc("create_grant"), u64(id), grantee, sdk.u32le(2), u64(tr[0]), u64(tr[1]), 0, 1) }]);
   const attach = async (i, c) => send(rpc, dao, [{ programId: IDS.grant, keys: [m(dao.publicKey, false, true), m(grant, true)], data: cat(await disc("attach_case"), i, c) }]);
   const release = async (i, finding) => send(rpc, dao, [{ programId: IDS.grant, keys: [m(grant, true), m(finding), m(dao.publicKey, true), m(grantee, true), m(cfg, true), m(IXS), m(sdk.programId())], data: cat(await disc("release"), i) }]);
   const a = await runCase(rpc, ctx, { text: text("Does the record show milestone 1 delivered as specified?", ["Yes", "No"]), votes: [0, 0, 0], onAsked: (c) => attach(0, c) });
@@ -127,7 +131,7 @@ t("game referee (native, finding_of CPI): the prize goes to the found winner", a
     votes: [1, 1, 1],
     standard: "beyond",
     onAsked: async (c) => {
-      await send(rpc, one, [{ programId: IDS.referee, keys: [m(one.publicKey, true, true), m(match, true), m(SYS)], data: cat(0, u64(id), c, two.publicKey, u64(100_000_000n)) }]);
+      await send(rpc, one, [{ programId: IDS.referee, keys: [m(one.publicKey, true, true), m(match, true), m(SYS)], data: cat(0, u64(id), c, two.publicKey, u64(100_000_000n), 1) }]);
       await send(rpc, two, [{ programId: IDS.referee, keys: [m(two.publicKey, true, true), m(match, true), m(SYS)], data: Uint8Array.of(1) }]);
     },
   });
@@ -141,7 +145,7 @@ t("AI coin treasury (Anchor): spends only on an approving final finding; the age
   const agent = await user("agent");
   const to = (await localKey("vendor")).publicKey;
   const treasury = await pda([enc.encode("treasury"), sdk.decodeBase58(agent.publicKey)], IDS.treasury);
-  if (!(await sdk.getAccount(rpc, treasury))) await send(rpc, agent, [{ programId: IDS.treasury, keys: [m(agent.publicKey, true, true), m(treasury, true), m(SYS)], data: cat(await disc("init_treasury"), 0) }]);
+  if (!(await sdk.getAccount(rpc, treasury))) await send(rpc, agent, [{ programId: IDS.treasury, keys: [m(agent.publicKey, true, true), m(treasury, true), m(SYS)], data: cat(await disc("init_treasury"), 0, 1) }]);
   await send(rpc, agent, [{ programId: SYS, keys: [m(agent.publicKey, true, true), m(treasury, true)], data: cat(sdk.u32le(2), u64(1_000_000_000n)) }]);
   const id = BigInt(Date.now());
   const proposal = await pda([enc.encode("proposal"), sdk.decodeBase58(treasury), u64(id)], IDS.treasury);

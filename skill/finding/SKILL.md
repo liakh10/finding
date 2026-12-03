@@ -15,8 +15,9 @@ reads the option from the answer bytes, and writes the Finding.
 - A sealed seat proves that the named provider's endpoint returned these exact bytes to exactly this request, as seen by an Apostille
   notary of the stated grade, and that the recorded option is the one those bytes state. It does not prove which weights ran behind
   the model name, and it does not make the model right.
-- Always state the grade: sealed A (a measured enclave), sealed B (the notary's server key), or attested (two bonded clerks, not
-  sealed). A finding carries the lowest grade among its seats.
+- Always state the grade: sealed A (a measured enclave), sealed B (the notary's server key), or attested (two bonded clerks vote
+  under a bond; nothing proves a model was called). A finding carries the lowest grade among its seats. The tools refuse attested
+  findings unless you pass `allow_attested`; do that only when a bonded vote is enough for what will happen next.
 - Always state the status: provisional (the review window is open: anyone may send it to the Full Court with a bond), final,
   overturned, or no finding (the standard was not met or too few seats answered).
 

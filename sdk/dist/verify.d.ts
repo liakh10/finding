@@ -80,8 +80,15 @@ export interface FindingVerifyResult {
     checks: Check[];
 }
 export declare function verifySeat(f: FindingBundle, s: SeatBundle): Promise<SeatCheck>;
+export interface VerifyOptions {
+    /**
+     * Accept attested seats (FF-10): votes under a bond, with no proof that a model was called. Off by default: a finding with an
+     * attested seat does not verify unless the caller opts in.
+     */
+    allowAttested?: boolean;
+}
 /** Verify a whole finding bundle offline. */
-export declare function verifyFinding(f: FindingBundle): Promise<FindingVerifyResult>;
+export declare function verifyFinding(f: FindingBundle, opts?: VerifyOptions): Promise<FindingVerifyResult>;
 /**
  * The offline checks plus the chain (Apostille's program by address, no scans): each sealed receipt's batch root and size in its
  * notary's BatchLog ring (or the full bundle's chain check), the notary's registered grade + 1 equal to the seat's grade, the notary
@@ -89,7 +96,7 @@ export declare function verifyFinding(f: FindingBundle): Promise<FindingVerifyRe
  */
 export declare function verifyFindingOnChain(f: FindingBundle, opts: {
     rpc: Rpc;
-}): Promise<FindingVerifyResult>;
+} & VerifyOptions): Promise<FindingVerifyResult>;
 /** sha256 of a reasons text (helper for tests and fixtures). */
 export declare function hashText(t: string): Promise<string>;
 export type { AddressLike };

@@ -4,6 +4,8 @@
 //!   the PDA `["finding", case]` of the case you asked, the exact size, then decodes it. Account substitution fails here.
 //! * [`Finding::is_final`] / [`require_final`]: a provisional finding (or "no finding") with no review pending becomes final once the
 //!   slot reaches `final_after_slot`; programs that move value should act on final findings only.
+//! * [`Policy`]: by default only findings whose seats are all sealed pass. Attested seats are votes under a bond with no proof that a
+//!   model was called (FF-10); accept them only on purpose (`Policy::ALLOW_ATTESTED`).
 //! * Instruction builders for `ask`, `cite` and `finding_of` follow the program's committed IDL (see `ix`).
 //!
 //! A finding is what the named models answered on the stated record under the stated standard. It is never a statement of truth.
@@ -97,6 +99,33 @@ pub enum FindingError {
     NoFinding,
     /// final, but its lowest seat grade is below what the caller requires
     GradeTooLow,
+    /// final, but at least one seat is attested (votes under a bond, no proof of a model call: FF-10) and the policy does not allow it
+    Attested,
+}
+
+/// What a consumer accepts (FF-10). The default accepts only sealed seats (grade >= sealed B); attested seats are votes under a bond
+/// with no proof that a model was called, so a program must opt in to them explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    /// the least grade among the voting seats (see [`grade`])
+    pub min_grade: u8,
+    /// accept findings with attested seats (grade 0)
+    pub allow_attested: bool,
+}
+
+impl Policy {
+    /// sealed seats only, any sealed grade
+    pub const SEALED: Policy = Policy { min_grade: grade::SEALED_B, allow_attested: false };
+    /// sealed Grade A (measured enclave) or better only
+    pub const SEALED_A: Policy = Policy { min_grade: grade::SEALED_A, allow_attested: false };
+    /// explicitly accepts attested seats (votes under a bond, no proof of a model call)
+    pub const ALLOW_ATTESTED: Policy = Policy { min_grade: grade::ATTESTED, allow_attested: true };
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Policy::SEALED
+    }
 }
 
 impl From<FindingError> for ProgramError {
@@ -218,13 +247,13 @@ pub fn read_finding_of(account: &AccountInfo, expected_case: &Pubkey, program_id
     Ok(f)
 }
 
-/// The one call most programs need: the option of a FINAL finding of this case, at least `min_grade`, or an error to return.
-/// Pass the current slot (`Clock::get()?.slot`).
-pub fn require_final(account: &AccountInfo, expected_case: &Pubkey, slot: u64, min_grade: u8) -> Result<u8, FindingError> {
-    require_final_of(account, expected_case, slot, min_grade, &ID)
+/// The one call most programs need: the option of a FINAL finding of this case that meets the policy, or an error to return.
+/// Pass the current slot (`Clock::get()?.slot`) and a [`Policy`] (`Policy::default()` = sealed seats only).
+pub fn require_final(account: &AccountInfo, expected_case: &Pubkey, slot: u64, policy: Policy) -> Result<u8, FindingError> {
+    require_final_of(account, expected_case, slot, policy, &ID)
 }
 
-pub fn require_final_of(account: &AccountInfo, expected_case: &Pubkey, slot: u64, min_grade: u8, program_id: &Pubkey) -> Result<u8, FindingError> {
+pub fn require_final_of(account: &AccountInfo, expected_case: &Pubkey, slot: u64, policy: Policy, program_id: &Pubkey) -> Result<u8, FindingError> {
     let f = read_finding_of(account, expected_case, program_id)?;
     if f.status == status::PENDING {
         return Err(FindingError::Pending);
@@ -233,7 +262,10 @@ pub fn require_final_of(account: &AccountInfo, expected_case: &Pubkey, slot: u64
         return Err(FindingError::NotFinal);
     }
     let o = f.found().ok_or(FindingError::NoFinding)?;
-    if f.grade == NONE || f.grade < min_grade {
+    if f.grade == grade::ATTESTED && !policy.allow_attested {
+        return Err(FindingError::Attested);
+    }
+    if f.grade == NONE || f.grade < policy.min_grade {
         return Err(FindingError::GradeTooLow);
     }
     Ok(o)

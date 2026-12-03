@@ -7,10 +7,11 @@
 //!
 //! Instructions (first byte):
 //!   0 open   [creator (s, w), bounty PDA ["bounty", creator, id] (w), system program]
-//!            data: id u64 · case [32] · hunter [32] · pay_option u8 · lamports u64 · min_grade u8
+//!            data: id u64 · case [32] · hunter [32] · pay_option u8 · lamports u64 · min_grade u8 · allow_attested u8
+//!            (allow_attested = 1 accepts attested seats: votes under a bond with no proof of a model call, FF-10; 0 = sealed only)
 //!   1 settle [bounty (w), finding, hunter (w), creator (w), finding config (w), instructions sysvar, finding program]
 
-use finding_cpi::{invoke, require_final, FindingError};
+use finding_cpi::{invoke, require_final, FindingError, Policy};
 use solana_account_info::{next_account_info, AccountInfo};
 use solana_msg::msg;
 use solana_program_error::{ProgramError, ProgramResult};
@@ -23,8 +24,8 @@ solana_pubkey::declare_id!("CBbAExd8rQyFahr3TtU8TkKD46bbjwsoMGUZoAEPs5NC");
 solana_program_entrypoint::entrypoint!(process);
 
 pub const SEED: &[u8] = b"bounty";
-/// creator 32 · hunter 32 · case 32 · id 8 · lamports 8 · pay_option 1 · min_grade 1 · bump 1 · settled 1
-pub const LEN: usize = 116;
+/// creator 32 · hunter 32 · case 32 · id 8 · lamports 8 · pay_option 1 · min_grade 1 · bump 1 · settled 1 · allow_attested 1
+pub const LEN: usize = 117;
 
 pub fn process(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     match data.first() {
@@ -46,7 +47,7 @@ fn open(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResul
     let creator = next_account_info(it)?;
     let bounty = next_account_info(it)?;
     let system = next_account_info(it)?;
-    if !creator.is_signer || d.len() != 8 + 32 + 32 + 1 + 8 + 1 {
+    if !creator.is_signer || d.len() != 8 + 32 + 32 + 1 + 8 + 1 + 1 {
         return Err(ProgramError::InvalidArgument);
     }
     let id = u64_at(d, 0);
@@ -55,6 +56,7 @@ fn open(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResul
     let pay_option = d[72];
     let lamports = u64_at(d, 73);
     let min_grade = d[81];
+    let allow_attested = d[82] == 1;
     if pay_option >= 6 || lamports == 0 {
         return Err(ProgramError::InvalidArgument);
     }
@@ -75,6 +77,7 @@ fn open(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResul
     b[113] = min_grade;
     b[114] = bump;
     b[115] = 0;
+    b[116] = allow_attested as u8;
     msg!("bounty {} open on case {}: option {} pays {} lamports", id, case, pay_option, lamports);
     Ok(())
 }
@@ -91,18 +94,18 @@ fn settle(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     if bounty.owner != program_id || bounty.data_len() != LEN {
         return Err(ProgramError::InvalidAccountData);
     }
-    let (case, pay_option, min_grade, lamports, settled) = {
+    let (case, pay_option, policy, lamports, settled) = {
         let b = bounty.try_borrow_data()?;
         if key_at(&b, 0) != *creator.key || key_at(&b, 32) != *hunter.key {
             return Err(ProgramError::InvalidArgument);
         }
-        (key_at(&b, 64), b[112], b[113], u64_at(&b, 104), b[115])
+        (key_at(&b, 64), b[112], Policy { min_grade: b[113], allow_attested: b[116] == 1 }, u64_at(&b, 104), b[115])
     };
     if settled != 0 {
         return Err(ProgramError::AccountAlreadyInitialized);
     }
     let slot = Clock::get()?.slot;
-    let to = match require_final(finding, &case, slot, min_grade) {
+    let to = match require_final(finding, &case, slot, policy) {
         Ok(option) if option == pay_option => hunter,
         Ok(_) | Err(FindingError::NoFinding) => creator,
         Err(e) => {

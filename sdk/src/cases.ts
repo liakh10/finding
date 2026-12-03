@@ -215,8 +215,15 @@ export async function requestReviewTx(a: { rpc: Rpc; reviewer: AddressLike; case
   return { case: toAddress(a.case), deposit: d.deposit.toString(), stake: d.stake.toString(), transaction: toBase64(serializeTransaction(m.bytes, Array(m.numSigners).fill(null))) };
 }
 
-/** The Finding account of a case, decoded and owner-checked, with its effective finality at the current slot. */
-export async function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressLike) {
+/** What a reader accepts (FF-10): sealed seats only by default; attested seats (votes under a bond) only on purpose. */
+export interface FindingPolicy {
+  allowAttested?: boolean;
+  /** least grade among the voting seats: 1 sealed B (default), 2 sealed A, 3 sealed A+ (0 needs allowAttested) */
+  minGrade?: number;
+}
+
+/** The Finding account of a case, decoded and owner-checked, with its effective finality and whether it meets the policy. */
+export async function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressLike, policy: FindingPolicy = {}) {
   const pid = programId ? toAddress(programId) : idlProgramId();
   const [addr] = await findingAddress(c, pid);
   const f = await readAs(rpc, "Finding", addr, pid);
@@ -225,5 +232,23 @@ export async function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressL
   const slot = await getSlot(rpc);
   const status = f.status;
   const isFinal = status === 2 || status === 3 || ((status === 1 || status === 4) && !f.review_pending && BigInt(slot) >= BigInt(f.final_after_slot));
-  return { address: addr, ...f, slot, is_final: isFinal };
+  const attested = f.grade === 0;
+  const minGrade = policy.minGrade ?? 1;
+  const accepted = (!attested || !!policy.allowAttested) && f.grade !== 255 && f.grade >= (attested ? 0 : minGrade);
+  return { address: addr, ...f, slot, is_final: isFinal, attested, accepted };
+}
+
+/**
+ * The option of a FINAL finding that meets the policy, or an error that says why not (the SDK twin of finding-cpi `require_final`).
+ * Default policy: sealed seats only (FF-10).
+ */
+export async function requireFinal(rpc: Rpc, c: AddressLike, policy: FindingPolicy = {}, programId?: AddressLike): Promise<number> {
+  const f: any = await readFinding(rpc, c, programId, policy);
+  if (!f) throw new Error("no finding for this case");
+  if (f.status === 0) throw new Error("the case has no finding yet");
+  if (!f.is_final) throw new Error("the finding is not final yet");
+  if (f.option === 255 || f.status === 4) throw new Error("final, but the bench reached no finding");
+  if (f.attested && !policy.allowAttested) throw new Error("the finding has attested seats (votes under a bond, no proof of a model call); pass allowAttested to accept them");
+  if (!f.accepted) throw new Error("the finding's lowest grade is below the policy");
+  return f.option;
 }

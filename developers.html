@@ -91,6 +91,7 @@ ask(nonce, bench_id, standard, answer_slots, review_slots, callback)
     </table></div>
     <p>Final means: status 2 or 3, or status 1 or 4 with <code>review_pending</code> false and the current slot at or past <code>final_after_slot</code>. For an overturned finding, <code>option</code> is the Full Court's.</p>
     <p>Prefer a CPI to a raw read? <code>finding_of</code> returns the same fields as return data, with the case key and <code>is_final</code> worked out at the current slot; check the program id of the return data. <code>cite</code> records on chain that your program relied on the finding. It counts only when another program calls it by CPI: those calls are the "programs that cited a finding" counter.</p>
+    <blockquote>Attested seats are votes under a bond, not sealed answers: two bonded clerks commit and reveal an option, and nothing proves that a model was called. A finding with <code>grade</code> 0 has at least one such seat. The crate's <code>require_final</code> (with <code>Policy::default()</code>), the SDK's <code>verifyFinding</code> and <code>requireFinal</code>, the CLI and the MCP tools refuse these findings unless you pass <code>allow_attested</code> / <code>allowAttested</code> / <code>--allow-attested</code> on purpose.</blockquote>
     <blockquote>A provisional finding can still be overturned. If your program moves money, wait for final, or accept the review window on purpose. Never act on status 0.</blockquote>
 
     <h2 id="callback">Callback</h2>

@@ -4,7 +4,8 @@
 //! and sends the prize to the found winner; a draw, any other option or no finding returns both entries.
 //!
 //! Instructions (first byte):
-//!   0 open   [player one (s, w), match PDA ["match", player one, id] (w), system program]  data: id u64 · case [32] · player two [32] · entry u64
+//!   0 open   [player one (s, w), match PDA ["match", player one, id] (w), system program]  data: id u64 · case [32] · player two [32] · entry u64 · allow_attested u8
+//!            (1 accepts attested seats: votes under a bond with no proof of a model call, FF-10; 0 = sealed seats only)
 //!   1 join   [player two (s, w), match (w), system program]
 //!   2 settle [match (w), finding, player one (w), player two (w), finding config (w), instructions sysvar, finding program]
 
@@ -21,8 +22,8 @@ solana_pubkey::declare_id!("3nNnDW7dFnZ4ZgjEPPS3vXiDA3qGpC33VK7WpQi5MgqV");
 solana_program_entrypoint::entrypoint!(process);
 
 pub const SEED: &[u8] = b"match";
-/// one 32 · two 32 · case 32 · id 8 · entry 8 · joined 1 · bump 1 · settled 1
-pub const LEN: usize = 115;
+/// one 32 · two 32 · case 32 · id 8 · entry 8 · joined 1 · bump 1 · settled 1 · allow_attested 1
+pub const LEN: usize = 116;
 
 pub fn process(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     match data.first() {
@@ -45,7 +46,7 @@ fn open(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResul
     let one = next_account_info(it)?;
     let m = next_account_info(it)?;
     let system = next_account_info(it)?;
-    if !one.is_signer || d.len() != 8 + 32 + 32 + 8 {
+    if !one.is_signer || d.len() != 8 + 32 + 32 + 8 + 1 {
         return Err(ProgramError::InvalidArgument);
     }
     let id = u64_at(d, 0);
@@ -66,6 +67,7 @@ fn open(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResul
     b[112] = 0;
     b[113] = bump;
     b[114] = 0;
+    b[115] = d[80];
     Ok(())
 }
 
@@ -101,12 +103,12 @@ fn settle(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     if m.owner != program_id || m.data_len() != LEN || *finding_program.key != finding_cpi::ID {
         return Err(ProgramError::InvalidAccountData);
     }
-    let (case, entry, joined, settled) = {
+    let (case, entry, joined, settled, allow_attested) = {
         let b = m.try_borrow_data()?;
         if key_at(&b, 0) != *one.key || key_at(&b, 32) != *two.key {
             return Err(ProgramError::InvalidArgument);
         }
-        (key_at(&b, 64), u64_at(&b, 104), b[112], b[114])
+        (key_at(&b, 64), u64_at(&b, 104), b[112], b[114], b[115] == 1)
     };
     if settled != 0 || joined == 0 {
         return Err(ProgramError::InvalidArgument);
@@ -122,6 +124,10 @@ fn settle(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     if !v.is_final {
         msg!("referee: the finding is not final yet");
         return Err(finding_cpi::FindingError::NotFinal.into());
+    }
+    if v.grade == finding_cpi::grade::ATTESTED && !allow_attested {
+        msg!("referee: attested seats are not accepted by this match");
+        return Err(finding_cpi::FindingError::Attested.into());
     }
     invoke::cite(config, finding, instructions, finding_program)?;
     let winner = match (v.status, v.option) {

@@ -136,9 +136,22 @@ export declare function requestReviewTx(a: {
     stake: string;
     transaction: string;
 }>;
-/** The Finding account of a case, decoded and owner-checked, with its effective finality at the current slot. */
-export declare function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressLike): Promise<{
+/** What a reader accepts (FF-10): sealed seats only by default; attested seats (votes under a bond) only on purpose. */
+export interface FindingPolicy {
+    allowAttested?: boolean;
+    /** least grade among the voting seats: 1 sealed B (default), 2 sealed A, 3 sealed A+ (0 needs allowAttested) */
+    minGrade?: number;
+}
+/** The Finding account of a case, decoded and owner-checked, with its effective finality and whether it meets the policy. */
+export declare function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressLike, policy?: FindingPolicy): Promise<{
     slot: number;
     is_final: boolean;
+    attested: boolean;
+    accepted: boolean;
     address: string;
 } | null>;
+/**
+ * The option of a FINAL finding that meets the policy, or an error that says why not (the SDK twin of finding-cpi `require_final`).
+ * Default policy: sealed seats only (FF-10).
+ */
+export declare function requireFinal(rpc: Rpc, c: AddressLike, policy?: FindingPolicy, programId?: AddressLike): Promise<number>;

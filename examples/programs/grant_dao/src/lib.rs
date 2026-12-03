@@ -4,7 +4,7 @@
 //! returns it to the DAO on any other final outcome, and marks the milestone done either way.
 
 use anchor_lang::prelude::*;
-use finding_cpi::{invoke, require_final, FindingError};
+use finding_cpi::{invoke, require_final, FindingError, Policy};
 
 declare_id!("DfDQgf99mLBh3tk2YpCJo3ymiBVGgmMmT7iwcWfqKTV8");
 
@@ -25,7 +25,7 @@ pub enum GrantError {
 pub mod example_grant_dao {
     use super::*;
 
-    pub fn create_grant(ctx: Context<CreateGrant>, id: u64, grantee: Pubkey, tranches: Vec<u64>, min_grade: u8) -> Result<()> {
+    pub fn create_grant(ctx: Context<CreateGrant>, id: u64, grantee: Pubkey, tranches: Vec<u64>, min_grade: u8, allow_attested: bool) -> Result<()> {
         require!(!tranches.is_empty() && tranches.len() <= MAX_TRANCHES, GrantError::BadMilestone);
         let total: u64 = tranches.iter().sum();
         let g = &mut ctx.accounts.grant;
@@ -37,6 +37,7 @@ pub mod example_grant_dao {
             g.tranches[i] = *t;
         }
         g.min_grade = min_grade;
+        g.allow_attested = allow_attested;
         g.bump = ctx.bumps.grant;
         anchor_lang::system_program::transfer(CpiContext::new(ctx.accounts.system_program.key(), anchor_lang::system_program::Transfer { from: ctx.accounts.dao.to_account_info(), to: ctx.accounts.grant.to_account_info() }), total)
     }
@@ -53,7 +54,7 @@ pub mod example_grant_dao {
         let g = &ctx.accounts.grant;
         let m = milestone as usize;
         require!(m < g.n as usize && g.state[m] == PENDING && g.cases[m] != Pubkey::default(), GrantError::NotActionable);
-        let delivered = match require_final(&ctx.accounts.finding, &g.cases[m], Clock::get()?.slot, g.min_grade) {
+        let delivered = match require_final(&ctx.accounts.finding, &g.cases[m], Clock::get()?.slot, Policy { min_grade: g.min_grade, allow_attested: g.allow_attested }) {
             Ok(option) => option == 0,
             Err(FindingError::NoFinding) => false,
             Err(e) => {
@@ -83,6 +84,8 @@ pub struct Grant {
     pub cases: [Pubkey; MAX_TRANCHES],
     pub state: [u8; MAX_TRANCHES],
     pub min_grade: u8,
+    /// accept attested seats (votes under a bond, no proof of a model call: FF-10); false = sealed seats only
+    pub allow_attested: bool,
     pub bump: u8,
 }
 
