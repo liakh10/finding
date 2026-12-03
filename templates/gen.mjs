@@ -124,7 +124,7 @@ const salt0 = Buffer.from(out.cases[0].salt, 'hex');
 for (const [endpoint, t] of Object.entries(byEndpoint)) {
   const cases = [
     ['ok-B', 200, shapes[endpoint](text('B')), 3, { option: 1 }],
-    ['ok-A-unicode', 200, shapes[endpoint]('{"finding":"A","reasons":"Équipe A — 中文 😀 \\"quoted\\""}'), 3, { option: 0 }],
+    ['ok-A-unicode', 200, shapes[endpoint]('{"finding":"A","reasons":"Équipe A · 中文 😀 \\"quoted\\""}'), 3, { option: 0 }],
     ['letter-out-of-range', 200, shapes[endpoint](text('D')), 3, { step: 8 }],
     ['code-fence', 200, shapes[endpoint]('```json\n' + text('B') + '\n```'), 3, { step: 8 }],
     ['leading-space', 200, shapes[endpoint](' ' + text('B')), 3, { step: 8 }],
