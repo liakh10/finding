@@ -30,6 +30,13 @@ const TEMPLATE = JSON.parse(fs.readFileSync(new URL('../../templates/anthropic-m
 export const SEAT_FEE = 2_000_000n;
 export const BOND = LAMPORTS_PER_SOL / 10;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** the quick build's gaps, read from the source the .so was built from (audit/chain/build.sh) */
+export function quickGaps() {
+  const src = fs.readFileSync('/Users/artem/Desktop/sol/scratchpad/finding-audit/build/src/program/programs/finding/src/state.rs', 'utf8');
+  const q = src.slice(src.lastIndexOf('#[cfg(feature = "quick")]'));
+  const g = n => BigInt(q.match(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`))[1].replace(/_/g, ''));
+  return { TAKE_GAP: g('TAKE_GAP'), POST_GAP: g('POST_GAP'), EVIDENCE_GAP: g('EVIDENCE_GAP') };
+}
 const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
 
@@ -128,6 +135,17 @@ export async function world() {
     }
     return { name, grade, key: k, pda: npda, batchLog: new PublicKey(n.batch_log) };
   }
+  W.newNotary = notary;
+  /** prove_equivocation: a head the notary signed for `seq` that contradicts the batch on chain (the notary is faulted at seq) */
+  W.fault = async (N, seq) => {
+    const head = { size: 1, root: crypto.randomBytes(32), first_after_slot: 1n, last_after_slot: 1n };
+    const msg = headMessage({ programId: AP.toBuffer(), domain: W.domain, notary: N.key.pk.toBuffer(), seq, size: head.size, root: head.root, firstAfterSlot: 1n, lastAfterSlot: 1n });
+    return W.try([
+      Ed25519Program.createInstructionWithPublicKey({ publicKey: N.key.pk.toBytes(), message: msg, signature: crypto.sign(null, msg, N.key.priv) }),
+      aix('prove_equivocation', { seq: BigInt(seq), a: head, b: null, old: null }, { prover: admin.publicKey, recipient: admin.publicKey, config: ACONFIG, notary: N.pda, batch_log: N.batchLog, fidelity: apda('pool', Uint8Array.of(2)), instructions: INSTRUCTIONS, epoch: null }),
+    ], [admin]);
+  };
+  W.voidFaulted = (C, seat, N) => W.try([fc.ix('void_faulted_seat', { seat }, { config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, notary: N.pda })], [admin]);
   W.notaryA = await notary('A', 1);
   W.notaryB = await notary('B', 0);
 
@@ -135,10 +153,18 @@ export async function world() {
   W.seal = async (N, items) => {
     const n = await adecoded('Notary', N.pda);
     const seq = BigInt(n.next_seq);
-    // fold full epochs first (the quick ring holds 16 batches)
+    // fold full epochs before the quick ring (16 batches) wraps onto them; a fold waits for its cosign window (lab: 40 slots)
     const E = BigInt(n.epoch_batches);
     for (let f = BigInt(n.epochs_folded); (f + 1n) * E <= seq; f++) {
-      await W.send([aix('fold_epoch', { n: f }, { payer: admin.publicKey, config: ACONFIG, notary: N.pda, batch_log: N.batchLog, epoch: apda('epoch', N.key.pk, u64(f)), system_program: SystemProgram.programId })], [admin], { cu: 1_400_000 });
+      const must = seq - f * E >= 12n;
+      let done = false;
+      for (let t = 0; t < 80 && !done; t++) {
+        const r = await W.try([aix('fold_epoch', { n: f }, { payer: admin.publicKey, config: ACONFIG, notary: N.pda, batch_log: N.batchLog, epoch: apda('epoch', N.key.pk, u64(f)), system_program: SystemProgram.programId })], [admin], { cu: 1_400_000 });
+        if (r.ok) done = true;
+        else if (!must) break;
+        else await sleep(500);
+      }
+      if (!done) break;
     }
     const receipts = items.map((it, i) => encodeReceipt({
       version: 1, notary: N.key.pk.toBuffer(), batch_seq: seq, leaf_index: i, provider_id: 1, endpoint_id: 1,
@@ -215,6 +241,21 @@ export async function world() {
     return k;
   };
 
+  /** takes every clerk off provider 1's roll, last place first (keys are this run dir's clerk key files) */
+  W.clearRoll = async () => {
+    const files = fs.readdirSync(path.join(RUN, 'keys')).filter(f => f.startsWith('clerk-'));
+    const byKey = new Map(files.map(f => { const k = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(path.join(RUN, 'keys', f), 'utf8')))); return [k.publicKey.toBase58(), k]; }));
+    for (;;) {
+      const a = await fc.info(W.roll0);
+      const total = Buffer.from(a.data).readUInt32LE(16);
+      if (!total) return;
+      const last = new PublicKey(Buffer.from(a.data).subarray(24 + 32 * (total - 1), 56 + 32 * (total - 1)));
+      const k = byKey.get(last.toBase58());
+      if (!k) throw new Error(`roll holds a clerk this run dir has no key for: ${last.toBase58()}`);
+      await W.send([withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(W.roll0)])], [k]);
+    }
+  };
+
   const REC = { question: 'Did the record show the invoice was paid?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Invoice 17 marked paid on the ledger page.' };
   /** asks a case on bench 1 (or `benchId`), assigns it; returns the case context */
   W.ask = async ({ standard = 0, answerSlots = 400n, reviewSlots = 60n, rec = REC, benchId = 1 } = {}) => {
@@ -269,13 +310,14 @@ export async function world() {
   /** post_sealed_answer; returns W.try's result */
   W.post = async (C, seat, clerk, secret, sealed, response, { waitPost = true } = {}) => {
     const buf = await buffer(C, seat, clerk, sealed, response);
-    if (waitPost) await W.waitSlot(BigInt(sealed.after_slot ?? 0) + BigInt(W.postGap ?? 4) + 1n);
+    if (waitPost) await W.waitSlot(BigInt(sealed.after_slot ?? 0) + quickGaps().POST_GAP + 1n);
     return W.try([fc.ix('post_sealed_answer', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: W.template, clerk: fc.clerkPda(clerk.publicKey), take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey), buffer: buf, ...apAccounts(sealed) })], [clerk], { cu: 1_400_000 });
   };
   W.prove = async (C, seat, prover, clerkKey, sealed, response) => {
     const buf = await buffer(C, seat, prover, sealed, response);
     const c = await fc.readCase(C.key);
-    return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: W.template, clerk: fc.clerkPda(clerkKey), payer: new PublicKey(c.payer), review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
+    const refundTo = seat >= 16 ? new PublicKey((await fc.readReview(C.review)).reviewer) : new PublicKey(c.payer);
+    return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: W.template, clerk: fc.clerkPda(clerkKey), payer: refundTo, review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
   };
   W.tally = async C => {
     const c = await fc.readCase(C.key);
@@ -289,7 +331,7 @@ export async function world() {
   W.sealedSeat = async (C, seat, clerk, letter, { N = W.notaryA, afterDelta = 0n } = {}) => {
     const secret = crypto.randomBytes(32);
     const tk = await W.take(C, seat, clerk, secret, C.review ?? null);
-    const after = tk.slot + 3n + afterDelta;
+    const after = tk.slot + quickGaps().TAKE_GAP + 1n + afterDelta;
     await W.waitSlot(after);
     const response = W.answer(letter);
     const [sealed] = await W.seal(N, [{ request_commit: W.reqCommit(C, tk.salt), response_commit: fof.responseCommit(tk.salt, response), after_slot: after }]);

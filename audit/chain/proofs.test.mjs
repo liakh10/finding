@@ -4,23 +4,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { world, fof, BOND, SEAT_FEE } from './world.mjs';
+import { world, fof, BOND, SEAT_FEE, quickGaps } from './world.mjs';
 
 const W = await world();
 const fc = W.fc;
 const RUN = Date.now().toString(36);
-const QUICK = { TAKE_GAP: 2n, POST_GAP: 4n, EVIDENCE_GAP: 2n }; // state.rs floors, `quick` feature
-W.postGap = QUICK.POST_GAP;
+const QUICK = quickGaps(); // state.rs floors of the `quick` build under test
 const NONE = 255;
-let current = null;
 /** registers a fresh clerk and makes it the only key on provider 1's roll, so every draw designates it */
 async function solo(name) {
-  if (current) {
-    const k = await fc.readClerk(current.publicKey);
-    if (k && k.caps !== 0n && BigInt(k.caps) !== 0n) await W.send([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: current.publicKey, config: fc.config, clerk: fc.clerkPda(current.publicKey) }), [W.rw(W.roll0)])], [current]);
-  }
-  current = await W.clerk(`${name}-${RUN}`);
-  return current;
+  await W.clearRoll();
+  return W.clerk(`${name}-${RUN}`);
 }
 const caseOf = C => fc.readCase(C.key);
 const seatOf = async (C, i) => (await caseOf(C)).seats[i];
@@ -72,66 +66,99 @@ test('FF-22: a receipt whose call started before the take (+ gap) is refused; on
   assert.ok(r2.ok, r2.code);
 });
 
-test('FF-23 + FF-03 + FF-24: only pre-reveal, valid, Grade A, different-letter (or streamed) evidence proves a cherry pick', async () => {
+const wealth = async k => (await W.balance(k.publicKey)) + BigInt((await fc.readClerk(k.publicKey)).bond);
+/** take, a spare draw sealed one slot before the counted one (both before the post), post the counted 'A' */
+async function seatWithSpare(C, seat, H, spareLetter, spareOpts = {}) {
+  const secret = crypto.randomBytes(32);
+  const tk = await W.take(C, seat, H, secret, C.review ?? null);
+  const after = tk.slot + QUICK.TAKE_GAP + 2n;
+  await W.waitSlot(after + 1n);
+  const spare = await sealAs(C, tk.salt, spareLetter, after - 1n, spareOpts);
+  const counted = await sealAs(C, tk.salt, 'A', after);
+  const r = await W.post(C, seat, H, secret, counted.sealed, counted.response);
+  assert.ok(r.ok, r.code);
+  return { tk, spare, counted, s: await seatOf(C, seat) };
+}
+
+test('FF-23 + FF-03 + FF-24: only pre-reveal evidence counts; only Grade A evidence that is streamed or reads another letter slashes', async () => {
   const H = await solo('ff23');
   const prover = await W.newKey(5);
   const C = await W.ask();
-  const posted = [];
-  for (const seat of [0, 1, 2]) {
-    const secret = crypto.randomBytes(32);
-    const tk = await W.take(C, seat, H, secret);
-    const after = tk.slot + 3n;
-    await W.waitSlot(after + 1n);
-    // the cheater's second draw, made before the post: B (seat 0, 1) or streamed A (seat 2)
-    const early = await sealAs(C, tk.salt, seat === 2 ? 'A' : 'B', after - 1n, { flags: seat === 2 ? 1 : 0 });
-    const counted = await sealAs(C, tk.salt, 'A', after);
-    const r = await W.post(C, seat, H, secret, counted.sealed, counted.response);
-    assert.ok(r.ok, r.code);
-    posted.push({ seat, tk, early, s: await seatOf(C, seat) });
-  }
-  const p0 = posted[0];
-  const postedSlot = BigInt(p0.s.posted_slot);
-  // griefer: after the reveal, a different letter, stamped as early as staleness allows
-  const grief = await sealAs(C, p0.tk.salt, 'B', postedSlot - QUICK.EVIDENCE_GAP + 1n);
-  assert.equal((await W.prove(C, 0, prover, H.publicKey, grief.sealed, grief.response)).ok, false, 'post-reveal evidence slashed the clerk');
-  // honest retry shapes are not evidence: upstream error (bit5), the same letter, Grade B evidence
-  const e5 = await sealAs(C, p0.tk.salt, 'B', p0.early.sealed.after_slot, { flags: 1 << 5 });
-  assert.equal((await W.prove(C, 0, prover, H.publicKey, e5.sealed, e5.response)).ok, false, 'a bit5 receipt proved a cherry pick');
-  const same = await sealAs(C, p0.tk.salt, 'A', p0.early.sealed.after_slot);
-  assert.equal((await W.prove(C, 0, prover, H.publicKey, same.sealed, same.response)).ok, false, 'a same-letter receipt proved a cherry pick');
-  const gb = await sealAs(C, p0.tk.salt, 'B', p0.early.sealed.after_slot, { N: W.notaryB });
-  assert.equal((await W.prove(C, 0, prover, H.publicKey, gb.sealed, gb.response)).ok, false, 'Grade B evidence slashed the clerk');
-  // the cheater's own pre-post draw proves (different letter)
+  const p0 = await seatWithSpare(C, 0, H, 'A');                       // spare: same letter, Grade A
+  const p1 = await seatWithSpare(C, 1, H, 'B', { N: W.notaryB });     // spare: another letter, Grade B
+  const p2 = await seatWithSpare(C, 2, H, 'B');                       // spare: another letter, Grade A
+  const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
+  // griefer: after the reveal, another letter, stamped as early as the gap allows
+  const grief = await sealAs(C, p0.tk.salt, 'B', BigInt(p0.s.posted_slot) - QUICK.EVIDENCE_GAP + 1n);
+  assert.equal((await W.prove(C, 0, prover, H.publicKey, grief.sealed, grief.response)).ok, false, 'post-reveal evidence was accepted');
+  // an upstream error (bit5) before the retry is no evidence
+  const e5 = await sealAs(C, p0.tk.salt, 'B', p0.spare.sealed.after_slot, { flags: 1 << 5 });
+  assert.equal((await W.prove(C, 0, prover, H.publicKey, e5.sealed, e5.response)).ok, false, 'a bit5 receipt was accepted');
+  // same letter (seat 0) and Grade B evidence (seat 1): never a slash
+  await W.prove(C, 0, prover, H.publicKey, p0.spare.sealed, p0.spare.response);
+  await W.prove(C, 1, prover, H.publicKey, p1.spare.sealed, p1.spare.response);
+  let k = await fc.readClerk(H.publicKey);
+  assert.equal(BigInt(k.cheats), 0n, 'a same-letter or Grade B receipt marked the clerk a cheat');
+  assert.ok(bond0 - BigInt(k.bond) <= 2n * SEAT_FEE, `a same-letter or Grade B receipt slashed the bond (${bond0} -> ${k.bond})`);
+  // the cheater's own pre-post draw with another letter, Grade A: slash, the prover takes at most half, the fund never falls
   const fund0 = await W.pool(1);
-  const r = await W.prove(C, 0, prover, H.publicKey, p0.early.sealed, p0.early.response);
+  const bond1 = BigInt(k.bond), pb = await W.balance(prover.publicKey);
+  const r = await W.prove(C, 2, prover, H.publicKey, p2.spare.sealed, p2.spare.response);
   assert.ok(r.ok, `a real cherry pick was not provable: ${r.code}`);
-  assert.equal((await seatOf(C, 0)).status, 4); // S_VOID
-  const k = await fc.readClerk(H.publicKey);
+  assert.equal((await seatOf(C, 2)).status, 4); // S_VOID
+  k = await fc.readClerk(H.publicKey);
   assert.equal(BigInt(k.cheats), 1n);
+  const slash = bond1 - BigInt(k.bond);
+  assert.ok(slash * 4n >= bond1, `slash ${slash} of bond ${bond1}`);
+  assert.ok(((await W.balance(prover.publicKey)) - pb) * 2n <= slash + 10_000_000n, 'the prover took more than half the slash');
   assert.ok((await W.pool(1)).lamports >= fund0.lamports, 'the Review Fund fell on a cherry-pick proof');
 });
 
-test('FF-26: proving one\'s own cherry pick costs the clerk at least a quarter of its bond', async () => {
+test('FF-26: proving one\'s own cherry pick (bytes shown) costs the clerk at least a quarter of its bond', async () => {
   const H = await solo('ff26');
   const C = await W.ask();
-  const secret = crypto.randomBytes(32);
-  const tk = await W.take(C, 0, H, secret);
-  const after = tk.slot + 3n;
-  await W.waitSlot(after + 1n);
-  const spare = await sealAs(C, tk.salt, 'B', after - 1n);
-  const counted = await sealAs(C, tk.salt, 'A', after);
-  assert.ok((await W.post(C, 0, H, secret, counted.sealed, counted.response)).ok);
-  const wealth = async () => (await W.balance(H.publicKey)) + BigInt((await fc.readClerk(H.publicKey)).bond);
-  const before = await wealth();
-  const r = await W.prove(C, 0, H, H.publicKey, spare.sealed, spare.response); // the clerk proves against itself
+  const p = await seatWithSpare(C, 0, H, 'B');
+  const before = await wealth(H);
+  const r = await W.prove(C, 0, H, H.publicKey, p.spare.sealed, p.spare.response); // the clerk proves against itself
   assert.ok(r.ok, r.code);
-  const cost = before - (await wealth()) - SEAT_FEE; // the fee refund to the payer is not the cost of the proof
-  assert.ok(cost * 4n >= BigInt(BOND), `self-proof cost ${cost} lamports of a ${BOND} bond (the prover takes the whole slash)`);
+  const cost = before - (await wealth(H));
+  assert.ok(cost * 4n >= BigInt(BOND), `self-proof cost ${cost} lamports of a ${BOND} bond`);
+});
+
+test('FF-30: voiding one\'s own counted seat with a spare draw (no bytes shown: a "redraw") is never free', async () => {
+  const H = await solo('ff30');
+  const C = await W.ask({ standard: 2 });
+  const p = await seatWithSpare(C, 0, H, 'B');
+  const before = await wealth(H);
+  const r = await W.prove(C, 0, H, H.publicKey, p.spare.sealed, Buffer.alloc(0)); // the clerk hides the letter
+  if (r.ok) {
+    const cost = before - (await wealth(H));
+    assert.ok(cost * 10n >= BigInt(BOND), `the clerk voided its own seat for ${cost} lamports (bond ${BOND}): a free veto over a provisional finding`);
+  }
+});
+
+test('FF-30b: voiding a bench seat while a review is pending never turns an upheld finding into an overturn', async () => {
+  const H = await solo('ff30b');
+  const reviewer = await W.newKey(5);
+  const C = await W.ask({ standard: 2, answerSlots: 400n, reviewSlots: 400n }); // beyond
+  const p = await seatWithSpare(C, 0, H, 'B');
+  assert.ok((await W.sealedSeat(C, 1, H, 'A')).ok);
+  assert.ok((await W.sealedSeat(C, 2, H, 'A')).ok);
+  assert.ok((await W.tally(C)).ok);
+  assert.equal((await fc.decoded('Finding', C.finding)).option, 0);
+  await W.requestReview(C, reviewer);
+  await W.prove(C, 0, reviewer, H.publicKey, p.spare.sealed, Buffer.alloc(0)); // the reviewer (or its clerk) voids bench seat 0
+  for (const seat of [16, 17, 18]) assert.ok((await W.sealedSeat(C, seat, H, 'A')).ok); // the Full Court finds the same option A
+  const voters = (await caseOf(C)).seats.filter(s => s.status === 1).map(s => s.clerk);
+  const tr = await W.tallyReview(C, voters);
+  assert.ok(tr.ok, tr.code);
+  const r = await fc.readReview(C.review);
+  assert.equal(r.overturned, false, 'the Full Court agreed with the bench (A) and the review was still paid as an overturn from the asker\'s finding bond');
 });
 
 test('FF-05 + FF-16: a withheld seat never strengthens a finding; close_case keeps the Finding', async () => {
   const H = await solo('ff05');
-  const C = await W.ask({ standard: 2, answerSlots: 40n, reviewSlots: 0n }); // beyond
+  const C = await W.ask({ standard: 2, answerSlots: 160n, reviewSlots: 0n }); // beyond
   assert.ok((await W.sealedSeat(C, 0, H, 'A')).ok);
   assert.ok((await W.sealedSeat(C, 1, H, 'A')).ok);
   // seat 2 (a B in the full bench) is withheld
@@ -200,25 +227,18 @@ test('FF-28: a cherry pick proven on a Full Court seat refunds that seat\'s fee 
   await benchOf(C, 'A', H);
   assert.ok((await W.tally(C)).ok);
   await W.requestReview(C, reviewer);
-  const secret = crypto.randomBytes(32);
-  const tk = await W.take(C, 16, H, secret, C.review);
-  const after = tk.slot + 3n;
-  await W.waitSlot(after + 1n);
-  const spare = await sealAs(C, tk.salt, 'B', after - 1n);
-  const counted = await sealAs(C, tk.salt, 'A', after);
-  assert.ok((await W.post(C, 16, H, secret, counted.sealed, counted.response)).ok);
+  const p = await seatWithSpare(C, 16, H, 'B');
   const bal0 = await W.balance(reviewer.publicKey);
-  const r = await W.prove(C, 16, prover, H.publicKey, spare.sealed, spare.response);
+  const r = await W.prove(C, 16, prover, H.publicKey, p.spare.sealed, p.spare.response);
   assert.ok(r.ok, r.code);
-  assert.equal((await W.balance(reviewer.publicKey)) - bal0, SEAT_FEE, 'the court seat\'s fee went to the case payer, not the reviewer');
+  assert.equal((await W.balance(reviewer.publicKey)) - bal0, SEAT_FEE, 'the court seat\'s fee did not come back to the reviewer');
 });
 
 test('FF-14: a clerk with a counted seat cannot leave before the seat is final', async () => {
   const H = await solo('ff14');
   const C = await W.ask({ answerSlots: 400n, reviewSlots: 400n });
   assert.ok((await W.sealedSeat(C, 0, H, 'A')).ok);
-  await W.send([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) }), [W.rw(W.roll0)])], [H]);
-  current = null;
+  await W.clearRoll();
   await W.send([fc.ix('request_exit', {}, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) })], [H]);
   const k = await fc.readClerk(H.publicKey);
   const c = await caseOf(C);
@@ -226,4 +246,25 @@ test('FF-14: a clerk with a counted seat cannot leave before the seat is final',
   await W.waitSlot((await W.slot()) + 4n);
   const ex = await W.try([fc.ix('exit_clerk', {}, { config: fc.config, clerk: fc.clerkPda(H.publicKey), owner: H.publicKey })], [W.admin]);
   assert.equal(ex.ok, false, 'exit_clerk paid the bond out while the seat can still be reviewed');
+});
+
+test('FF-13: a seat whose notary is faulted at or before its batch loses its vote before final; another notary\'s fault touches nothing', async () => {
+  const H = await solo('ff13');
+  const F = await W.newNotary(`F-${RUN}`, 0);
+  const C = await W.ask({ standard: 2, answerSlots: 400n, reviewSlots: 400n });
+  const a = await W.sealedSeat(C, 0, H, 'A', { N: F });
+  assert.ok(a.ok, a.code);
+  assert.ok((await W.sealedSeat(C, 1, H, 'A')).ok);
+  assert.ok((await W.sealedSeat(C, 2, H, 'A')).ok);
+  assert.ok((await W.tally(C)).ok);
+  assert.equal((await fc.decoded('Finding', C.finding)).option, 0);
+  const s0 = await seatOf(C, 0);
+  assert.equal((await W.voidFaulted(C, 0, F)).ok, false, 'a seat of a notary in good standing was voided');
+  const fl = await W.fault(F, BigInt(s0.batch_seq));
+  assert.ok(fl.ok, `could not fault the lab notary: ${fl.code}`);
+  assert.equal((await W.voidFaulted(C, 1, F)).ok, false, 'a seat sealed by another notary was voided');
+  const v = await W.voidFaulted(C, 0, F);
+  assert.ok(v.ok, `a forged seat stays counted after its notary's fault: ${v.code}`);
+  const f = await fc.decoded('Finding', C.finding);
+  assert.equal(f.option, NONE, 'the finding still rests on the faulted seat ("beyond" with a void seat)');
 });

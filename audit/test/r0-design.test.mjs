@@ -210,3 +210,22 @@ test('FF-26: proving one\'s own cherry pick costs the clerk a real share of its 
     assert.ok(selfCost * 4n >= bond, `bond ${bond}: self-proof costs ${selfCost} (slash ${s.slash}, prover gets ${s.to_prover})`);
   }
 });
+
+test('FF-31: the bytes the program reads from Apostille by hand match the Apostille build that will run (vendor pin = Apostille HEAD)', async () => {
+  // void_faulted_seat reads Notary.status and Notary.fault_seq at fixed offsets; post/prove decode VerifyResult by hand.
+  const fsm = await import('node:fs');
+  const read = p => { try { return JSON.parse(fsm.readFileSync(new URL(p, import.meta.url), 'utf8')); } catch { return null; } };
+  const vendor = read('../../vendor/apostille/apostille.json'), head = read('../../../apostille/program/idl/apostille.json');
+  const lib = fsm.readFileSync(new URL('../../program/programs/finding/src/lib.rs', import.meta.url), 'utf8');
+  const m = lib.match(/fault_seq[^;]*?d\[(\d+)\.\.(\d+)\]|d\[(\d+)\.\.(\d+)\]\.try_into\(\)\.unwrap\(\)\)\)\s*\n?\s*\};/);
+  const used = Number((lib.match(/u64::from_le_bytes\(d\[(\d+)\.\.\d+\]\.try_into\(\)\.unwrap\(\)\)\)\s*\};?/) || [])[1]);
+  const size = t => (t === 'pubkey' ? 32 : t === 'u8' || t === 'bool' ? 1 : t === 'u16' ? 2 : t === 'u32' ? 4 : t === 'u64' ? 8 : t.array ? size(t.array[0]) * t.array[1] : NaN);
+  const offsetOf = (idl, name) => { let o = 8; for (const f of idl.types.find(t => t.name === 'Notary').type.fields) { if (f.name === name) return o; o += size(f.type); } return -1; };
+  const fields = (idl, n) => JSON.stringify(idl.types.find(t => t.name === n).type.fields);
+  if (Number.isFinite(used)) assert.equal(used, offsetOf(vendor, 'fault_seq'), 'void_faulted_seat reads fault_seq at a wrong offset for the vendored build');
+  if (head) {
+    assert.equal(offsetOf(head, 'fault_seq'), offsetOf(vendor, 'fault_seq'), `Apostille HEAD moved Notary.fault_seq to ${offsetOf(head, 'fault_seq')} (vendor pin ${offsetOf(vendor, 'fault_seq')}): void_faulted_seat would never void on that build`);
+    assert.equal(fields(head, 'VerifyResult'), fields(vendor, 'VerifyResult'), 'Apostille HEAD changed VerifyResult: every post_sealed_answer would fail to decode it');
+  }
+  void m;
+});
