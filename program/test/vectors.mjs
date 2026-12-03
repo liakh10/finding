@@ -176,6 +176,7 @@ const vectors = {
   tally: tallies,
   fees,
   cherry_pick: cherry,
+  timing: { take_gap: 64, post_gap: 128, evidence_gap: 64, rules: 'post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); late seed when SlotHashes no longer holds ask_slot + 2: sha256("FOF-SEED-LATE" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 4, evidence 2.' },
   salt_inputs: { domain: hex(DOMAIN), program_id: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', secret: hex(SECRET) },
   attested,
   draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws },
