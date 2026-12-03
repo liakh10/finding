@@ -56,6 +56,10 @@ test('every draft event encodes and decodes back (2,000 random)', () => {
   }
 });
 
+test('the event-cpi tag is anchor\'s EVENT_IX_TAG little-endian', () => {
+  assert.equal(Buffer.from(EVENT_IX_TAG).toString('hex'), 'e445a52e51cb9a1d');
+});
+
 test('foreign discriminators and garbage are not events', () => {
   assert.equal(coder.event(new Uint8Array(8)), null);
   assert.equal(coder.event(sha256('event:Unknown')), null);

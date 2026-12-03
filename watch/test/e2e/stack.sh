@@ -62,7 +62,7 @@ echo "apostille.so sha256 $(shasum -a 256 $run/apostille.so | cut -c1-16)… fro
 apid=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$run/apostille.json','utf8')).address)")
 progs=(--upgradeable-program $apid $run/apostille.so $run/authority.json)
 # the finding program, when built (its program id from its keypair or IDL)
-fso=${FOF_FINDING_SO:-$repo/program/target/deploy/finding.so}
+fso=${FOF_FINDING_SO:-/Users/artem/Desktop/sol/scratchpad/finding-verifier/build/quick2/finding.so}
 if [[ -f $fso ]]; then
   fidl=${FOF_FINDING_IDL:-$repo/program/idl/finding.json}
   fid=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$fidl','utf8')).address)}catch{}")

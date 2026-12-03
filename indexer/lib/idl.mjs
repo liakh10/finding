@@ -9,8 +9,9 @@ const camel = s => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 export const disc = (ns, name) => sha256(`${ns}:${name}`).slice(0, 8);
 const key8 = b => Buffer.from(b.slice(0, 8)).toString('hex');
 const flatten = accs => accs.flatMap(a => (a.accounts ? flatten(a.accounts) : [a]));
-/** anchor's event-cpi tag: sha256("anchor:event")[0..8] (EVENT_IX_TAG, written little-endian = these bytes) */
-export const EVENT_IX_TAG = sha256('anchor:event').slice(0, 8);
+/** anchor's event-cpi tag: the u64 EVENT_IX_TAG = 0x1d9acb512ea545e4 (= the first 8 bytes of sha256("anchor:event") read big-endian),
+    written little-endian: e4 45 a5 2e 51 cb 9a 1d (the live e2e caught the reversed form) */
+export const EVENT_IX_TAG = sha256('anchor:event').slice(0, 8).reverse();
 
 function toBytes32(v) {
   if (typeof v === 'string') return fromB58(v, 32);
