@@ -2528,6 +2528,71 @@ export type Finding = {
       ]
     },
     {
+      "name": "pruneClerk",
+      "docs": [
+        "Anyone: a clerk that can no longer answer (a proven cherry pick, a bond below clerk_bond_sealed, or exiting) is taken out of a",
+        "provider's roll, so no phase is drawn for it. Remaining accounts as for set_cap off."
+      ],
+      "discriminator": [
+        45,
+        167,
+        161,
+        17,
+        164,
+        210,
+        207,
+        200
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "clerk",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  101,
+                  114,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "clerk"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "provider",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "publishTemplate",
       "discriminator": [
         73,
@@ -3848,6 +3913,9 @@ export type Finding = {
               }
             ]
           }
+        },
+        {
+          "name": "apostilleProgram"
         },
         {
           "name": "notary"

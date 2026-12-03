@@ -1,10 +1,10 @@
 {
  "about": "Finding of Fact canonical bytes (CONTRACT §3, §5, §6, §7). Recompute with program/lib/bytes.mjs; templates built with Apostille's canonicaliser (vendor/apostille/canon). Keys are 32-byte stand-ins (hex, base58 where the prompt shows them). Lamports are decimal strings.",
  "apostille_source": {
-  "repo_head": "b74ec46",
-  "program": "c9fa9d5",
-  "gateway": "8f14951",
-  "note": "vendor/apostille/README.md and HASHES.txt pin the copy"
+  "frozen": "bb32e86",
+  "verify_result_version": 2,
+  "notary_status_version": 1,
+  "note": "vendor/apostille/README.md, HASHES.txt and interface.json pin the copy"
  },
  "tags": {
   "record": "FOF-RECORD-1",

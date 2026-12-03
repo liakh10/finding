@@ -58,7 +58,7 @@ await send(admin, [await ap.m.initConfig([...DOMAIN]).accountsPartial({ admin: a
   await send(admin, [await ap.m.setParams({ ...P, closeDelay: new BN(5), maxMergeSlots: new BN(8), cosignWindow: new BN(15), epochBatches: 4, measurementDelay: new BN(3), notaryDelay: new BN(3), unbondSlots: new BN(3), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 64, batchSlots: new BN(1) }).accountsPartial({ admin: admin.publicKey, config: AK.config }).instruction()], 'ap params');
 }
 const wit = [await fresh(5), await fresh(5)];
-for (const w of wit) await send(w, [await ap.m.registerWitness(admin.publicKey, new BN(SOL / 10)).accountsPartial({ key: w.publicKey, config: AK.config, witness: AK.witness(w.publicKey) }).instruction()], 'witness');
+for (const w of wit) await send(w, [await ap.m.registerWitness(admin.publicKey, new BN(SOL / 10)).accountsPartial({ key: w.publicKey, ownerAccount: admin.publicKey, config: AK.config, witness: AK.witness(w.publicKey) }).instruction()], 'witness');
 await send(admin, [await ap.m.setGenesisWitness().accountsPartial({ admin: admin.publicKey, config: AK.config, witness: AK.witness(wit[0].publicKey) }).instruction()], 'genesis');
 const digest = H('finding suite measurement');
 await send(admin, [await ap.m.proposeMeasurement([...digest], 1, [...Buffer.alloc(20, 7)], [...H('image')]).accountsPartial({ admin: admin.publicKey, config: AK.config, measurement: AK.measurement(digest) }).instruction()], 'measure');
@@ -326,6 +326,16 @@ const k0 = await fof.fetch('clerk', K.clerk(s1[0].clerk.publicKey));
 ok(Number(k0.unclaimed) >= FEES[0] && Number(k0.answered) >= 1 && Number(k0.lockedUntil) > 0, 'the clerk is paid its seat fee into unclaimed; its exit is locked past the review window (FF-14)');
 ok(!(await conn.getAccountInfo(K.answer(case1, 0, s1[0].clerk.publicKey))), 'the answer buffer is closed by the post (rent back to the clerk)');
 {
+  // Apostille's stable interface (bb32e86): verify returns VerifyResult v2, 401 bytes, at the vendored offsets
+  const IF = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'vendor', 'apostille', 'interface.json'), 'utf8'));
+  const vix = await ap.m.verify(Buffer.from(s1[0].receipt), s1[0].proof.map(p => [...p]), null).accountsPartial({ config: AK.config, notary: AK.notary(notaries.B.kp.publicKey), batchLog: notaries.B.log, epoch: null }).instruction();
+  const sim = await conn.simulateTransaction(new web3.VersionedTransaction(new web3.TransactionMessage({ payerKey: other.publicKey, recentBlockhash: (await conn.getLatestBlockhash()).blockhash, instructions: [vix] }).compileToV0Message()), { sigVerify: false });
+  const rd = Buffer.from(sim.value.returnData.data[0], 'base64');
+  const off = n => IF.verify_result.fields.find(f => f.name === n).offset;
+  ok(rd.length === IF.verify_result.length && rd[0] === 2 && Buffer.from(rd.subarray(off('request_commit'), off('request_commit') + 32)).equals(Buffer.from(c1.seats[0].requestCommit)), 'the vendored Apostille (bb32e86) returns VerifyResult v2 (401 B); the program reads it at the frozen offsets (FF-31)');
+  await refused(send(other, [await m.voidFaultedSeat(0).accountsPartial({ config: K.config, case: case1, review: null, finding: K.finding(case1), apostilleProgram: ap.PID, notary: AK.notary(notaries.B.kp.publicKey) }).instruction()], 'void'), 'Policy', 'void_faulted_seat: an active notary (read through Apostille\'s notary_status) voids nothing (FF-13, FF-31)');
+}
+{
   // seat 2 refusals: each its own attempt, then the honest post
   const c = c1, code = 2, s = c.seats[2];
   const clerk = byKey.get(s.drawn[0].toBase58());
@@ -400,7 +410,8 @@ await refused(send(other, [await tallyIx(case1)], 'again'), 'CaseState', 'tally:
 {
   // finding_of and cite
   const sim = await conn.simulateTransaction(new web3.VersionedTransaction(new web3.TransactionMessage({ payerKey: other.publicKey, recentBlockhash: (await conn.getLatestBlockhash()).blockhash, instructions: [await m.findingOf().accountsPartial({ finding: K.finding(case1) }).instruction()] }).compileToV0Message()), { sigVerify: false });
-  const v = fof.program.coder.types.decode('FindingView', Buffer.from(sim.value.returnData.data[0], 'base64'));
+  const rd = Buffer.from(sim.value.returnData.data[0], 'base64');
+  const v = { case: new PublicKey(rd.subarray(1, 33)), option: rd[33], status: rd[34], isFinal: rd[35] === 1, standard: rd[36], grade: rd[37] };
   ok(v.case.equals(case1) && v.option === 0 && v.status === 1 && v.isFinal === false, 'finding_of: return data (provisional, not final inside the review window)');
   await send(other, [await m.cite().accountsPartial({ config: K.config, finding: K.finding(case1), instructions: K.instructions }).instruction()], 'cite');
   ok(Number((await fof.fetch('config', K.config)).counters.cites) === 0, 'cite at top level does not count (FF-19)');
@@ -502,6 +513,14 @@ section('cherry pick');
   ok(f.status === 1 && f.option === 0 && f.grade === 2, 'three Grade A seats: provisional A, grade sealed A');
   const prover = await fresh(5);
   const proveIx = async (x, pl) => m.proveCherryPick(0).accountsPartial({ prover: prover.publicKey, config: K.config, case: ck, review: null, finding: K.finding(ck), template: c.seats[0].template, clerk: K.clerk(early.clerk.publicKey), payer: asker.publicKey, reviewFund: K.reviewFund, buffer: K.answer(ck, 0, prover.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(notaries.A.kp.publicKey), batchLog: notaries.A.log, epoch: null }).instruction();
+  // FF-33: a Grade B receipt under the (now public) salt cannot void a Grade A seat
+  {
+    const seat0 = (await fof.fetch('case', ck)).seats[0];
+    const fake = await postBatch(notaries.B, [receiptOf(notaries.B, early.t, { index: 0, requestCommit: Buffer.from(seat0.requestCommit), responseCommit: H('another answer'), after: Number(seat0.postedSlot) - 10 })]);
+    await writeBuffer(ck, 0, prover, fof.payload(fake[0].receipt, fake[0].proof));
+    await refused(send(prover, [heapFrame, await m.proveCherryPick(0).accountsPartial({ prover: prover.publicKey, config: K.config, case: ck, review: null, finding: K.finding(ck), template: c.seats[0].template, clerk: K.clerk(early.clerk.publicKey), payer: asker.publicKey, reviewFund: K.reviewFund, buffer: K.answer(ck, 0, prover.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(notaries.B.kp.publicKey), batchLog: notaries.B.log, epoch: null }).instruction()], 'fake'), 'NotACherryPick', 'prove_cherry_pick: Grade B evidence cannot void a Grade A seat (FF-33)');
+    await send(prover, [await m.closeAnswer(0).accountsPartial({ owner: prover.publicKey, config: K.config, case: ck, buffer: K.answer(ck, 0, prover.publicKey) }).instruction()], 'close');
+  }
   // the same letter is no proof: rebuild an "evidence" from the counted receipt itself
   await writeBuffer(ck, 0, prover, fof.payload(later[0].receipt, later[0].proof, later[0].resp));
   await refused(send(prover, [heapFrame, await proveIx()], 'same'), 'NotACherryPick', 'prove_cherry_pick: the counted receipt itself proves nothing');
@@ -535,6 +554,33 @@ section('redraw (Grade B evidence)');
   const k1 = await fof.fetch('clerk', K.clerk(early.clerk.publicKey));
   const miss = F.redrawSlash({ bond: BigInt(k0.bond.toString()), miss_bps: 1000 });
   ok((await fof.fetch('case', ck)).seats[0].status === 4 && k1.cheats === 0 && k1.misses === k0.misses + 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - miss && (await lam(asker.publicKey)) - ab === BigInt(FEES[0]), `a Grade B second answer (no bytes) is a redraw: the vote void, the fee back to the payer, ${miss} (miss_bps) of the bond to the Review Fund, no cheat (FF-24, FF-30)`);
+}
+
+section('prune');
+{
+  // a proven cheat leaves every roll by anyone's prune; clerks whose bond fell under the attested bond leave by themselves
+  const rollKeys = async p => { const d = (await conn.getAccountInfo(K.roll(p, 0))).data; const n = d.readUInt32LE(16); return [...Array(n).keys()].map(i => new PublicKey(d.subarray(24 + 32 * i, 56 + 32 * i))); };
+  const leave = async (kp, p, prune) => {
+    const keys = await rollKeys(p), me = (await fof.fetch('clerk', K.clerk(kp.publicKey))).rollPos[p];
+    const moved = me === keys.length - 1 ? [] : [K.clerk(keys[keys.length - 1])];
+    const accs = [K.roll(p, 0), ...moved].map(x => ({ pubkey: x, isWritable: true, isSigner: false }));
+    if (prune) return send(other, [await m.pruneClerk(p).accountsPartial({ config: K.config, clerk: K.clerk(kp.publicKey) }).remainingAccounts(accs).instruction()], 'prune');
+    return send(kp, [await m.setCap(p, false).accountsPartial({ key: kp.publicKey, config: K.config, clerk: K.clerk(kp.publicKey) }).remainingAccounts(accs).instruction()], 'leave');
+  };
+  let honestK = null;
+  for (const k of clerks) { const c = await fof.fetch('clerk', K.clerk(k.publicKey)); if (c && c.cheats === 0 && c.rollPos[1] !== 0xffffffff && BigInt(c.bond.toString()) >= BigInt(SOL / 10)) { honestK = k; break; } }
+  await refused(leave(honestK, 1, true), 'ClerkState', 'prune_clerk: an honest bonded clerk cannot be pruned');
+  let pruned = 0;
+  for (const k of clerks) {
+    const c = await fof.fetch('clerk', K.clerk(k.publicKey));
+    if (!c) continue;
+    const prune = c.cheats > 0, low = BigInt(c.bond.toString()) < BigInt(SOL / 2);
+    if (!prune && !low) continue;
+    for (const p of [1, 2, 3]) if (c.rollPos[p] !== 0xffffffff) { await leave(k, p, prune); if (prune) pruned++; }
+  }
+  const all = [...await rollKeys(1), ...await rollKeys(2), ...await rollKeys(3)];
+  const states = await Promise.all(all.map(k => fof.fetch('clerk', K.clerk(k))));
+  ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls), by anyone; low-bond clerks left by set_cap off`);
 }
 
 section('attested seats');

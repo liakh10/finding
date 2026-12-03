@@ -9,35 +9,30 @@ use anchor_lang::solana_program::program::{get_return_data, invoke};
 use crate::errors::FindingError as E;
 use crate::state::*;
 
-/// sha256("global:verify")[..8], as the vendored IDL lists it
+/// sha256("global:verify")[..8] and sha256("global:notary_status")[..8], as the vendored IDL lists them (Apostille bb32e86)
 pub const VERIFY_DISC: [u8; 8] = [133, 161, 141, 48, 120, 198, 88, 150];
+pub const NOTARY_STATUS_DISC: [u8; 8] = [195, 173, 111, 188, 160, 172, 251, 144];
 pub const FLAG_STREAMED: u16 = 1;
-/// the VerifyResult layout this program decodes (Apostille CONTRACT §2 at the vendored commit)
-pub const VERIFY_VERSION: u8 = 1;
-/// Apostille's `Notary` account: discriminator, status at 43 (3 = faulted), fault_seq u64 at 305 (vendored IDL layout)
-pub const NOTARY_DISC: [u8; 8] = [111, 38, 1, 164, 168, 121, 0, 25];
-pub const NOTARY_FAULTED: u8 = 3;
 pub const FLAG_UPSTREAM_ERROR: u16 = 1 << 5;
+/// Apostille's stable external interface (its CONTRACT §3, frozen @bb32e86): VerifyResult version 2, 401 bytes at fixed offsets;
+/// NotaryStatus version 1, 79 bytes. Any other version or length is refused (FF-31); Apostille's account layouts are never read.
+pub const VERIFY_VERSION: u8 = 2;
+pub const VERIFY_LEN: usize = 401;
+pub const STATUS_VERSION: u8 = 1;
+pub const STATUS_LEN: usize = 79;
+pub const NOTARY_FAULTED: u8 = 3;
 
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, Debug)]
+/// The fields of VerifyResult v2 this program uses.
 pub struct VerifyResult {
-    pub version: u8,
     pub leaf: [u8; 32],
     pub grade: u8,
     pub notary: Pubkey,
     pub notary_faulted: bool,
     pub batch_seq: u64,
     pub leaf_index: u32,
-    pub batch_size: u32,
     pub after_slot: u64,
     pub before_slot: u64,
-    pub witnesses: u8,
     pub witnessed: bool,
-    pub signers_hash: [u8; 32],
-    pub signers_known: bool,
-    pub signers: Vec<u32>,
-    pub signers_bond: u64,
-    pub via_epoch: bool,
     pub provider_id: u16,
     pub endpoint_id: u16,
     pub model_requested_hash: [u8; 32],
@@ -46,8 +41,48 @@ pub struct VerifyResult {
     pub response_commit: [u8; 32],
     pub usage_in: u32,
     pub usage_out: u32,
-    pub tab: Pubkey,
     pub flags: u16,
+}
+fn a32(d: &[u8], at: usize) -> [u8; 32] {
+    d[at..at + 32].try_into().unwrap()
+}
+fn le16(d: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([d[at], d[at + 1]])
+}
+fn le32(d: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(d[at..at + 4].try_into().unwrap())
+}
+fn le64(d: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(d[at..at + 8].try_into().unwrap())
+}
+pub fn parse_verify(d: &[u8]) -> Result<VerifyResult> {
+    require!(d.len() == VERIFY_LEN && d[0] == VERIFY_VERSION, E::NoReturn);
+    require!(d[69] <= 1 && d[112] <= 1, E::NoReturn);
+    Ok(VerifyResult {
+        leaf: a32(d, 1),
+        grade: d[33],
+        notary: Pubkey::new_from_array(a32(d, 34)),
+        notary_faulted: d[69] == 1,
+        batch_seq: le64(d, 78),
+        leaf_index: le32(d, 86),
+        after_slot: le64(d, 94),
+        before_slot: le64(d, 102),
+        witnessed: d[112] == 1,
+        provider_id: le16(d, 227),
+        endpoint_id: le16(d, 229),
+        model_requested_hash: a32(d, 231),
+        model_reported_hash: a32(d, 263),
+        request_commit: a32(d, 295),
+        response_commit: a32(d, 327),
+        usage_in: le32(d, 359),
+        usage_out: le32(d, 363),
+        flags: le16(d, 399),
+    })
+}
+/// (notary key, faulted, fault_seq) from NotaryStatus v1.
+pub fn parse_status(d: &[u8]) -> Result<(Pubkey, bool, u64)> {
+    require!(d.len() == STATUS_LEN && d[0] == STATUS_VERSION && d[37] <= 1, E::NoReturn);
+    Ok((Pubkey::new_from_array(a32(d, 1)), d[37] == 1 && d[36] == NOTARY_FAULTED, le64(d, 38)))
 }
 
 /// The answer buffer's payload, split in place.
@@ -138,7 +173,16 @@ pub fn verify<'info>(
     invoke(&ix, &infos)?;
     let (pid, ret) = get_return_data().ok_or(E::NoReturn)?;
     require_keys_eq!(pid, *expected, E::NoReturn);
-    // FF-31: only the VerifyResult version this program was built against; any other version is refused, and every byte must parse
-    require!(ret.first() == Some(&VERIFY_VERSION), E::NoReturn);
-    VerifyResult::try_from_slice(&ret).map_err(|_| error!(E::NoReturn))
+    parse_verify(&ret)
+}
+
+/// CPI apostille::notary_status (read-only; the account: the Notary PDA) and decode NotaryStatus v1.
+pub fn notary_status<'info>(expected: &Pubkey, program: &AccountInfo<'info>, notary: &AccountInfo<'info>) -> Result<(Pubkey, bool, u64)> {
+    require_keys_eq!(program.key(), *expected, E::WrongApostille);
+    require!(program.executable, E::WrongApostille);
+    let ix = Instruction { program_id: *expected, accounts: vec![AccountMeta::new_readonly(notary.key(), false)], data: NOTARY_STATUS_DISC.to_vec() };
+    invoke(&ix, &[notary.clone(), program.clone()])?;
+    let (pid, ret) = get_return_data().ok_or(E::NoReturn)?;
+    require_keys_eq!(pid, *expected, E::NoReturn);
+    parse_status(&ret)
 }

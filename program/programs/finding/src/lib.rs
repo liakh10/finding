@@ -90,6 +90,35 @@ fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], ca
     Ok([Some(first), Some(ext::roll_at(pages, provider, b)?)])
 }
 
+/// Swap-remove a clerk from a provider's roll (the last key moves into its place; that clerk's Clerk account is among `pages`).
+fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'info>]) -> Result<()> {
+    let pi = provider as usize;
+    let p0 = ext::find_page(pages, provider, 0)?;
+    let total = ext::roll_u32(p0, ROLL_TOTAL_AT)?;
+        let pos = k.roll_pos[pi];
+        require!(pos != NO_POS && pos < total, E::ClerkState);
+        let last = total - 1;
+        let last_page = ext::find_page(pages, provider, (last as usize / ROLL_PAGE) as u16)?;
+        if pos != last {
+            let moved = ext::roll_key(last_page, last as usize % ROLL_PAGE)?;
+            let mi = pages.iter().find(|a| *a.owner == crate::ID && a.key() == Pubkey::find_program_address(&[CLERK_SEED, moved.as_ref()], &crate::ID).0).ok_or(E::WrongClerk)?;
+            let mut m: Account<Clerk> = Account::try_from(mi)?;
+            require!(m.roll_pos[pi] == last, E::WrongClerk);
+            m.roll_pos[pi] = pos;
+            m.exit(&crate::ID)?;
+            let own = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
+            ext::roll_set_key(own, pos as usize % ROLL_PAGE, &moved)?;
+        }
+        ext::roll_set_key(last_page, last as usize % ROLL_PAGE, &Pubkey::default())?;
+        let len = ext::roll_u32(last_page, ROLL_LEN_AT)?;
+        ext::roll_set_u32(last_page, ROLL_LEN_AT, len - 1)?;
+        ext::roll_set_u32(p0, ROLL_TOTAL_AT, last)?;
+        k.roll_pos[pi] = NO_POS;
+        k.caps &= !bit(provider);
+    
+    Ok(())
+}
+
 fn pay_crank<'info>(from: &AccountInfo<'info>, escrow: &mut u64, cranker: &AccountInfo<'info>, fee: u64) -> Result<u64> {
     let f = fee.min(*escrow);
     ext::shift(from, cranker, f)?;
@@ -364,27 +393,20 @@ pub mod finding {
             k.roll_pos[pi] = total;
             k.caps |= bit(provider);
         } else {
-            let pos = k.roll_pos[pi];
-            require!(pos != NO_POS && pos < total, E::ClerkState);
-            let last = total - 1;
-            let last_page = ext::find_page(pages, provider, (last as usize / ROLL_PAGE) as u16)?;
-            if pos != last {
-                let moved = ext::roll_key(last_page, last as usize % ROLL_PAGE)?;
-                let mi = pages.iter().find(|a| *a.owner == crate::ID && a.key() == Pubkey::find_program_address(&[CLERK_SEED, moved.as_ref()], &crate::ID).0).ok_or(E::WrongClerk)?;
-                let mut m: Account<Clerk> = Account::try_from(mi)?;
-                require!(m.roll_pos[pi] == last, E::WrongClerk);
-                m.roll_pos[pi] = pos;
-                m.exit(&crate::ID)?;
-                let own = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
-                ext::roll_set_key(own, pos as usize % ROLL_PAGE, &moved)?;
-            }
-            ext::roll_set_key(last_page, last as usize % ROLL_PAGE, &Pubkey::default())?;
-            let len = ext::roll_u32(last_page, ROLL_LEN_AT)?;
-            ext::roll_set_u32(last_page, ROLL_LEN_AT, len - 1)?;
-            ext::roll_set_u32(p0, ROLL_TOTAL_AT, last)?;
-            k.roll_pos[pi] = NO_POS;
-            k.caps &= !bit(provider);
+            roll_remove(k, provider, pages)?;
         }
+        emit!(ClerkCapsSet { clerk: k.key, caps: k.caps });
+        Ok(())
+    }
+
+    /// Anyone: a clerk that can no longer answer (a proven cherry pick, a bond below clerk_bond_sealed, or exiting) is taken out of a
+    /// provider's roll, so no phase is drawn for it. Remaining accounts as for set_cap off.
+    pub fn prune_clerk<'info>(ctx: Context<'info, PruneClerk<'info>>, provider: u16) -> Result<()> {
+        require!(provider_ok(provider), E::BadProvider);
+        let min_bond = ctx.accounts.config.params.clerk_bond_sealed;
+        let k = &mut ctx.accounts.clerk;
+        require!(k.cheats > 0 || k.bond < min_bond || k.status != K_ACTIVE, E::ClerkState);
+        roll_remove(k, provider, ctx.remaining_accounts)?;
         emit!(ClerkCapsSet { clerk: k.key, caps: k.caps });
         Ok(())
     }
@@ -799,7 +821,7 @@ pub mod finding {
             let d = b.try_borrow_data()?;
             let pl = apostille::split_payload(&d[ANS_HEAD..])?;
             let vr = apostille::verify(&cfg.apostille_program, &ctx.accounts.apostille_program, &ctx.accounts.apostille_config, &ctx.accounts.notary, &ctx.accounts.batch_log, ctx.accounts.epoch.as_ref().map(|e| e.as_ref()), &pl)?;
-            require!(vr.version == 1 && vr.grade >= min_grade && !vr.notary_faulted && (!need_witness || vr.witnessed), E::Policy);
+            require!(vr.grade >= min_grade && !vr.notary_faulted && (!need_witness || vr.witnessed), E::Policy);
             require!(vr.flags & (apostille::FLAG_UPSTREAM_ERROR | apostille::FLAG_STREAMED) == 0, E::Policy);
             require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::WrongModel);
             // FF-22: the call started after the take (+ gap); FF-23: the post comes POST_GAP after the call started
@@ -1351,6 +1373,8 @@ pub mod finding {
             require!(vr.request_commit == counted.request_commit && vr.leaf != counted.leaf && vr.response_commit != counted.response_commit, E::NotACherryPick);
             require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::NotACherryPick);
             require!(vr.flags & apostille::FLAG_UPSTREAM_ERROR == 0 && !vr.notary_faulted, E::NotACherryPick);
+            // FF-33: evidence must be sealed at least at the seat's own grade (a Grade B key cannot void a Grade A seat)
+            require!(vr.grade + 1 >= counted.grade, E::NotACherryPick);
             // FF-23: the evidence call started before the salt was public
             require!(vr.after_slot + floors::EVIDENCE_GAP < counted.posted_slot, E::NotACherryPick);
             // a slash needs Grade A evidence (FF-24) that is streamed or whose bytes read another letter (FF-03); any other sealed
@@ -1436,19 +1460,14 @@ pub mod finding {
     /// finding is final (the clerk keeps its fee: the fault is the notary's). Pass Apostille's Notary account of that seat.
     pub fn void_faulted_seat(ctx: Context<VoidFaultedSeat>, seat: u8) -> Result<()> {
         let slot = now()?;
-        let n = &ctx.accounts.notary;
-        require_keys_eq!(*n.owner, ctx.accounts.config.apostille_program, E::WrongAccount);
-        let (key, status, fault_seq) = {
-            let d = n.try_borrow_data()?;
-            require!(d.len() >= 313 && d[..8] == apostille::NOTARY_DISC, E::WrongAccount);
-            (Pubkey::new_from_array(d[8..40].try_into().unwrap()), d[43], u64::from_le_bytes(d[305..313].try_into().unwrap()))
-        };
+        // FF-31: the notary's fault status through Apostille's read-only `notary_status` (its stable interface), never its account bytes
+        let (key, faulted, fault_seq) = apostille::notary_status(&ctx.accounts.config.apostille_program, &ctx.accounts.apostille_program, &ctx.accounts.notary)?;
         require!(!ctx.accounts.finding.is_final(slot), E::NotFinal);
         {
             let review = ctx.accounts.review.as_mut().map(|r| &mut ***r);
             let s = seat_mut(&mut ctx.accounts.case, review, seat)?;
             require!(s.status == S_SEALED && s.notary == key, E::SeatState);
-            require!(status == apostille::NOTARY_FAULTED && fault_seq <= s.batch_seq, E::Policy);
+            require!(faulted && fault_seq <= s.batch_seq, E::Policy);
             s.status = S_VOID;
             s.option = NONE;
         }
@@ -1829,6 +1848,14 @@ pub struct SetCap<'info> {
 }
 
 #[derive(Accounts)]
+pub struct PruneClerk<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [CLERK_SEED, clerk.key.as_ref()], bump = clerk.bump)]
+    pub clerk: Box<Account<'info, Clerk>>,
+}
+
+#[derive(Accounts)]
 pub struct ClerkSelf<'info> {
     pub key: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -2202,7 +2229,9 @@ pub struct VoidFaultedSeat<'info> {
     pub review: Option<Box<Account<'info, Review>>>,
     #[account(mut, seeds = [FINDING_SEED, case.key().as_ref()], bump = finding.bump)]
     pub finding: Box<Account<'info, Finding>>,
-    /// CHECK: Apostille's Notary account (owner = Config.apostille_program, read by hand)
+    /// CHECK: Config.apostille_program (checked before the CPI)
+    pub apostille_program: UncheckedAccount<'info>,
+    /// CHECK: Apostille's Notary PDA of the seat's notary (read through its notary_status return data)
     pub notary: UncheckedAccount<'info>,
 }
 
