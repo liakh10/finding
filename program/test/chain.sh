@@ -33,7 +33,8 @@ halt
 [[ $1 == stop ]] && exit 0
 if busy; then echo "ports $base, $((base+1)), $faucet, $gossip are in use by something else: not starting"; exit 1; fi
 free=$(df -k / | awk 'NR==2{print $4}')
-(( free >= 15000000 )) || { echo "under 15 GB free on the disk: not starting"; exit 1; }
+need=${FF_MIN_FREE_KB:-15000000}
+(( free >= need )) || { echo "under $((need / 1000000)) GB free on the disk: not starting"; exit 1; }
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
 args=(--reset --quiet --ledger $led/ledger$sfx --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet --gossip-port $gossip
       --dynamic-port-range 30100-30300)
