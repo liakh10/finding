@@ -193,6 +193,7 @@ async function writeRecord(who, n, r = rec, payer = who) {
   await send(payer, [await m.createRecord(new BN(n), raw.length, promptLen).accountsPartial({ payer: payer.publicKey, asker: who.publicKey, config: K.config, record: K.record(who.publicKey, n) }).instruction()], 'record', payer === who ? [] : [who]);
   for (let i = 0; i < 3; i++) await send(payer, [await m.growRecord(new BN(n)).accountsPartial({ payer: payer.publicKey, record: K.record(who.publicKey, n) }).instruction()], 'grow');
   for (let o = 0; o < raw.length; o += 900) await send(who, [await m.writeRecord(new BN(n), o, raw.subarray(o, o + 900)).accountsPartial({ asker: who.publicKey, record: K.record(who.publicKey, n) }).instruction()], 'write');
+  if (!r.noPrepare) await fof.prepare((ixs, label) => send(other, ixs, label), who.publicKey, n);
   return { raw, promptLen, caseKey };
 }
 const askIx = async (who, n, bench, o = {}) => m.ask(new BN(n), bench, o.standard ?? 0, new BN(o.answer ?? 200), new BN(o.review ?? 0), o.callback ?? null).accountsPartial({ payer: (o.payer || who).publicKey, asker: who.publicKey, config: K.config, bench: K.bench(bench), reviewBench: o.review ? K.bench(o.reviewBench ?? 9) : null, record: K.record(who.publicKey, n), case: K.case(who.publicKey, n), finding: K.finding(K.case(who.publicKey, n)), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: o.holder ?? null, slotHashes: K.slotHashes }).instruction();
@@ -263,7 +264,7 @@ section('ask');
 const n1 = ++nonce;
 const w1 = await writeRecord(asker, n1);
 const r1 = await fof.record(K.record(asker.publicKey, n1));
-ok(r1.state === 0 && Buffer.from(r1.raw).equals(w1.raw) && r1.size === 156 + w1.raw.length + w1.promptLen, 'record: created, grown past nothing, written in chunks (hand layout, exact size)');
+ok(r1.state === 0 && r1.prep === 2 && Buffer.from(r1.raw).equals(w1.raw) && r1.size === 168 + w1.raw.length + w1.promptLen, 'record: created, written in chunks, prepared (hand layout v2, exact size)');
 {
   const bad = ++nonce;
   const raw = Buffer.from(F.encodeRecord(rec)); raw[raw.length - 5] = 0x0d; // a carriage return in the record text
@@ -271,7 +272,8 @@ ok(r1.state === 0 && Buffer.from(r1.raw).equals(w1.raw) && r1.size === 156 + w1.
   await send(asker, [await m.createRecord(new BN(bad), raw.length, F.escapedPrompt(ck, rec).length).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.config, record: K.record(asker.publicKey, bad) }).instruction()], 'rec');
   await send(asker, [await m.growRecord(new BN(bad)).accountsPartial({ payer: asker.publicKey, record: K.record(asker.publicKey, bad) }).instruction()], 'grow');
   await send(asker, [await m.writeRecord(new BN(bad), 0, raw).accountsPartial({ asker: asker.publicKey, record: K.record(asker.publicKey, bad) }).instruction()], 'write');
-  await refused(send(asker, [await askIx(asker, bad, 1, { review: 100 })], 'cr'), 'BadText', 'ask: a control byte in the record is refused (text rules)');
+  await refused(send(asker, [await m.prepareRecord(new BN(bad), 4096).accountsPartial({ record: K.record(asker.publicKey, bad) }).instruction()], 'cr'), 'BadText', 'prepare_record: a control byte in the record is refused (text rules)');
+  await refused(send(asker, [await askIx(asker, bad, 1, { review: 100 })], 'np'), 'BadRecord', 'ask: refused until the record is prepared');
   const b0 = await lam(asker.publicKey);
   await send(asker, [await m.closeRecord(new BN(bad)).accountsPartial({ asker: asker.publicKey, config: K.config, record: K.record(asker.publicKey, bad), payer: asker.publicKey }).instruction()], 'close rec');
   ok(!(await conn.getAccountInfo(K.record(asker.publicKey, bad))) && (await lam(asker.publicKey)) > b0, 'close_record: a record never asked gives its rent back');
@@ -665,6 +667,35 @@ section('withholding and refunds');
   ok((await lam(asker.publicKey)) - pb === BigInt(FEES[2]), 'the unanswered seat\'s fee comes back to the payer (both cranks were used)');
 }
 
+section('limits (FZ-16): the largest records prepare in chunks and ask well inside the compute budget');
+{
+  const cu = async (kp, ixs) => { const { blockhash } = await conn.getLatestBlockhash(); const tx = new web3.VersionedTransaction(new web3.TransactionMessage({ payerKey: kp.publicKey, recentBlockhash: blockhash, instructions: [web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs] }).compileToV0Message()); tx.sign([kp]); const r = await conn.simulateTransaction(tx, { sigVerify: false }); return { cu: r.value.unitsConsumed, err: r.value.err, logs: r.value.logs }; };
+  const big = [
+    ['8,192 B of ASCII', { question: 'Q'.repeat(1024), options: ['x'.repeat(32), 'y'.repeat(32), 'z'.repeat(32), 'w'.repeat(32), 'v'.repeat(32), 'u'.repeat(32)], record: 'a'.repeat(8192) }],
+    ['8,192 B of 2-byte UTF-8, a 1,024 B non-ASCII question', { question: 'é'.repeat(512), options: ['é'.repeat(16), 'ü'.repeat(16)], record: 'é'.repeat(4096) }],
+    ['8,192 B that all escape (quotes, backslashes, newlines, tabs)', { question: '"\\'.repeat(341) + '"', options: ['"a"', '\\b'], record: '"\\\n\t'.repeat(2048) }],
+  ];
+  let worstPrep = 0, worstAsk = 0;
+  for (const [label, rr] of big) {
+    const n = ++nonce;
+    await writeRecord(asker, n, { ...rr, noPrepare: true });
+    const addr = K.record(asker.publicKey, n);
+    let calls = 0;
+    while ((await fof.record(addr)).prep !== 2) {
+      const ix = await m.prepareRecord(new BN(n), 4096).accountsPartial({ record: addr }).instruction();
+      const c = await cu(other, [ix]); worstPrep = Math.max(worstPrep, c.cu);
+      await send(other, [ix], 'prepare'); calls++;
+    }
+    const pr = await fof.record(addr);
+    ok(Buffer.from(pr.prompt).equals(F.escapedPrompt(K.case(asker.publicKey, n), rr)), `${label}: prepared in ${calls} calls, the escaped prompt byte for byte`);
+    const a = await cu(asker, [await askIx(asker, n, 1, { review: 400 })]);
+    worstAsk = Math.max(worstAsk, a.cu);
+    await send(asker, [await askIx(asker, n, 1, { review: 400 })], 'ask big');
+    ok(!a.err, `${label}: ask ${a.cu} CU`, JSON.stringify(a.err));
+  }
+  ok(worstPrep <= 1_050_000 && worstAsk <= 1_050_000, `the most a prepare_record (4,096 B chunk) uses: ${worstPrep} CU, an ask: ${worstAsk} CU (budget 1.4M, margin >= 25%)`);
+}
+
 section('the example consumer');
 {
   const CID = new PublicKey(JSON.parse(fs.readFileSync(path.join(here, '..', 'idl', 'finding_consumer.json'), 'utf8')).address);
@@ -676,6 +707,7 @@ section('the example consumer');
   await send(creator, [await cons.m.openBounty(new BN(id), hunter, 0, new BN(SOL), raw.length, F.escapedPrompt(ck, rec).length).accountsPartial({ creator: creator.publicKey, bounty, config: K.config, record: K.record(bounty, id), findingProgram: PID }).instruction()], 'open bounty');
   for (let i = 0; i < 3; i++) await send(creator, [await m.growRecord(new BN(id)).accountsPartial({ payer: creator.publicKey, record: K.record(bounty, id) }).instruction()], 'grow');
   for (let o = 0; o < raw.length; o += 800) await send(creator, [await cons.m.write(o, raw.subarray(o, o + 800)).accountsPartial({ creator: creator.publicKey, bounty, record: K.record(bounty, id), findingProgram: PID }).instruction()], 'write');
+  await fof.prepare((ixs, label) => send(other, ixs, label), bounty, id);
   await send(creator, [await cons.m.ask(2, 0, new BN(100), new BN(0), true).accountsPartial({ creator: creator.publicKey, bounty, config: K.config, bench: K.bench(2), record: K.record(bounty, id), case: ck, finding: K.finding(ck), reviewFund: K.reviewFund, treasury: K.treasury, slotHashes: K.slotHashes, findingProgram: PID }).instruction()], 'cons ask');
   ok((await fof.fetch('case', ck))?.asker.equals(bounty), 'consumer: a program states a case by CPI (asker = its PDA, signed)');
   await waitSlots(3); await assignNow(ck);

@@ -481,7 +481,7 @@ pub mod finding {
         let end = (offset as usize).checked_add(bytes.len()).ok_or(E::Overflow)?;
         require!(end <= raw_len && REC_HEAD + end <= r.data_len(), E::BadRecord);
         let mut d = r.try_borrow_mut_data()?;
-        require!(d[REC_STATE] == 0, E::BadRecord);
+        require!(d[REC_STATE] == 0 && d[REC_PREP] == PREP_NONE, E::BadRecord);
         d[REC_HEAD + offset as usize..REC_HEAD + end].copy_from_slice(&bytes);
         Ok(())
     }
@@ -497,6 +497,66 @@ pub mod finding {
         }
         ext::close(r, &ctx.accounts.payer.to_account_info())?;
         ctx.accounts.config.counters.records -= 1;
+        Ok(())
+    }
+
+    /// Anyone, after the Record is written and full size, as many times as it takes (FZ-16): checks the text rules and writes the
+    /// escaped prompt for the case ["case", asker, nonce] in place, at most `max_bytes` of the record text per call (the head on the
+    /// first call, the closing fence, the rule and the record hash on the last). No write_record after the first call.
+    pub fn prepare_record(ctx: Context<PrepareRecord>, nonce: u64, max_bytes: u32) -> Result<()> {
+        let r = &ctx.accounts.record;
+        let (raw_len, prompt_len) = record_head(r, None, nonce)?;
+        require!(r.data_len() == REC_HEAD + raw_len + prompt_len, E::BadRecord);
+        require!(max_bytes >= 1, E::BadRecord);
+        let mut d = r.try_borrow_mut_data()?;
+        require!(d[REC_STATE] == 0 && d[REC_PREP] != PREP_READY, E::BadRecord);
+        let rd = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as usize;
+        let (head, rest) = d.split_at_mut(REC_HEAD);
+        let (raw, prompt) = rest.split_at_mut(raw_len);
+        let raw: &[u8] = raw;
+        let lay = layout(raw).ok_or(E::BadRecord)?;
+        if head[REC_PREP] == PREP_NONE {
+            let asker = Pubkey::new_from_array(head[REC_ASKER..REC_ASKER + 32].try_into().unwrap());
+            let case_key = Pubkey::find_program_address(&[CASE_SEED, asker.as_ref(), &nonce.to_le_bytes()], &crate::ID).0;
+            let (mut l, mut g) = (0u8, 0u8);
+            require!(scan_text(&raw[lay.question.clone()], Kind::Question, &mut l, &mut g), E::BadText);
+            let mut labels: [&[u8]; MAX_OPTIONS] = [&[]; MAX_OPTIONS];
+            for i in 0..lay.n {
+                let (mut l, mut g) = (0u8, 0u8);
+                labels[i] = &raw[lay.labels[i].clone()];
+                require!(scan_text(labels[i], Kind::Label, &mut l, &mut g), E::BadText);
+            }
+            let n = write_head(&case_key.to_bytes(), &raw[lay.question.clone()], &labels[..lay.n], prompt).ok_or(E::PromptLength)?;
+            head[REC_CASE..REC_CASE + 32].copy_from_slice(case_key.as_ref());
+            head[REC_CURSOR..REC_CURSOR + 4].copy_from_slice(&0u32.to_le_bytes());
+            head[REC_OUT..REC_OUT + 4].copy_from_slice(&(n as u32).to_le_bytes());
+            head[REC_LT] = 0;
+            head[REC_GT] = 0;
+            head[REC_PREP] = PREP_GOING;
+        }
+        // the record text, one chunk ending on a character boundary
+        let text = &raw[lay.record.clone()];
+        let cur = rd(head, REC_CURSOR);
+        let mut end = (cur + max_bytes as usize).min(text.len());
+        while end < text.len() && end > cur && (text[end] & 0xC0) == 0x80 {
+            end -= 1;
+        }
+        let (mut l, mut g) = (head[REC_LT], head[REC_GT]);
+        require!(scan_text(&text[cur..end], Kind::Record, &mut l, &mut g), E::BadText);
+        let out = rd(head, REC_OUT);
+        let w = escape_into(&text[cur..end], &mut prompt[out..]).ok_or(E::PromptLength)?;
+        let mut out = out + w;
+        head[REC_LT] = l;
+        head[REC_GT] = g;
+        head[REC_CURSOR..REC_CURSOR + 4].copy_from_slice(&(end as u32).to_le_bytes());
+        if end == text.len() {
+            out += write_tail(&mut prompt[out..]).ok_or(E::PromptLength)?;
+            require!(out == prompt_len, E::PromptLength);
+            let h = sha256(&[TAG_RECORD, raw]);
+            head[REC_HASH..REC_HASH + 32].copy_from_slice(&h);
+            head[REC_PREP] = PREP_READY;
+        }
+        head[REC_OUT..REC_OUT + 4].copy_from_slice(&(out as u32).to_le_bytes());
         Ok(())
     }
 
@@ -524,19 +584,15 @@ pub mod finding {
         let (raw_len, prompt_len) = record_head(r, Some(&ctx.accounts.asker.key()), nonce)?;
         require!(r.data_len() == REC_HEAD + raw_len + prompt_len, E::BadRecord);
         let (record_hash, n_options) = {
+            // the prompt was prepared for this case by prepare_record (FZ-16); ask only locks it
             let mut d = r.try_borrow_mut_data()?;
-            require!(d[REC_STATE] == 0, E::BadRecord);
-            let (head, prompt) = d.split_at_mut(REC_HEAD + raw_len);
-            let raw = &head[REC_HEAD..];
-            let view = parse_record(raw).ok_or(E::BadText)?;
-            let n = view.n as u8;
-            let len = write_prompt(&case_key.to_bytes(), &view, prompt).ok_or(E::PromptLength)?;
-            require!(len == prompt_len, E::PromptLength);
-            let h = sha256(&[TAG_RECORD, raw]);
-            head[REC_STATE] = 1;
-            head[REC_CASE..REC_CASE + 32].copy_from_slice(case_key.as_ref());
-            head[REC_HASH..REC_HASH + 32].copy_from_slice(&h);
-            (h, n)
+            require!(d[REC_STATE] == 0 && d[REC_PREP] == PREP_READY, E::BadRecord);
+            require!(d[REC_CASE..REC_CASE + 32] == case_key.to_bytes(), E::BadRecord);
+            let lay = layout(&d[REC_HEAD..REC_HEAD + raw_len]).ok_or(E::BadRecord)?;
+            d[REC_STATE] = 1;
+            let h: [u8; 32] = d[REC_HASH..REC_HASH + 32].try_into().unwrap();
+            let _ = prompt_len;
+            (h, lay.n as u8)
         };
         // fees
         let seat_fees: u64 = b.seats.iter().map(|s| s.fee).sum();
@@ -1259,7 +1315,8 @@ pub mod finding {
         let f = &mut ctx.accounts.finding;
         let original = f.option;
         let overturned = t.met && t.option != original;
-        let spent: u64 = r.seats.iter().filter(|s| s.status == S_SEALED || s.status == S_VOID).map(|s| s.fee).sum();
+        // FZ-14: a voided court seat's fee already went back to the reviewer (FF-28): only sealed seats count as spent
+        let spent: u64 = r.seats.iter().filter(|s| s.status == S_SEALED).map(|s| s.fee).sum();
         let (mut reward, mut from_bond, mut from_fund, mut to_clerks, mut stake_to_fund) = (0u64, 0u64, 0u64, 0u64, 0u64);
         if overturned {
             let c = &mut ctx.accounts.case;
@@ -1927,6 +1984,13 @@ pub struct CloseRecord<'info> {
     /// CHECK: the Record's payer (checked by hand)
     #[account(mut)]
     pub payer: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct PrepareRecord<'info> {
+    /// CHECK: the Record (checked by hand)
+    #[account(mut)]
+    pub record: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

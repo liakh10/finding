@@ -168,12 +168,12 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
     instructions: web3.SYSVAR_INSTRUCTIONS_PUBKEY,
   };
   const fetch = async (kind, addr) => { try { return await program.account[kind].fetch(addr, 'confirmed'); } catch { return null; } };
-  /* the Record's hand layout (CONTRACT §1): header 156 bytes, Record bytes v1, the escaped prompt */
+  /* the Record's hand layout v2 (CONTRACT §1): header 168 bytes (FOFREC02), Record bytes v1, the escaped prompt */
   async function record(addr) {
     const info = await conn.getAccountInfo(new PublicKey(addr), 'confirmed');
     if (!info) return null;
-    const d = info.data, raw = d.readUInt32LE(84), pl = d.readUInt32LE(88);
-    return { asker: new PublicKey(d.subarray(8, 40)), payer: new PublicKey(d.subarray(40, 72)), nonce: d.readBigUInt64LE(72), state: d[80], rawLen: raw, promptLen: pl, case: new PublicKey(d.subarray(92, 124)), hash: d.subarray(124, 156), raw: d.subarray(156, 156 + raw), prompt: d.subarray(156 + raw, 156 + raw + pl), size: d.length };
+    const d = info.data, raw = d.readUInt32LE(84), pl = d.readUInt32LE(88), H = 168;
+    return { asker: new PublicKey(d.subarray(8, 40)), payer: new PublicKey(d.subarray(40, 72)), nonce: d.readBigUInt64LE(72), state: d[80], prep: d[82], rawLen: raw, promptLen: pl, case: new PublicKey(d.subarray(92, 124)), hash: d.subarray(124, 156), cursor: d.readUInt32LE(156), out: d.readUInt32LE(160), raw: d.subarray(H, H + raw), prompt: d.subarray(H + raw, H + raw + pl), size: d.length };
   }
   /* an answer buffer payload: u16 receipt_len ‖ receipt ‖ u8 n ‖ proof ‖ u8 has_epoch [‖ u32 size ‖ u64 posted ‖ u8 cosigns ‖ 32 signers ‖ u8 n ‖ path] ‖ u32 len ‖ resp */
   function payload(receipt, proof, resp = Buffer.alloc(0), epoch = null) {
@@ -183,7 +183,17 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
     const l = Buffer.alloc(4); l.writeUInt32LE(resp.length);
     return Buffer.concat([...parts, l, Buffer.from(resp)]);
   }
-  return { program, idl, PID, K, fetch, record, payload, m: program.methods };
+  /* prepare_record until the prompt is ready (FZ-16: at most `chunk` record-text bytes per call) */
+  async function prepare(send, asker, nonce, chunk = 4096) {
+    const addr = K.record(asker, nonce);
+    for (let i = 0; i < 64; i++) {
+      const r = await record(addr);
+      if (r.prep === 2) return i;
+      await send([await program.methods.prepareRecord(new anchor.BN(nonce.toString()), chunk).accountsPartial({ record: addr }).instruction()], 'prepare record');
+    }
+    throw Error('prepare_record did not finish');
+  }
+  return { program, idl, PID, K, fetch, record, payload, prepare, m: program.methods };
 }
 
 /* a staging folder for the program, shaped as sol-ops expects: <dir>/program/target/{deploy,idl} */

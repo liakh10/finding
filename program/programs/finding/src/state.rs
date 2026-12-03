@@ -624,21 +624,31 @@ pub struct Take {
     pub bump: u8,
 }
 
-/* Record account (`["record", asker, u64 nonce]`), hand layout:
-   magic "FOFREC01" 8 · asker 32 · payer 32 · nonce u64 · state u8 (0 writing, 1 locked) · bump u8 · pad 2 · raw_len u32 · prompt_len u32 ·
-   case 32 · record_hash 32 · = 156 bytes of header (REC_HEAD), then the Record bytes v1 (raw_len), then the escaped prompt (prompt_len),
-   written by `ask`. */
-pub const REC_MAGIC: &[u8; 8] = b"FOFREC01";
+/* Record account (`["record", asker, u64 nonce]`), hand layout v2 (FZ-16: the prompt is prepared in chunks before `ask`):
+   magic "FOFREC02" 8 · asker 32 @8 · payer 32 @40 · nonce u64 @72 · state u8 @80 (0 writing, 1 locked by ask) · bump u8 @81 ·
+   prep u8 @82 (0 not started, 1 preparing, 2 ready) · pad 1 · raw_len u32 @84 · prompt_len u32 @88 · case 32 @92 (set by the first
+   prepare_record) · record_hash 32 @124 (set by the last) · cursor u32 @156 (record-text bytes escaped so far) · out u32 @160 (escaped
+   prompt bytes written so far) · lt u8 @164 · gt u8 @165 (runs of '<' / '>' at the cursor) · pad 2 · = 168 bytes (REC_HEAD), then the
+   Record bytes v1 (raw_len), then the escaped prompt (prompt_len). */
+pub const REC_MAGIC: &[u8; 8] = b"FOFREC02";
 pub const REC_ASKER: usize = 8;
 pub const REC_PAYER: usize = 40;
 pub const REC_NONCE: usize = 72;
 pub const REC_STATE: usize = 80;
 pub const REC_BUMP: usize = 81;
+pub const REC_PREP: usize = 82;
 pub const REC_RAW_LEN: usize = 84;
 pub const REC_PROMPT_LEN: usize = 88;
 pub const REC_CASE: usize = 92;
 pub const REC_HASH: usize = 124;
-pub const REC_HEAD: usize = 156;
+pub const REC_CURSOR: usize = 156;
+pub const REC_OUT: usize = 160;
+pub const REC_LT: usize = 164;
+pub const REC_GT: usize = 165;
+pub const REC_HEAD: usize = 168;
+pub const PREP_NONE: u8 = 0;
+pub const PREP_GOING: u8 = 1;
+pub const PREP_READY: u8 = 2;
 pub const RAW_MAX: usize = 1 + 2 + QUESTION_MAX + 1 + MAX_OPTIONS * (1 + LABEL_MAX) + 2 + RECORD_TEXT_MAX;
 pub const PROMPT_MAX: usize = 2 * (RAW_MAX + 1024);
 

@@ -66,7 +66,7 @@ else {
   if (live) list('findings of closed cases', findings.length);
   else for (const x of findings) await run([await m.closeFinding().accountsPartial({ ...admin, finding: x.publicKey, case: x.account.case, payer: x.account.payer }).instruction()], `finding ${x.publicKey.toBase58().slice(0, 8)}… closed, rent to its payer`);
   /* 4 */
-  const recs = await raw('FOFREC01'), bufs = await raw('FOFANS01');
+  const recs = await raw('FOFREC02'), bufs = await raw('FOFANS01');
   const takes = await all('take');
   if (live) { list('records never asked', recs.length); list('answer buffers', bufs.length); list('takes', takes.length); }
   else {

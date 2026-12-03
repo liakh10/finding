@@ -159,10 +159,14 @@ Anchor accounts carry the 8-byte discriminator and the IDL's fields; two buffers
 | answer buffer (hand) | `["answer", case, u8 seat, owner]` | 80 + payload | owner → owner (closed by the post / proof, or `close_answer`) |
 | callback authority | `["callback"]` | none | signs the callback CPI |
 
-**Record** (hand): `"FOFREC01"` 8 · asker 32 @8 · payer 32 @40 · nonce u64 @72 · state u8 @80 (0 writing, 1 locked) · bump u8 @81 · pad 2 ·
-raw_len u32 @84 · prompt_len u32 @88 · case 32 @92 · record_hash 32 @124 · = 156 bytes, then the Record bytes v1 (raw_len), then the
-JCS-escaped prompt (prompt_len) that `ask` writes. `create_record(nonce, raw_len, prompt_len)` makes it at min(full, 10,240) bytes;
-`grow_record` adds up to 10,240 per call (rent from the payer); `write_record(nonce, offset, bytes)` fills the raw area while writing.
+**Record** (hand, v2): `"FOFREC02"` 8 · asker 32 @8 · payer 32 @40 · nonce u64 @72 · state u8 @80 (0 writing, 1 locked by ask) · bump u8
+@81 · prep u8 @82 (0 not started, 1 preparing, 2 ready) · pad 1 · raw_len u32 @84 · prompt_len u32 @88 · case 32 @92 · record_hash 32 @124 ·
+cursor u32 @156 · out u32 @160 · lt u8 @164 · gt u8 @165 · pad 2 · = 168 bytes, then the Record bytes v1 (raw_len), then the JCS-escaped
+prompt (prompt_len). `create_record(nonce, raw_len, prompt_len)` makes it at min(full, 10,240) bytes; `grow_record` adds up to 10,240 per
+call (rent from the payer); `write_record(nonce, offset, bytes)` fills the raw area; **`prepare_record(nonce, max_bytes)`** (anyone, as many
+calls as needed, FZ-16) checks the text rules and writes the escaped prompt for the case ["case", asker, nonce] in place, at most
+max_bytes of record text per call (chunks end on a character boundary; '<'/'>' runs carry over), the record hash on the last call;
+`ask` only locks a ready Record. Measured: a 4,096-byte chunk and `ask` stay under 75% of 1.4M CU at the largest records (suite).
 **Answer buffer** (hand): `"FOFANS01"` 8 · owner 32 @8 · case 32 @40 · seat u8 @72 · bump u8 @73 · pad 2 · len u32 @76 · = 80, then the
 payload: `u16 receipt_len ‖ receipt ‖ u8 proof_n ‖ proof_n×32 ‖ u8 has_epoch ‖ [u32 batch_size ‖ u64 posted_slot ‖ u8 cosigns ‖ 32 signers_hash ‖
 u8 path_n ‖ path_n×32] ‖ u32 resp_len ‖ resp` (receipt ≤ 405, proofs ≤ 32 hashes, resp ≤ 9,216; resp may be empty in a proof).
