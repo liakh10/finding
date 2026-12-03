@@ -55,7 +55,7 @@ try {
   for (const f of fs.readdirSync(path.join(run, 'keys')).filter(x => /^(clerk|att\d|attS|cheater-\d+)\.json$/.test(x))) await court.leaveRoll(court.key(f.replace('.json', ''))).catch(() => {});
 
   const crankKey = court.key(`crank-${stamp}`); await court.fund(crankKey, 5);
-  crank = new Crank({ rpc: RPC, signer: crankKey, dataDir: path.join(run, `crank-e2e-crank-${stamp}`), pollMs: 700, log: m => step('crank', { m }) });
+  crank = new Crank({ rpc: RPC, signer: crankKey, dataDir: path.join(run, `crank-e2e-crank-${stamp}`), pollMs: 700, lateTake: 24, log: m => step('crank', { m }) });
   const crankStart = await court.conn.getBalance(crankKey.publicKey, 'confirmed');
   await crank.start();
   const clerk = await mkClerk('clerk', 100_000_000n);

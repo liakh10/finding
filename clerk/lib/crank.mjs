@@ -10,7 +10,7 @@ import path from 'node:path';
 import web3 from '@solana/web3.js';
 import { FindingChain, SYSVAR_SLOT_HASHES } from './finding.mjs';
 import { Follower } from './follow.mjs';
-import { readRoll } from './draw.mjs';
+import { readRoll, LATE_TAKE } from './draw.mjs';
 import { scrub } from './vault.mjs';
 
 const { PublicKey } = web3;
@@ -33,7 +33,7 @@ export function isFinal(f, slot) {
  * What is due for one case at `slot`. Pure: chain state in, actions out.
  * @returns {actions: [{action, seat?}], wakeAt: bigint|null (the next slot worth a look when nothing is due), done: bool (stop watching)}
  */
-export function nextActions({ slot, params, c, finding, review, closeCases = true }) {
+export function nextActions({ slot, params, c, finding, review, closeCases = true, lateTake = LATE_TAKE }) {
   slot = B(slot);
   if (!c) return { actions: [], wakeAt: null, done: true };
   const actions = [];
@@ -49,7 +49,9 @@ export function nextActions({ slot, params, c, finding, review, closeCases = tru
       if (!court && s.status === S_COMMITTING && s.needed === 3 && key(s.drawn[2]) === ZERO) { actions.push({ action: 'redesignate', seat }); return; }
       const open = s.status === S_OPEN || (!court && s.status === S_COMMITTING && s.n_commits < s.needed);
       if (!open) return;
-      const at = B(s.drawn_slot) + d;
+      // FF-35: a seat taken in this phase moves on only after max(phase end, take + LATE_TAKE) (its clerk may still post)
+      let at = B(s.drawn_slot) + d;
+      if (key(s.taker) !== ZERO && B(s.taken_slot) >= B(s.drawn_slot) && B(s.taken_slot) + B(lateTake) > at) at = B(s.taken_slot) + B(lateTake);
       if (slot >= at) actions.push({ action: 'redesignate', seat }); else wake(at);
     });
   };
@@ -114,7 +116,7 @@ export class Crank {
    *           event, default 6), log, findingIdl?}
    */
   constructor(o) {
-    this.o = { pollMs: 2000, maxLamportsPerDay: 10_000_000, feeLamports: 5000, closeCases: true, maxAttempts: 6, ...o };
+    this.o = { pollMs: 2000, maxLamportsPerDay: 10_000_000, feeLamports: 5000, closeCases: true, maxAttempts: 6, lateTake: LATE_TAKE, ...o };
     this.conn = o.conn || new web3.Connection(o.rpc, { commitment: 'confirmed', wsEndpoint: o.wsRpc });
     this.fc = o.fc || new FindingChain({ conn: this.conn, ...(o.findingIdl ? { idl: o.findingIdl } : {}) });
     this.me = o.signer.publicKey;
@@ -131,7 +133,7 @@ export class Crank {
       onEvent: ev => this.onEvent(ev), onError: e => this.fail(e) });
   }
   fail(e) { this.stats.errors++; this.stats.last_error = scrub(e?.message || String(e)).slice(0, 300); }
-  status() { return { cranker: this.me.toBase58(), watching: this.cases.size, spent_today: this.spentToday(), limit_per_day: this.o.maxLamportsPerDay, ...this.stats, earned: this.stats.earned.toString() }; }
+  status() { return { cranker: this.me.toBase58(), watching: this.cases.size, events: this.follower.events, cursor: this.follower.cursor, spent_today: this.spentToday(), limit_per_day: this.o.maxLamportsPerDay, ...this.stats, earned: this.stats.earned.toString() }; }
   save() { fs.writeFileSync(this.casesFile, JSON.stringify([...this.cases.keys()])); }
   track(caseKey) {
     const k = key(caseKey);
@@ -184,7 +186,7 @@ export class Crank {
     const c = await this.fc.readCase(caseKey);
     const finding = c ? await this.fc.decoded('Finding', this.fc.findingPda(caseKey)) : null;
     const review = c && key(c.review) !== ZERO ? await this.fc.readReview(new PublicKey(c.review)) : null;
-    const r = nextActions({ slot, params, c, finding, review, closeCases: this.o.closeCases });
+    const r = nextActions({ slot, params, c, finding, review, closeCases: this.o.closeCases, lateTake: this.o.lateTake });
     if (r.done) { this.cases.delete(k); this.save(); return 0; }
     let sent = 0, waiting = false;
     for (const a of r.actions) {

@@ -9,7 +9,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export class Follower {
   /** @param o {fc (FindingChain), cursorFile, onEvent: async ({name, data}, {sig, slot}) => void, pollMs, txTries, txRetryMs, onError} */
   constructor(o) {
-    this.o = { pollMs: 2000, txTries: 10, txRetryMs: 300, onError: () => {}, ...o };
+    // options left undefined keep their defaults (a spread would overwrite them with undefined)
+    this.o = { pollMs: 2000, txTries: 10, txRetryMs: 300, onError: () => {}, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) };
     this.fc = o.fc; this.conn = o.fc.conn;
     this.cursor = null; this.events = 0; this.seen = new Set();
     try { this.cursor = JSON.parse(fs.readFileSync(o.cursorFile, 'utf8')).cursor; } catch { /* first run */ }

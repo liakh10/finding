@@ -48,6 +48,13 @@ test('nextActions: redesignate (A2-01): a seat still open after its phase, a cou
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [open(), seat({ status: 1 })] }) })), ['redesignate:0']);
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [open(), open({ drawn_slot: 800n, phase: 1 })] }) })), ['redesignate:0'], 'each seat by its own phase clock');
   assert.deepEqual(act(nextActions({ slot: 1601, params, c: c({ seats: [open(), seat({ status: 1 })] }) })), ['tally'], 'past the window: no redesignate, the tally');
+  // FF-35: a seat taken late in its phase moves on only after take + LATE_TAKE (792 at launch), not at the phase end
+  const taken = open({ taker: newKey().toBase58(), taken_slot: 800n });
+  r = nextActions({ slot: 854, params, c: c({ seats: [taken] }) });
+  assert.deepEqual([act(r), r.wakeAt], [[], 1592n]);
+  assert.deepEqual(act(nextActions({ slot: 1592, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) })), ['redesignate:0']);
+  assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [taken] }), lateTake: 24 })), ['redesignate:0'], 'the quick build\'s LATE_TAKE');
+  assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [open({ taker: newKey().toBase58(), taken_slot: 50n })] }) })), ['redesignate:0'], 'a take from an earlier phase does not delay');
   // attested: one commit of two after the phase → a new pair; both committed → never redesignated (reveals are awaited)
   const oneOfTwo = open({ status: 5, n_commits: 1, needed: 2, commit_end_slot: 1600n });
   assert.deepEqual(act(nextActions({ slot: 900, params, c: c({ mode: 2, seats: [oneOfTwo] }) })), ['redesignate:0']);
@@ -163,7 +170,7 @@ test('the daemon: each due crank once, with the program\'s accounts; refusals ba
   assert.ok(keysOf(again.sent[1]).includes(reviewer.toBase58()));
   // 6b. redesignate: the roll pages, and the phase taker's Clerk account (it pays its miss, A2-02); the review account for a court seat
   const taker = newKey();
-  put(baseCase({ assigned_slot: 104n, designated_slots: 750n, seats: [seat({ drawn_slot: 104n, taker: taker.toBase58(), taken_slot: 200n })] }));
+  put(baseCase({ assigned_slot: 104n, designated_slots: 750n, seats: [seat({ drawn_slot: 104n, taker: taker.toBase58(), taken_slot: 105n })] }));
   await again.c.onEvent({ name: 'SeatTaken', data: { case: caseKey.toBase58() } });
   await again.c.tick(900);
   assert.equal(again.sent.length, 3);
@@ -175,4 +182,14 @@ test('the daemon: each due crank once, with the program\'s accounts; refusals ba
   await again.c.onEvent({ name: 'CaseClosed', data: { case: caseKey.toBase58() } });
   assert.equal(again.c.cases.size, 0);
   await again.rpc.close();
+});
+
+test('the follower keeps its defaults when options are passed as undefined (the crank passes its own)', async () => {
+  const { Follower } = await import('../lib/follow.mjs');
+  const f = new Follower({ fc: { conn: {}, program: null }, cursorFile: path.join(os.tmpdir(), `fof-cur-${Date.now()}.json`), onEvent: async () => {}, txTries: undefined, txRetryMs: undefined, pollMs: undefined });
+  assert.equal(f.o.txTries, 10); assert.equal(f.o.txRetryMs, 300); assert.equal(f.o.pollMs, 2000);
+  // and a crank built without them reads transactions (txTries > 0)
+  const { c, rpc } = await crankOn(new Map());
+  assert.ok(c.follower.o.txTries > 0);
+  await rpc.close();
 });
