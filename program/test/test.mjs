@@ -783,6 +783,7 @@ section('redesignate (A2-02: a take is a commitment)');
   await waitSlots(3); await assignNow(ck);
   await ensureSeat(ck, 0); // an eligible designee (a clerk proven above is out)
   let c = await fof.fetch('case', ck);
+  const ph0 = c.seats[0].phase;
   const holder = byKey.get(c.seats[0].drawn[0].toBase58());
   await send(holder, [await m.takeSeat(0, [...H('held')]).accountsPartial({ key: holder.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(holder.publicKey), take: K.take(ck, 0, holder.publicKey) }).instruction()], 'take and hold');
   const rdIx = async () => m.redesignate(0, await fof.redesignateBound(ck, 0)).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, reviewFund: K.reviewFund, slotHashes: K.slotHashes }).remainingAccounts([pages[0], { pubkey: K.clerk(holder.publicKey), isWritable: true, isSigner: false }]).instruction();
@@ -793,7 +794,7 @@ section('redesignate (A2-02: a take is a commitment)');
   c = await fof.fetch('case', ck);
   const k1 = await fof.fetch('clerk', K.clerk(holder.publicKey));
   const miss = F.missSlash({ bond: BigInt(k0.bond.toString()), miss_bps: 1000 });
-  ok(c.seats[0].phase === 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - miss && (await lam(K.reviewFund)) - fb === miss, `redesignate: the next phase's clerk fixed on chain; the clerk that took the seat and posted nothing paid ${miss} (miss_bps, A2-02)`);
+  ok(c.seats[0].phase === ph0 + 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - miss && (await lam(K.reviewFund)) - fb === miss, `redesignate: the next phase's clerk fixed on chain; the clerk that took the seat and posted nothing paid ${miss} (miss_bps, A2-02)`);
 }
 
 section('withholding and refunds');
