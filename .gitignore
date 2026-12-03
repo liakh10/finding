@@ -11,3 +11,4 @@ test-ledger/
 .run/
 .data/
 /public/
+.env*
