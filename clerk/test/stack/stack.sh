@@ -61,7 +61,8 @@ echo "apostille.so sha256 $(shasum -a 256 $run/apostille.so | cut -c1-16)… fro
 apid=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$run/apostille.json','utf8')).address)")
 progs=(--upgradeable-program $apid $run/apostille.so $run/authority.json)
 # the finding program, when built (its program id from its keypair or IDL)
-fso=${FOF_FINDING_SO:-$repo/program/target/deploy/finding.so}
+# the quick build (slot floors of 2, program/test/build.sh) so every window runs in seconds; never the launch build here
+fso=${FOF_FINDING_SO:-$repo/program/target/quick/finding.so}
 if [[ -f $fso ]]; then
   fidl=${FOF_FINDING_IDL:-$repo/program/idl/finding.json}
   fid=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$fidl','utf8')).address)}catch{}")
@@ -71,7 +72,7 @@ if [[ -f $fso ]]; then
     progs+=(--upgradeable-program $fid $run/finding.so $run/authority.json)
     echo "finding.so sha256 $(shasum -a 256 $run/finding.so | cut -c1-16)… id $fid" >> $run/pins.txt
     # the example consumer, when built
-    for ex in $repo/program/target/deploy/*.so; do
+    for ex in ${fso:h}/*.so; do
       nm=${${ex:t}%.so}; [[ $nm == finding ]] && continue
       kp=$repo/program/target/deploy/$nm-keypair.json; [[ -f $kp ]] || continue
       cp $ex $run/$nm.so; progs+=(--bpf-program $(solana-keygen pubkey $kp) $run/$nm.so)
