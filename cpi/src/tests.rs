@@ -165,3 +165,17 @@ fn finding_layout_matches_idl() {
     let disc = v["accounts"].as_array().unwrap().iter().find(|x| x["name"] == "Finding").unwrap()["discriminator"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect::<Vec<u8>>();
     assert_eq!(disc, FINDING_DISCRIMINATOR);
 }
+
+/// The per-case callback authority matches the IDL's seeds for `callback.authority` (A2-09).
+#[test]
+fn callback_authority_seeds() {
+    let idl = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../program/idl/finding.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&idl).unwrap();
+    let cb = v["instructions"].as_array().unwrap().iter().find(|x| x["name"] == "callback").unwrap();
+    let auth = cb["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "authority").unwrap();
+    let seeds = auth["pda"]["seeds"].as_array().unwrap();
+    assert_eq!(seeds[0]["value"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect::<Vec<u8>>(), b"callback");
+    assert_eq!(seeds[1]["path"], "case");
+    let case = Pubkey::new_from_array([5u8; 32]);
+    assert_ne!(callback_authority(&case), callback_authority(&Pubkey::new_from_array([6u8; 32])));
+}

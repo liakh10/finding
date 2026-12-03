@@ -1,2 +1,2 @@
-export declare const APOSTILLE_SDK_PIN = "eb1b640d2f330352f8cc8483bc38155ce50ebc37";
-export declare const APOSTILLE_SDK_FILES = 16;
+export declare const APOSTILLE_SDK_PIN = "ede7d5d40614b81581ad520e880bd0ae9e18df55";
+export declare const APOSTILLE_SDK_FILES = 18;

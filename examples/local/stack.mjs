@@ -73,7 +73,7 @@ export async function setup(rpc) {
     const [tr] = await sdk.poolAddress(2);
     await send(rpc, k.admin, [await sdk.buildIx("init_config", { accounts: { admin: k.admin.publicKey, review_fund: rf, treasury: tr, program_data: programData }, args: { apostille_program: sdk.APOSTILLE_PROGRAM_ID, domain: sdk.decodeBase58(genesis) } })]);
     const cfg = await sdk.readAs(rpc, "Config", config);
-    const params = { ...cfg.params, notice_delay: 2n, designated_slots: 8n, reveal_slots: 30n, min_answer_slots: 40n, exit_slots: 2n };
+    const params = { ...cfg.params, notice_delay: 2n, designated_slots: 60n, reveal_slots: 30n, min_answer_slots: 120n, exit_slots: 2n };
     await send(rpc, k.admin, [await sdk.buildIx("set_params", { accounts: { admin: k.admin.publicKey }, args: { params } })]);
   }
   const [roll] = await sdk.rollAddress(PROVIDER, 0);
@@ -110,7 +110,7 @@ export async function setup(rpc) {
   // two clerks with the attested bond, on provider 1's roll
   for (const c of [k.clerkA, k.clerkB]) {
     const [clerk] = await sdk.clerkAddress(c.publicKey);
-    if (!(await sdk.getAccount(rpc, clerk))) await send(rpc, c, [await sdk.buildIx("register_clerk", { accounts: { key: c.publicKey, clerk }, args: { owner: c.publicKey, bond: 600_000_000n, region: 0 } })]);
+    if (!(await sdk.getAccount(rpc, clerk))) await send(rpc, c, [await sdk.buildIx("register_clerk", { accounts: { key: c.publicKey, owner_account: c.publicKey, clerk }, args: { owner: c.publicKey, bond: 600_000_000n, region: 0 } })]);
     const cd = await sdk.readAs(rpc, "Clerk", clerk);
     if (!((BigInt(cd.caps) >> BigInt(PROVIDER)) & 1n)) {
       const ix = await sdk.buildIx("set_cap", { accounts: { key: c.publicKey, clerk }, args: { provider: PROVIDER, on: true } });
@@ -127,7 +127,7 @@ export async function setup(rpc) {
  */
 export async function runCase(rpc, ctx, { text, votes = [0, 0, 0], standard = "clear", asker = ctx.asker, callback = null, payerSigner = null, onAsked = null } = {}) {
   const payer = payerSigner ?? asker;
-  const prepared = await sdk.stateCaseTxs({ rpc, payer: payer.publicKey, asker: asker.publicKey, text, bench: BENCH_ATTESTED, standard, answer_slots: 40, review_slots: 0, callback });
+  const prepared = await sdk.stateCaseTxs({ rpc, payer: payer.publicKey, asker: asker.publicKey, text, bench: BENCH_ATTESTED, standard, answer_slots: 120, review_slots: 0, callback });
   for (const b64 of prepared.transactions) {
     const p = sdk.parseTransaction(sdk.fromBase64(b64));
     const sigs = [];

@@ -185,6 +185,12 @@ pub fn finding_address(case: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[FINDING_SEED, case.as_ref()], &ID)
 }
 
+/// The finding program's callback authority for one case (A2-09): `["callback", case]`. A consumer's `on_finding` checks that its
+/// signer is exactly this address for the case it expects.
+pub fn callback_authority(case: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"callback", case.as_ref()], &ID).0
+}
+
 /// The Case PDA: `["case", asker, u64 nonce]`.
 pub fn case_address(asker: &Pubkey, nonce: u64) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[CASE_SEED, asker.as_ref(), &nonce.to_le_bytes()], &ID)
