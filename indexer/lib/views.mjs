@@ -1,6 +1,24 @@
 /* CONTRACT §8 `/state/*` views: pure functions of the state file, so api/v1 can import them instead of calling the port. */
 import { findingStatus, stats, letter, GRADE } from './fold.mjs';
 import { census } from './census.mjs';
+import { sha256 } from './bytes.mjs';
+
+/** the model's reasons from the canonical response bytes: the reply text after the template's locator up to its closing quote, kept
+    only when sha256(those escaped bytes) is the seat's reasons_hash (the program's own check), then read as the reply JSON */
+export function reasonsFrom(responseB64, locator, reasonsHashHex) {
+  if (!responseB64 || !locator || !reasonsHashHex) return null;
+  const r = Buffer.from(responseB64, 'base64');
+  const open = Buffer.concat([Buffer.from(locator, 'utf8'), Buffer.from('{\\"finding\\":\\"', 'utf8')]);
+  const at = r.indexOf(open);
+  if (at < 0) return null;
+  const start = at + Buffer.from(locator, 'utf8').length;
+  let end = -1;
+  for (let i = start; i < r.length; i++) { if (r[i] !== 0x22) continue; let k = 0; while (r[i - 1 - k] === 0x5c) k++; if (k % 2 === 0) { end = i; break; } }
+  if (end < 0) return null;
+  const text = r.subarray(start, end);
+  if (Buffer.from(sha256(text)).toString('hex') !== reasonsHashHex) return null;
+  try { const reply = JSON.parse(JSON.parse(`"${text.toString('utf8')}"`)); return typeof reply.reasons === 'string' ? reply.reasons : null; } catch { return null; }
+}
 
 const head = s => s.head_slot ?? s.slot;
 const cut = (t, n) => { if (t === null || t === undefined) return null; const b = Buffer.from(t, 'utf8'); if (b.length <= n) return t; let s = b.subarray(0, n).toString('utf8'); return s.replace(/�$/, '') + '…'; };
@@ -43,7 +61,7 @@ function seatView(s, seat) {
   };
 }
 
-export function caseView(s, key) {
+export function caseView(s, key, answers = null) {
   const c = s.cases[key];
   if (!c) return null;
   const st = findingStatus(c, head(s));
@@ -51,10 +69,16 @@ export function caseView(s, key) {
   return {
     ...c, events, status_now: st ?? (c.closed ? 'closed' : c.status),
     bench: s.benches[c.bench_id] ?? null,
-    seats: c.seats.map(x => seatView(s, x)),
-    review: c.review ? { ...c.review, seats: c.review.seats.map(x => seatView(s, x)) } : null,
+    seats: c.seats.map(x => withReasons(s, seatView(s, x), answers?.[String(x.seat)])),
+    review: c.review ? { ...c.review, seats: c.review.seats.map(x => withReasons(s, seatView(s, x), answers?.[String(16 + x.seat)])) } : null,
     finding: c.finding ? { ...c.finding, status_now: st, letter: letter(c.finding.option), label: c.text?.options?.[c.finding.option] ?? null } : null,
   };
+}
+
+function withReasons(s, v, a) {
+  if (!a || v.status !== 'sealed') return v;
+  const t = s.templates[v.template];
+  return { ...v, reasons: reasonsFrom(a.response_b64, t?.locator, v.reasons_hash) };
 }
 
 export function findingView(s, key) {

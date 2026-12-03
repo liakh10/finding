@@ -35,6 +35,8 @@ const { Indexer } = await import(path.join(repo, 'indexer/lib/indexer.mjs'));
 const { Rpc } = await import(path.join(repo, 'indexer/lib/rpc.mjs'));
 const { stats } = await import(path.join(repo, 'indexer/lib/fold.mjs'));
 const { census } = await import(path.join(repo, 'indexer/lib/census.mjs'));
+const V = await import(path.join(repo, 'indexer/lib/views.mjs'));
+const { answers: answersOf } = await import(path.join(repo, 'indexer/lib/server.mjs'));
 const { ReceiptIndex } = await import(path.join(repo, 'watch/lib/receipts.mjs'));
 const { ApostilleReader } = await import(path.join(repo, 'watch/lib/apostille-chain.mjs'));
 const { hunt } = await import(path.join(repo, 'watch/lib/hunter.mjs'));
@@ -332,13 +334,21 @@ await ixr.poll();
 await ixr.refresh({ all: true });
 ixr.save();
 const st = ixr.state;
-report.indexer = { chain_match: st.chain_match, mismatches: st.mismatches, compared: st.compared, stats: stats(st), events: st.n, cases: Object.keys(st.cases).length };
+// the case pages: every sealed seat of this run shows the model's reasons, decoded from the posted bytes and checked against reasons_hash
+let sealedSeats = 0, withReasons = 0;
+for (const c of asked) {
+  const v = V.caseView(st, c.caseKey.toBase58(), answersOf(path.join(path.dirname(stateFile), 'answers'), c.caseKey.toBase58()));
+  for (const x of [...v.seats, ...(v.review?.seats || [])]) if (x.status === 'sealed') { sealedSeats++; if (x.reasons) withReasons++; }
+}
+report.reasons = { sealed_seats: sealedSeats, with_reasons: withReasons };
+say(`case pages: ${withReasons}/${sealedSeats} sealed seats show their reasons`);
+report.indexer = { chain_match: st.chain_match, mismatches: st.mismatches, compared: st.compared, stats: ixr.stats(), events: st.n, cases: Object.keys(st.cases).length };
 report.census = census(st);
 report.seats = results;
 report.finished = new Date().toISOString();
 fs.writeFileSync(path.join(run, 'e2e-report.json'), JSON.stringify(report, (k, v) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v), 1));
 say(`indexer: chain_match ${st.chain_match}, ${st.n} events, ${Object.keys(st.cases).length} cases, compared ${JSON.stringify(st.compared)}`);
 if (!st.chain_match) say(`mismatches: ${JSON.stringify(st.mismatches.slice(0, 5))}`);
-const ok = st.chain_match && (report.hunter.proven?.length || 0) >= 1 && st.counters.cheats >= 1;
+const ok = st.chain_match && (report.hunter.proven?.length || 0) >= 1 && st.counters.cheats >= 1 && (VERIFY_ONLY || (sealedSeats > 0 && withReasons === sealedSeats));
 say(ok ? 'E2E PASS' : 'E2E FAIL');
 process.exit(ok ? 0 : 1);

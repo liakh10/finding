@@ -39,7 +39,7 @@ export function route(s, method, url, { answersDir = null, huntFile = null } = {
   if (p === '/state/health') return [200, V.health(s)];
   if (p === '/state/stats') return [200, V.statsView(s)];
   if (p === '/state/cases') return [200, V.cases(s, q)];
-  if ((m = /^\/state\/cases\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(p))) { if (!isKey(m[1])) return [400, { error: 'bad key' }]; const v = V.caseView(s, m[1]); if (!v) return [404, { error: 'unknown case' }]; const hm = huntMarks(huntFile); if (hm) { v.seats.forEach(x => { if (hm[`${m[1]}/${x.seat}`]) x.redraws = hm[`${m[1]}/${x.seat}`]; }); v.review?.seats.forEach(x => { if (hm[`${m[1]}/${16 + x.seat}`]) x.redraws = hm[`${m[1]}/${16 + x.seat}`]; }); } return [200, v]; }
+  if ((m = /^\/state\/cases\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(p))) { if (!isKey(m[1])) return [400, { error: 'bad key' }]; const v = V.caseView(s, m[1], answers(answersDir, m[1])); if (!v) return [404, { error: 'unknown case' }]; const hm = huntMarks(huntFile); if (hm) { v.seats.forEach(x => { if (hm[`${m[1]}/${x.seat}`]) x.redraws = hm[`${m[1]}/${x.seat}`]; }); v.review?.seats.forEach(x => { if (hm[`${m[1]}/${16 + x.seat}`]) x.redraws = hm[`${m[1]}/${16 + x.seat}`]; }); } return [200, v]; }
   if ((m = /^\/state\/cases\/([1-9A-HJ-NP-Za-km-z]{32,44})\/answers$/.exec(p))) { if (!s.cases[m[1]]) return [404, { error: 'unknown case' }]; return [200, { case: m[1], seats: answers(answersDir, m[1]) || {} }]; }
   if ((m = /^\/state\/findings\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(p))) { const v = V.findingView(s, m[1]); return v ? [200, v] : [404, { error: 'no finding for this case' }]; }
   if (p === '/state/clerks') return [200, { rows: V.clerks(s) }];

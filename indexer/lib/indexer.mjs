@@ -282,6 +282,12 @@ export class Indexer {
     const rCases = cases.filter(c => c.review?.review);
     const reviewInfos = await this.rpc.accounts(rCases.map(c => c.review.review));
     rCases.forEach((c, i) => compareReview(cmp, st, c, this.decodeAs('Review', reviewInfos[i])));
+    // template bytes the views need (locator for reasons), read once per template by address
+    const tKeys = Object.keys(st.templates).filter(k => st.templates[k].locator === undefined);
+    if (tKeys.length && this.coder.accounts.has('Template')) {
+      const tInfos = await this.rpc.accounts(tKeys);
+      tKeys.forEach((k, i) => { const t = this.decodeAs('Template', tInfos[i]); if (!t) return; const str = v => (v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : typeof v === 'string' ? v : null); Object.assign(st.templates[k], { locator: str(t.locator), stop_ok: str(t.stop_ok), close: str(t.close) }); });
+    }
     const clerkKeys = all ? Object.keys(st.clerks) : [...(this.touched?.clerks || [])].filter(k => st.clerks[k]);
     const clerkInfos = await this.rpc.accounts(clerkKeys.map(k => this.pda('clerk', k)));
     clerkKeys.forEach((k, i) => compareClerk(cmp, st, st.clerks[k], this.decodeAs('Clerk', clerkInfos[i])));

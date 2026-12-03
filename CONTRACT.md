@@ -236,69 +236,52 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   deposits + Σ bonds − Σ (crank pay + refunds + claims + exits + payouts + withdrawals); every account holds rent + its tracked balance.
 2026-12-03 · program · fixed with the suite.
 
-## §8 Events, indexer state, no account scans, clerk event feed (draft, verifier)
-**How events travel.** Anchor events, either `emit!` ("Program data: <base64>" in the `finding` program's own log frame) or
-`emit_cpi!` (self-CPI inner instruction: `sha256("anchor:event")[0..8]` then the event). The indexer reads both, and only events
-emitted by the `finding` program id itself (a frame of Apostille's `verify` CPI is never read as ours). Recommended: `emit_cpi!` in
-`post_sealed_answer` and `prove_cherry_pick` (Apostille's CPI logs plus ours must never hit the 10 KB log cap and drop an event).
-Field names below are the IDL names; the IDL wins on types; the program agent may add fields (never remove without a BOARD line).
-Every crank event carries `cranker: Pubkey, crank_fee: u64`. Option `255` = none. `court: bool` = a Full Court (review) seat.
+## §8 Events, indexer state, no account scans, clerk event feed (verifier; on the committed IDL)
+**How events travel.** Anchor events, `emit!` ("Program data: <base64>" in the `finding` program's own log frame) or `emit_cpi!`
+(a self-CPI inner instruction whose data is Anchor's EVENT_IX_TAG **little-endian** = `e4 45 a5 2e 51 cb 9a 1d` = sha256("anchor:event")[0..8]
+reversed, then the event). The indexer reads both, only from the `finding` program id itself (a frame of Apostille's `verify` CPI, or of a
+consumer, is never read as ours). The program uses `emit_cpi!` for `SealedAnswerPosted`, `SeatPaid`, `CherryPickProven`.
+**The events are the IDL's** (`program/idl/finding.json`, 36 events); the indexer's fold handles every one of them (`indexer/test/idl-sync`
+fails otherwise). Codes: seat codes 0..8 bench, 16..24 Full Court; seat/finding grade 0 attested, 1 sealed B, 2 sealed A, 3 sealed A+;
+standard 0 balance, 1 clear, 2 beyond; finding status 1 provisional, 2 final, 3 overturned, 4 no_finding; option 255 none; seat status
+(accounts) 0 open, 1 sealed, 2 attested, 3 empty, 4 void, 5 committing; `Refunded.reason` 1 unanswered seats, 2 cherry-pick clawback,
+3 review deposit, 4 finding bond, 5 wind-down.
+What the indexer takes from where:
+| fact | source |
+|---|---|
+| docket, seats, votes, receipts (notary, batch_seq, leaf_index, leaf, before_slot, salt, request/response commits), reasons_hash | `CaseAsked`, `SeatsAssigned`, `SeatTaken`, `SealedAnswerPosted`, attested events |
+| case text (question, options, record) | `write_record` instruction data in the program's history, kept only when it hashes to `record_hash`; else the `Record` account by address (hand layout FOFREC01) |
+| a seat's receipt bytes, proof and canonical response (for bundles and `reasons`) | `write_answer` instruction data (payload offsets), attached at `post_sealed_answer` |
+| SOL paid to clerks | `SeatPaid` (+ the upheld stake share of `ReviewTallied.stake_to_clerks`, split evenly over the bench's voting clerks) |
+| cherry picks and redraws | `CherryPickProven.slashed` (true: cheat, slash; false: redraw, vote void, no slash); `SeatVoided` (faulted notary) |
+| finding changes | `CaseTallied`; `FindingRetallied` (a void seat re-tallies a provisional finding); `ReviewTallied` (overturned, or final at once) |
+| programs that cite | `Cited` with `cpi: true` only (FF-19), distinct (program, case) |
+Finality is derived: a `provisional` finding with no open review is `final` once the slot ≥ `final_after_slot`.
 
-| # | event | fields | the indexer uses it for |
-|---|---|---|---|
-| 1 | `ConfigInitialized` | admin, treasury, apostille_program, root_mint | state root, program id check |
-| 2 | `ParamsSet` / `PausedSet` | by / flags u8 | re-read `Config` by address |
-| 3 | `TemplateProposed` | template, hash [32], provider_id u16, endpoint_id u16, model String, max_tokens u32, active_after_slot u64 | templates, notice history |
-| 4 | `TemplateActivated` / `TemplateRetired` | template | status |
-| 5 | `BenchProposed` | bench_id u16, name String, templates Vec<Pubkey>, weights Vec<u16>, seat_fees Vec<u64>, min_grade u8, mode u8, min_seats u8, review_bench u16, active_after_slot u64 | benches, notice history |
-| 6 | `BenchActivated` / `BenchRetired` | bench_id | status |
-| 7 | `TreasuryWithdrawn` | to, amount | money trail |
-| 8 | `ClerkRegistered` | clerk, owner, bond, caps u64, region? (optional u16) | clerks, map |
-| 9 | `ClerkCapsSet` / `ClerkExitRequested` / `ClerkExited` / `ClerkClaimed` | clerk, caps / exit_after_slot / bond_returned / to, amount | clerk life, earnings |
-| 10 | `CaseAsked` | case, asker, payer, nonce u64, record, record_hash [32], bench_id, standard u8, n_options u8, seats u8, mode u8, answer_end_slot u64, review_slots u64, seat_fees u64, court_fee u64, fee_exempt bool, callback Option<Pubkey> | docket row; question/options/record text read once from `Record` by address |
-| 11 | `SeatsAssigned` | case, court, clerks Vec<Pubkey> (designated per seat; default key when the roll is empty), designated_until_slot u64, cranker, crank_fee | seats, latency start |
-| 12 | `SealedAnswerPosted` | case, seat u8, court, clerk, designated bool, template, option u8, grade u8, notary, batch_seq u64, leaf_index u32, leaf [32], before_slot u64, witnessed bool, request_commit [32], response_commit [32], model_reported_hash [32], reasons_hash [32], usage_in u32, usage_out u32 | seat vote, receipt link, census, **the cherry-pick hunter's key** (request_commit + notary + position) |
-| 13 | `AttestedClerkDrawn` | case, seat, court, clerk, third bool | attested seats |
-| 14 | `AttestedCommitted` / `AttestedRevealed` | case, seat, court, clerk, commit [32] / option, reasons_hash [32] | attested seats |
-| 15 | `AttestedSettled` | case, seat, court, outcome u8 (0 voted, 1 split → third drawn, 2 void), option, missed Vec<Pubkey>, to_fund u64, cranker, crank_fee | attested result, misses |
-| 16 | `CherryPickProven` | case, seat, court, clerk, prover, counted_leaf [32], earlier_leaf [32], earlier_notary, earlier_batch_seq u64, earlier_leaf_index u32, to_prover u64, to_fund u64 | seat void, cheats, hunter confirmation |
-| 17 | `SeatPaid` | case, seat, court, clerk, amount | **SOL paid to clerks** (the only source of that counter) |
-| 18 | `CaseTallied` | case, finding, option u8, status u8 (provisional / final / no_finding), standard, weights [u32; 6], seated_weight u32, answered u8, lowest_grade u8, provisional_slot u64, final_after_slot u64, refunded u64, to_review_fund u64, to_treasury u64, cranker, crank_fee | the Finding, counters |
-| 19 | `CallbackFired` | case, program, ok bool, cranker, crank_fee | docket |
-| 20 | `Refunded` | case, to, amount, reason u8 (1 unanswered seats, 2 expired, 3 review deposit), cranker, crank_fee | money trail |
-| 21 | `ReviewRequested` | case, review, reviewer, deposit, stake, court_bench u16, seats u8, answer_end_slot | reviews |
-| 22 | `ReviewTallied` | case, review, original_option, court_option, overturned bool, status u8, weights [u32; 6], reward, stake_to_clerks, stake_to_fund, refund_to_reviewer, cranker, crank_fee | overturns, Review Fund paid |
-| 23 | `Cited` | case, finding, by (calling program id, or the signer when called top level), status u8 | programs that cite |
-| 24 | `CaseClosed` | case, rent_to | archive (the indexer keeps the case) |
-Finality is derived, not emitted: a `provisional` finding with no open review is `final` once the indexer's slot ≥ `final_after_slot`.
+**Indexer.** `getSignaturesForAddress(program)` (paged, cursor = the last folded signature, `confirmed`), `getTransaction` with
+`maxSupportedTransactionVersion: 1`; a transaction not visible yet stops the poll there. Then **by address only**
+(`getMultipleAccounts`): `Config`, the two `Pool`s (`["pool", 1]` Review Fund, `["pool", 2]` treasury: balance above rent, inflow,
+outflow), every touched `Case`, `Finding`, `Clerk` (`["clerk", key]`), `Review`, `Record`. No `getProgramAccounts`, no token scans.
+Each refresh compares the fold with the accounts: Config counters (cases, findings, no_findings, seats sealed A/B, attested, void,
+lamports_to_clerks, reviews, overturned, cites, cheats, misses, review_fund_paid), per case asker/bench/record_hash/finding_bond and per
+seat status/option/clerk/request_commit, per finding option/status/final_after_slot, per review reviewer/seats/overturned, per clerk
+answered/cheats/caps/misses/earned. `chain_match`, `mismatches[]`, and `compared` (how many of each were checked). State:
+`indexer/.data/state.json` (atomic), answers in `indexer/.data/answers/<case>.json`; served read-only on `127.0.0.1:5955`.
 
-**Indexer.** Follows `getSignaturesForAddress(program)` (paged, cursor = last folded signature, `confirmed`), `getTransaction` with
-`maxSupportedTransactionVersion: 1`, folds events in slot order, then refreshes **by address** (`getMultipleAccountsInfo`) only the
-accounts the events named: `Config`, pools, each touched `Case`, `Finding`, `Clerk`, `Review`, `Record` (once, for the text). No
-`getProgramAccounts`, no token scans. State is written atomically to `indexer/.data/state.json` (tmp + rename) and served read-only on
-`127.0.0.1:5955` as `/state/*` (api/v1 reads the file or the port; the site never reads `/state/*` directly). Each refresh compares
-the folded state with the accounts (counters, escrow, votes, status, bonds); a mismatch sets `chain_match: false` and names it.
-
-**`/state/*` (JSON, bigints as decimal strings, keys base58, hashes hex):**
-- `GET /state/health` → `{cursor, slot, lag_slots, events, chain_match, mismatches[]}`
-- `GET /state/stats` → `{findings:{final, provisional, overturned, no_finding}, seats:{sealed_a, sealed_b, attested, void}, lamports_to_clerks,
-  reviews, overturned, cites, citing_programs, clerks_active, cheats, review_fund:{balance, paid}, cases}`
-- `GET /state/cases?status=&bench=&asker=&limit=&before=` → docket rows `{case, asker, bench_id, standard, question (first 140 bytes),
-  status, seats_answered, seats, option, ask_slot, last_slot}` newest first
-- `GET /state/cases/:case` → the case: Record text, options, seats (designated, answering clerk, template, model, option, grade, receipt
-  `{notary, batch_seq, leaf_index, leaf}`, reasons_hash, posted_slot, attested commits/reveals), finding, review, money, events
-- `GET /state/findings/:case` → `{case, finding, option, label, status, standard, weights, lowest_grade, final_after_slot, overturned_by?}`
-- `GET /state/clerks[/:clerk]` → bond, caps, answered, on_time, earned, cheats, misses, status
-- `GET /state/templates`, `GET /state/benches` → with `active_after_slot` and notice history
-- `GET /state/census` → sealed seats only: `pairs[{a, b, both, agree}]` by model string and by reported-version hash, `overturned_by_template`,
-  `no_finding_share`, `latency_by_provider` (slots from `SeatsAssigned` to the post: p50, p90), window `{from_slot, to_slot, seats}`
-- `GET /state/cites` → `{program, cites, last_slot}`
-- `GET /state/events?after=<n>&limit=` → the folded event feed `{n, sig, slot, name, data}`; the clerk may follow this instead of the RPC.
-2026-12-02 · verifier · first draft (event list, indexer rules, `/state/*`, port 5955).
-2026-12-02 · verifier · codes follow the program's BOARD line: seat codes 0..8 bench, 16..24 Full Court (the `court` flag is then
-optional; the indexer accepts either); seat/finding grade 0 attested, 1 sealed B, 2 sealed A, 3 sealed A+; standard 0/1/2; status
-1 provisional, 2 final, 3 overturned, 4 no_finding; option 255 none. Counters: sealed_a = grade ≥ 2, sealed_b = grade 1. The indexer
-also rebuilds each seat's answer bytes from the `write_answer_chunk` instructions in the program's history (for devx's bundle).
+**`/state/*`** (JSON; u64 as decimal strings, keys base58, hashes hex; `lib/views.mjs` exports each view as a pure function):
+`/state/health` `{program_id, cursor, slot, head_slot, lag_slots, events, chain_match, mismatches, compared}` ·
+`/state/stats` `{slot, cases, findings{final, provisional, overturned, no_finding}, seats{sealed_a, sealed_b, attested, void},
+lamports_to_clerks, reviews, overturned, cites, cites_distinct, citing_programs, clerks_active, cheats, misses, review_fund{balance,
+paid, received}, refunded, crank_paid}` · `/state/cases?status=&bench=&asker=&limit=&before=` docket rows `{case, asker, bench_id, bench,
+standard, question (≤ 140 bytes), status, seats_answered, seats, option, letter, ask_slot, last_slot, review}` and `next_before` ·
+`/state/cases/:case` (text, seats with model, letter, grade_name, receipt, salt, reasons_hash, `reasons` when the answer bytes are
+known and hash to reasons_hash, `redraws` from the hunter, takes, attested commits/reveals, cherry_pick; finding; review; money; events) ·
+`/state/cases/:case/answers` `{seats: {code: {receipt_hex, proof[], epoch_proof, response_b64, sig, clerk}}}` · `/state/findings/:case` ·
+`/state/clerks[/:clerk]` · `/state/templates` · `/state/benches` · `/state/census` (sealed seats only: pairs by model and by reported
+version, overturned_by_template, no_finding_share, latency_by_provider p50/p90 in slots from assignment to post, models; `?from_slot=&to_slot=`) ·
+`/state/cites` · `/state/events?after=<n>&limit=` (the feed; `gap: true` when `after` fell out of the kept window).
+2026-12-02 · verifier · first draft. 2026-12-03 · verifier · rewritten on the committed IDL (8b0ce70 → 10e19b7): event-cpi tag
+byte order, redraw proofs, FindingRetallied, SeatVoided, upheld stake shares, pools, compare list; checked live (watch/test/e2e).
 
 ## §11 Site: routes, what the site reads, design tokens (draft, site)
 **Routes** (static pages built by `site/build.mjs`, live parts as ES modules from `/ui`): `/` (the newest case settling, counters,

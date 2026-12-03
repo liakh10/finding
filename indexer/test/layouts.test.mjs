@@ -42,3 +42,14 @@ test('answer payload parses with and without an epoch hop', () => {
   assert.equal(b.epoch.batch_size, 7); assert.equal(b.epoch.posted_slot, 123456n); assert.equal(b.response.length, 0);
   assert.throws(() => parseAnswerPayload(p2.slice(0, 50)));
 });
+
+test('reasons come from the answer bytes only when they hash to reasons_hash', async () => {
+  const { reasonsFrom } = await import('../lib/views.mjs');
+  const reply = JSON.stringify({ finding: 'A', reasons: 'The email of 14 March attached the "final" report.' });
+  const escaped = JSON.stringify(reply).slice(1, -1);
+  const resp = `{"body":{"content":[{"text":"${escaped}","type":"text"}],"stop_reason":"end_turn"},"status":200,"v":1}`;
+  const h = Buffer.from(sha256(Buffer.from(escaped, 'utf8'))).toString('hex');
+  const b64 = Buffer.from(resp).toString('base64');
+  assert.equal(reasonsFrom(b64, '"content":[{"text":"', h), 'The email of 14 March attached the "final" report.');
+  assert.equal(reasonsFrom(b64, '"content":[{"text":"', '00'.repeat(32)), null);
+});
