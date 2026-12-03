@@ -38,3 +38,14 @@ ANTHROPIC_API_KEY_FILE=~/.config/anthropic/api_key node bin/watch.mjs rerun --no
 root, a streamed receipt slashable, published bytes deciding different vs same letter, an honest 529 retry skipped, repeats ignored,
 cross-notary, unposted batch pending, withheld data refused, another model never evidence, void seats not hunted), the ring parser and an epoch hop rebuilt from snapshots
 (batch leaf equal to the vendored Apostille reference), and the review watcher (sample, flags, daily budget stop).
+
+## Live end to end (`test/e2e/`)
+`ANTHROPIC_API_KEY_FILE=~/.config/anthropic/api_key zsh test/e2e/e2e.sh <seed> [cases]` starts a fresh local stack on the verifier's
+ports (`stack.sh`: validator 34899 with the quick `finding` build and Apostille's vendored quick build, the clerk's lab notary
+registered Grade A on this local chain, Apostille's gateway on 5956 in lab mode with the budget guard as `finding-verifier`), runs
+`run.mjs`, and stops the stack. `run.mjs`: governance (config, quick params, Haiku 5.5 templates, Bench of Three, Full Court of Five, an
+Anthropic roll, three clerks), N cases with real sealed seats (take_seat, the take gap, the notary call, the batch on chain, the post) or
+left empty, one case asked by the example consumer (its settle cites the finding by CPI), tallies, one review to the Full Court, and
+a drill: the designated clerk of one seat first calls streamed under its one commit, then posts a normal call. The hunter then finds the
+streamed receipt in the gateway's log store by itself and proves it on chain; the indexer folds the whole history and must end with
+`chain_match: true`, every sealed seat must show its reasons on the case page. Report: `<run>/e2e-report.json`. Local only.

@@ -4,6 +4,7 @@ Events of the `finding` program → state (cases, seats, findings, reviews, cler
 are CONTRACT §8. No dependencies; Node ≥ 20.
 
 ## What it does
+0. Reads the events and accounts of the committed IDL (`program/idl/finding.json`); CONTRACT §8 says which fact comes from where.
 1. Follows the program's own history: `getSignaturesForAddress(program)` (paged, cursor = the last folded signature, `confirmed`),
    then `getTransaction` with `maxSupportedTransactionVersion: 1`. A transaction that is not visible yet stops the poll there.
 2. Reads events in both Anchor forms: `emit!` ("Program data:" inside the finding program's own frame; a frame of Apostille's
@@ -28,5 +29,6 @@ node bin/indexer.mjs ... --apostille-log <dir or mirror URL>          # names re
 (nested frames, Apostille frames carrying our discriminator, event-cpi, failed transactions), a randomized world of 480 cases over
 four seeds (paging, restarts from the file, both event forms) that must end with `chain_match: true` and every counter equal, a
 tampered account caught and named, invisible transactions resumed, finality by slot, census consistency, and every `/state/*`
-route. Until the program commits `program/idl/finding.json`, the tests run on `test/fixtures/draft-idl.json` (the §8 draft events,
-made by `test/fixtures/make-draft-idl.mjs`).
+route. The fixture `test/fixtures/draft-idl.json` takes its events from the committed IDL (`make-draft-idl.mjs`), and
+`test/idl-sync.test.mjs` fails when the fold does not handle an IDL event. The live check against the real program is
+`../watch/test/e2e/` (fold equal to every account it names after real cases, reviews, cites and a proven cherry pick).
