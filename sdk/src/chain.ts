@@ -43,14 +43,15 @@ export const configAddress = (p?: AddressLike) => findProgramAddress([s("config"
 export const templateAddress = (hash: Uint8Array, p?: AddressLike) => findProgramAddress([s("template"), hash], pid(p));
 export const benchAddress = (id: number, p?: AddressLike) => findProgramAddress([s("bench"), u16le(id)], pid(p));
 export const clerkAddress = (key: AddressLike, p?: AddressLike) => findProgramAddress([s("clerk"), toAddressBytes(key)], pid(p));
-export const rollAddress = (provider: number, page = 0, p?: AddressLike) => findProgramAddress([s("roll"), u16le(provider), u16le(page)], pid(p));
+export const rollAddress = (provider: number, page = 0, p?: AddressLike) => findProgramAddress([s("roll"), u16le(provider), u16le(page)], pid(p)); // checked against the IDL seeds in tests
 export const recordAddress = (asker: AddressLike, nonce: bigint | number, p?: AddressLike) => findProgramAddress([s("record"), toAddressBytes(asker), u64le(BigInt(nonce))], pid(p));
 export const caseAddress = (asker: AddressLike, nonce: bigint | number, p?: AddressLike) => findProgramAddress([s("case"), toAddressBytes(asker), u64le(BigInt(nonce))], pid(p));
 export const findingAddress = (c: AddressLike, p?: AddressLike) => findProgramAddress([s("finding"), toAddressBytes(c)], pid(p));
-export const answerAddress = (c: AddressLike, seat: number, clerk: AddressLike, p?: AddressLike) => findProgramAddress([s("answer"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(clerk)], pid(p));
+export const answerAddress = (c: AddressLike, seat: number, owner: AddressLike, p?: AddressLike) => findProgramAddress([s("answer"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(owner)], pid(p));
 export const reviewAddress = (c: AddressLike, p?: AddressLike) => findProgramAddress([s("review"), toAddressBytes(c)], pid(p));
-export const reviewFundAddress = (p?: AddressLike) => findProgramAddress([s("review_fund")], pid(p));
-export const treasuryAddress = (p?: AddressLike) => findProgramAddress([s("treasury")], pid(p));
+export const reviewFundAddress = (p?: AddressLike) => findProgramAddress([s("pool"), Uint8Array.of(1)], pid(p));
+export const treasuryAddress = (p?: AddressLike) => findProgramAddress([s("pool"), Uint8Array.of(2)], pid(p));
+export const takeAddress = (c: AddressLike, seat: number, clerk: AddressLike, p?: AddressLike) => findProgramAddress([s("take"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(clerk)], pid(p));
 
 // ---------------------------------------------------------------- instructions from the IDL
 
@@ -117,7 +118,7 @@ export interface BuildArgs {
 /**
  * Build any instruction of the committed IDL by name. Accounts the caller does not pass are derived from the IDL (fixed addresses,
  * PDA seeds from consts, args, other accounts or decoded account fields), in a few passes so seeds that depend on other PDAs resolve.
- * A missing optional account is passed as the program id (Anchor convention).
+ * An optional account passed as `null` (or left out when its seeds cannot resolve) goes as the program id (Anchor convention).
  */
 export async function buildIx(name: string, a: BuildArgs = {}): Promise<Instruction> {
   const I = idl();
@@ -126,13 +127,17 @@ export async function buildIx(name: string, a: BuildArgs = {}): Promise<Instruct
   if (!def) throw new Error(`IDL has no instruction ${name}`);
   const items = flatAccounts(def.accounts);
   const acc: Record<string, AddressLike> = {};
-  for (const [k, v] of Object.entries(a.accounts ?? {})) if (v !== undefined && v !== null) acc[k] = v;
+  const absent = new Set<string>();
+  for (const [k, v] of Object.entries(a.accounts ?? {})) {
+    if (v === null) absent.add(k);
+    else if (v !== undefined) acc[k] = v;
+  }
   const args = a.args ?? {};
   const data = a.data ?? {};
   for (let pass = 0; pass < 4; pass++) {
     let progress = false;
     for (const it of items) {
-      if (acc[it.name] !== undefined) continue;
+      if (acc[it.name] !== undefined || absent.has(it.name)) continue;
       if (it.address) {
         acc[it.name] = it.address;
         progress = true;
@@ -153,6 +158,7 @@ export async function buildIx(name: string, a: BuildArgs = {}): Promise<Instruct
     if (!progress) break;
   }
   const keys = items.map((it) => {
+    if (absent.has(it.name) && !it.optional) throw new Error(`${name}: ${it.name} is not optional`);
     const v = acc[it.name] ?? (it.optional ? program : undefined);
     if (v === undefined) throw new Error(`${name}: missing account ${it.name}`);
     return { pubkey: toAddress(v), isSigner: !!it.signer, isWritable: !!it.writable };

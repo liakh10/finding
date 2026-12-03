@@ -28,14 +28,15 @@ export const configAddress = (p) => findProgramAddress([s("config")], pid(p));
 export const templateAddress = (hash, p) => findProgramAddress([s("template"), hash], pid(p));
 export const benchAddress = (id, p) => findProgramAddress([s("bench"), u16le(id)], pid(p));
 export const clerkAddress = (key, p) => findProgramAddress([s("clerk"), toAddressBytes(key)], pid(p));
-export const rollAddress = (provider, page = 0, p) => findProgramAddress([s("roll"), u16le(provider), u16le(page)], pid(p));
+export const rollAddress = (provider, page = 0, p) => findProgramAddress([s("roll"), u16le(provider), u16le(page)], pid(p)); // checked against the IDL seeds in tests
 export const recordAddress = (asker, nonce, p) => findProgramAddress([s("record"), toAddressBytes(asker), u64le(BigInt(nonce))], pid(p));
 export const caseAddress = (asker, nonce, p) => findProgramAddress([s("case"), toAddressBytes(asker), u64le(BigInt(nonce))], pid(p));
 export const findingAddress = (c, p) => findProgramAddress([s("finding"), toAddressBytes(c)], pid(p));
-export const answerAddress = (c, seat, clerk, p) => findProgramAddress([s("answer"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(clerk)], pid(p));
+export const answerAddress = (c, seat, owner, p) => findProgramAddress([s("answer"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(owner)], pid(p));
 export const reviewAddress = (c, p) => findProgramAddress([s("review"), toAddressBytes(c)], pid(p));
-export const reviewFundAddress = (p) => findProgramAddress([s("review_fund")], pid(p));
-export const treasuryAddress = (p) => findProgramAddress([s("treasury")], pid(p));
+export const reviewFundAddress = (p) => findProgramAddress([s("pool"), Uint8Array.of(1)], pid(p));
+export const treasuryAddress = (p) => findProgramAddress([s("pool"), Uint8Array.of(2)], pid(p));
+export const takeAddress = (c, seat, clerk, p) => findProgramAddress([s("take"), toAddressBytes(c), Uint8Array.of(seat), toAddressBytes(clerk)], pid(p));
 function flatAccounts(items) {
     return items.flatMap((a) => (a.accounts ? flatAccounts(a.accounts) : [a]));
 }
@@ -92,7 +93,7 @@ function seedBytes(def, seed, accounts, args, data) {
 /**
  * Build any instruction of the committed IDL by name. Accounts the caller does not pass are derived from the IDL (fixed addresses,
  * PDA seeds from consts, args, other accounts or decoded account fields), in a few passes so seeds that depend on other PDAs resolve.
- * A missing optional account is passed as the program id (Anchor convention).
+ * An optional account passed as `null` (or left out when its seeds cannot resolve) goes as the program id (Anchor convention).
  */
 export async function buildIx(name, a = {}) {
     const I = idl();
@@ -102,15 +103,19 @@ export async function buildIx(name, a = {}) {
         throw new Error(`IDL has no instruction ${name}`);
     const items = flatAccounts(def.accounts);
     const acc = {};
-    for (const [k, v] of Object.entries(a.accounts ?? {}))
-        if (v !== undefined && v !== null)
+    const absent = new Set();
+    for (const [k, v] of Object.entries(a.accounts ?? {})) {
+        if (v === null)
+            absent.add(k);
+        else if (v !== undefined)
             acc[k] = v;
+    }
     const args = a.args ?? {};
     const data = a.data ?? {};
     for (let pass = 0; pass < 4; pass++) {
         let progress = false;
         for (const it of items) {
-            if (acc[it.name] !== undefined)
+            if (acc[it.name] !== undefined || absent.has(it.name))
                 continue;
             if (it.address) {
                 acc[it.name] = it.address;
@@ -136,6 +141,8 @@ export async function buildIx(name, a = {}) {
             break;
     }
     const keys = items.map((it) => {
+        if (absent.has(it.name) && !it.optional)
+            throw new Error(`${name}: ${it.name} is not optional`);
         const v = acc[it.name] ?? (it.optional ? program : undefined);
         if (v === undefined)
             throw new Error(`${name}: missing account ${it.name}`);

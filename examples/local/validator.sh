@@ -30,8 +30,10 @@ case "$1" in
     take_lock
     args=(--rpc-port 36899 --faucet-port 37900 --gossip-port 36000 --dynamic-port-range 36100-36300 --ledger $LEDGER --reset --quiet
           --bpf-program $APOSTILLE_ID $ROOT/vendor/apostille/apostille-quick.so)
-    if [[ -f $ROOT/program/target/deploy/finding.so && -n "$FINDING_PROGRAM_ID" ]]; then args+=(--bpf-program $FINDING_PROGRAM_ID $ROOT/program/target/deploy/finding.so); fi
-    if [[ -f $ROOT/program/target/deploy/finding_consumer.so && -n "$FINDING_CONSUMER_ID" ]]; then args+=(--bpf-program $FINDING_CONSUMER_ID $ROOT/program/target/deploy/finding_consumer.so); fi
+    # the finding program (quick build) as upgradeable with the local admin as authority, so init_config can check it
+    if [[ -n "$FINDING_SO" && -n "$FINDING_ADMIN" ]]; then args+=(--upgradeable-program ${FINDING_PROGRAM_ID:-spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p} $FINDING_SO $FINDING_ADMIN); fi
+    # example programs: FINDING_EXAMPLES="ID1=path1.so ID2=path2.so"
+    for e in ${=FINDING_EXAMPLES}; do args+=(--bpf-program ${e%%=*} ${e#*=}); done
     solana-test-validator "${args[@]}" > $SCRATCH/validator.log 2>&1 &
     echo $! > $LOCK/pid
     for i in {1..60}; do

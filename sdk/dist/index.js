@@ -4,6 +4,7 @@ export * from "./chain.js";
 export * from "./verify.js";
 export * from "./client.js";
 export * from "./tx.js";
+export * from "./cases.js";
 export { FINDING_IDL } from "./idl/finding.js";
 /** Apostille's SDK (vendored at a pinned commit): receipts, bundles, offline and chain verification of the seals. */
 export * as apostille from "./apostille/index.js";

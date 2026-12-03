@@ -1,0 +1,24 @@
+[package]
+name = "finding-cpi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89.0"
+license = "Apache-2.0"
+description = "Read a Finding of Fact finding inside your Solana program (owner, discriminator, PDA, case and finality checked), and build the ask / cite / finding_of CPIs. Anchor and native; no Anchor dependency."
+keywords = ["solana", "oracle", "ai", "cpi", "finding"]
+
+[lib]
+name = "finding_cpi"
+
+[features]
+default = []
+
+[dependencies]
+solana-account-info = "3.2"
+solana-instruction = "3.5"
+solana-cpi = "3.1"
+solana-program-error = "3"
+solana-pubkey = { version = "3", features = ["curve25519"] }
+
+[dev-dependencies]
+serde_json = "1"

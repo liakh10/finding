@@ -1,0 +1,179 @@
+/**
+ * Stating a case and asking for a review, as transactions (CONTRACT §2, §3, §9): the Record account (`create_record` sized for the
+ * Record bytes and the escaped prompt, `grow_record` past 10,240 bytes, `write_record` chunks), then `ask`. All instructions come
+ * from the committed IDL through `buildIx`; reads are by address. The x402 settle checks a payment carries exactly these
+ * instructions (signed by the payer) before it submits anything.
+ */
+import { buildIx, caseAddress, findingAddress, recordAddress, programId as idlProgramId, readAs, getSlot, type Instruction, SYSVAR_SLOT_HASHES } from "./chain.js";
+import { findProgramAddress } from "./apostille/pda.js";
+import { toAddress, type AddressLike } from "./apostille/base58.js";
+import { utf8, toBase64, fromBase64 } from "./apostille/bytes.js";
+import { assemblePrompt, encodeRecord, jsonEscape, validateCaseText, type CaseText } from "./bytes.js";
+import { caseFees, reviewDeposit, STANDARD, type Standard } from "./tally.js";
+import { compileMessage, serializeTransaction, latestBlockhash, parseTransaction, sameInstructions, setComputeUnitLimit, verifySignatures, sendAndConfirm, simulate } from "./tx.js";
+import type { Rpc } from "./apostille/chain.js";
+
+export const REC_HEAD = 156;
+export const MAX_ACCOUNT_GROWTH = 10_240;
+/** bytes of record data per write_record transaction (fits the 1,232-byte packet with one signer) */
+export const RECORD_CHUNK = 900;
+export const ASK_COMPUTE_UNITS = 1_000_000;
+
+export const poolAddress = (kind: 1 | 2, p?: AddressLike) => findProgramAddress([utf8("pool"), Uint8Array.of(kind)], p ? toAddress(p) : idlProgramId());
+export const POOL_REVIEW_FUND = 1 as const;
+export const POOL_TREASURY = 2 as const;
+
+export interface StateCaseInput {
+  /** the wallet that pays (and, unless `asker` is given, asks) */
+  payer: AddressLike;
+  /** the asker (a wallet, or a program's PDA when a program asks through invoke_signed); defaults to the payer */
+  asker?: AddressLike;
+  text: CaseText;
+  bench: number;
+  standard: Standard | number;
+  answer_slots?: number;
+  review_slots?: number;
+  nonce?: bigint | number | null;
+  callback?: { program: AddressLike; accounts: AddressLike[]; writable: number } | null;
+  /** the payer's root-coin token account, for the holder exemption (no scans) */
+  fee_token_account?: AddressLike | null;
+  programId?: AddressLike;
+}
+
+/** The Record and ask instructions, grouped per transaction, in order. Pure: no RPC. */
+export async function stateCaseInstructions(a: StateCaseInput & { nonce: bigint | number }) {
+  const problems = validateCaseText(a.text);
+  if (problems.length) throw new Error(problems.join("; "));
+  const programId = a.programId ? toAddress(a.programId) : idlProgramId();
+  const payer = toAddress(a.payer);
+  const asker = toAddress(a.asker ?? a.payer);
+  const nonce = BigInt(a.nonce);
+  const [record] = await recordAddress(asker, nonce, programId);
+  const [c] = await caseAddress(asker, nonce, programId);
+  const [finding] = await findingAddress(c, programId);
+  const raw = encodeRecord(a.text);
+  const promptLen = jsonEscape(assemblePrompt(c, a.text)).length;
+  const full = REC_HEAD + raw.length + promptLen;
+  const groups: Instruction[][] = [];
+  const first: Instruction[] = [await buildIx("create_record", { programId, accounts: { payer, asker, record }, args: { nonce, raw_len: raw.length, prompt_len: promptLen } })];
+  for (let size = Math.min(full, MAX_ACCOUNT_GROWTH); size < full; size = Math.min(full, size + MAX_ACCOUNT_GROWTH)) first.push(await buildIx("grow_record", { programId, accounts: { payer, record }, args: { nonce } }));
+  groups.push(first);
+  for (let off = 0; off < raw.length; off += RECORD_CHUNK) groups.push([await buildIx("write_record", { programId, accounts: { asker, record }, args: { nonce, offset: off, bytes: raw.subarray(off, off + RECORD_CHUNK) } })]);
+  const [reviewFund] = await poolAddress(POOL_REVIEW_FUND, programId);
+  const [treasury] = await poolAddress(POOL_TREASURY, programId);
+  const standard = typeof a.standard === "number" ? a.standard : STANDARD[a.standard];
+  const callback = a.callback ? { program: toAddress(a.callback.program), accounts: a.callback.accounts.map(toAddress), writable: a.callback.writable } : null;
+  const ask = await buildIx("ask", {
+    programId,
+    accounts: { payer, asker, record, case: c, finding, review_fund: reviewFund, treasury, holder_token: a.fee_token_account ?? null, slot_hashes: SYSVAR_SLOT_HASHES },
+    args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: BigInt(a.review_slots ?? 9000), callback },
+  });
+  groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
+  return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, groups };
+}
+
+/** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
+export function newNonce(): bigint {
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(6));
+  return b.reduce((n, x) => (n << 8n) | BigInt(x), 0n);
+}
+
+/** Seat fees of a bench (read by address) and the quote of what the payer pays (CONTRACT §7). */
+export async function quoteCase(rpc: Rpc, a: { bench: number; review_slots?: number; callback?: boolean; programId?: AddressLike }) {
+  const programId = a.programId ? toAddress(a.programId) : idlProgramId();
+  const [benchAddr] = await findProgramAddress([utf8("bench"), Uint8Array.of(a.bench & 0xff, (a.bench >> 8) & 0xff)], programId);
+  const bench = await readAs(rpc, "Bench", benchAddr, programId);
+  if (!bench) throw new Error(`no bench ${a.bench}`);
+  const [cfgAddr] = await findProgramAddress([utf8("config")], programId);
+  const cfg = await readAs(rpc, "Config", cfgAddr, programId);
+  if (!cfg) throw new Error("the finding program has no Config at this RPC");
+  const p = cfg.params;
+  const fees = caseFees({ seat_fees: bench.seats.map((s: any) => s.fee), callback: !!a.callback, review_slots: a.review_slots ?? 9000, params: { court_fee_bps: p.court_fee_bps, review_fund_share_bps: p.review_fund_share_bps, crank_fee: p.crank_fee, finding_bond_min: p.finding_bond_min, finding_bond_bps: p.finding_bond_bps } });
+  return { bench, config: cfg, fees, total: fees.payer_pays };
+}
+
+/** Unsigned transactions (base64, legacy, fee payer = payer) that state the case, plus the quote. */
+export async function stateCaseTxs(a: StateCaseInput & { rpc: Rpc }) {
+  const nonce = a.nonce === undefined || a.nonce === null ? newNonce() : BigInt(a.nonce);
+  const built = await stateCaseInstructions({ ...a, nonce });
+  const q = await quoteCase(a.rpc, { bench: a.bench, review_slots: a.review_slots, callback: !!a.callback, programId: a.programId });
+  const rent = BigInt(await a.rpc("getMinimumBalanceForRentExemption", [built.record_size]));
+  const { blockhash } = await latestBlockhash(a.rpc);
+  const transactions = built.groups.map((g) => {
+    const m = compileMessage({ payer: built.payer, instructions: g, blockhash });
+    return toBase64(serializeTransaction(m.bytes, Array(m.numSigners).fill(null)));
+  });
+  return {
+    case: built.case,
+    record: built.record,
+    finding: built.finding,
+    payer: built.payer,
+    asker: built.asker,
+    nonce: built.nonce.toString(),
+    quote: {
+      seat_fees: q.fees.seat_fees.toString(),
+      court_fee: q.fees.court_fee.toString(),
+      crank_reserve: q.fees.crank_reserve.toString(),
+      finding_bond: q.fees.finding_bond.toString(),
+      record_rent: rent.toString(),
+      /** the most the payer spends (the court fee is 0 for holders; unanswered seats and the bond come back by the program's rules) */
+      total: (q.fees.payer_pays + rent).toString(),
+    },
+    transactions,
+  };
+}
+
+/**
+ * x402 settle (CONTRACT §9): the signed transactions must carry exactly the instructions this body produces for this payer and nonce
+ * (compute budget and blockhash aside), be signed by the payer (the fee payer), and simulate; then they go out in order.
+ */
+export async function submitStatedCase(a: StateCaseInput & { rpc: Rpc; signed: string[]; nonce: bigint | number | string; maxAmount?: string }) {
+  if (a.nonce === undefined || a.nonce === null) throw new Error("the payment must carry the quoted nonce");
+  const built = await stateCaseInstructions({ ...a, nonce: BigInt(a.nonce) });
+  if (a.signed.length !== built.groups.length) throw new Error(`expected ${built.groups.length} signed transactions`);
+  const parsed = a.signed.map((b64) => parseTransaction(fromBase64(b64)));
+  for (const [i, p] of parsed.entries()) {
+    if (p.accounts[0] !== built.payer) throw new Error(`transaction ${i}: the fee payer is not the payer`);
+    if (!sameInstructions(p, built.groups[i].filter((x) => x.programId !== "ComputeBudget111111111111111111111111111111"))) throw new Error(`transaction ${i}: not the quoted instructions`);
+    if (!(await verifySignatures(p))) throw new Error(`transaction ${i}: bad or missing signature`);
+  }
+  if (a.maxAmount !== undefined) {
+    const q = await quoteCase(a.rpc, { bench: a.bench, review_slots: a.review_slots, callback: !!a.callback, programId: a.programId });
+    if (q.total > BigInt(a.maxAmount)) throw new Error("the case costs more than the payment allows");
+  }
+  const sim = await simulate(a.rpc, fromBase64(a.signed[0]));
+  if (sim?.value?.err) throw new Error(`the first transaction does not simulate: ${JSON.stringify(sim.value.err)}`);
+  const signatures: string[] = [];
+  for (const s of a.signed) signatures.push(await sendAndConfirm(a.rpc, fromBase64(s)));
+  return { case: built.case, signatures };
+}
+
+/** The unsigned `request_review` transaction and the deposit it takes (CONTRACT §7). */
+export async function requestReviewTx(a: { rpc: Rpc; reviewer: AddressLike; case: AddressLike; programId?: AddressLike }) {
+  const programId = a.programId ? toAddress(a.programId) : idlProgramId();
+  const c = await readAs(a.rpc, "Case", a.case, programId);
+  if (!c) throw new Error("no such case");
+  const [court] = await findProgramAddress([utf8("bench"), Uint8Array.of(c.review_bench & 0xff, (c.review_bench >> 8) & 0xff)], programId);
+  const bench = await readAs(a.rpc, "Bench", court, programId);
+  if (!bench) throw new Error("this case's bench has no Full Court");
+  const [cfgAddr] = await findProgramAddress([utf8("config")], programId);
+  const cfg = await readAs(a.rpc, "Config", cfgAddr, programId);
+  const d = reviewDeposit({ court_seat_fees: bench.seats.map((s: any) => s.fee), case_seat_fees: c.seat_fees, case_court_fee: c.court_fee, params: { review_stake_min: cfg!.params.review_stake_min, review_stake_mult_bps: cfg!.params.review_stake_mult_bps, crank_fee: cfg!.params.crank_fee } });
+  const ix = await buildIx("request_review", { programId, accounts: { reviewer: a.reviewer, case: a.case, court_bench: court, slot_hashes: SYSVAR_SLOT_HASHES }, data: { case: c } });
+  const { blockhash } = await latestBlockhash(a.rpc);
+  const m = compileMessage({ payer: toAddress(a.reviewer), instructions: [setComputeUnitLimit(400_000), ix], blockhash });
+  return { case: toAddress(a.case), deposit: d.deposit.toString(), stake: d.stake.toString(), transaction: toBase64(serializeTransaction(m.bytes, Array(m.numSigners).fill(null))) };
+}
+
+/** The Finding account of a case, decoded and owner-checked, with its effective finality at the current slot. */
+export async function readFinding(rpc: Rpc, c: AddressLike, programId?: AddressLike) {
+  const pid = programId ? toAddress(programId) : idlProgramId();
+  const [addr] = await findingAddress(c, pid);
+  const f = await readAs(rpc, "Finding", addr, pid);
+  if (!f) return null;
+  if (toAddress(f.case) !== toAddress(c)) throw new Error("the Finding account names another case");
+  const slot = await getSlot(rpc);
+  const status = f.status;
+  const isFinal = status === 2 || status === 3 || ((status === 1 || status === 4) && !f.review_pending && BigInt(slot) >= BigInt(f.final_after_slot));
+  return { address: addr, ...f, slot, is_final: isFinal };
+}

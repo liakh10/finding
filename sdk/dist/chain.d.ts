@@ -27,10 +27,11 @@ export declare const rollAddress: (provider: number, page?: number, p?: AddressL
 export declare const recordAddress: (asker: AddressLike, nonce: bigint | number, p?: AddressLike) => Promise<[string, number]>;
 export declare const caseAddress: (asker: AddressLike, nonce: bigint | number, p?: AddressLike) => Promise<[string, number]>;
 export declare const findingAddress: (c: AddressLike, p?: AddressLike) => Promise<[string, number]>;
-export declare const answerAddress: (c: AddressLike, seat: number, clerk: AddressLike, p?: AddressLike) => Promise<[string, number]>;
+export declare const answerAddress: (c: AddressLike, seat: number, owner: AddressLike, p?: AddressLike) => Promise<[string, number]>;
 export declare const reviewAddress: (c: AddressLike, p?: AddressLike) => Promise<[string, number]>;
 export declare const reviewFundAddress: (p?: AddressLike) => Promise<[string, number]>;
 export declare const treasuryAddress: (p?: AddressLike) => Promise<[string, number]>;
+export declare const takeAddress: (c: AddressLike, seat: number, clerk: AddressLike, p?: AddressLike) => Promise<[string, number]>;
 export interface BuildArgs {
     /** accounts by IDL name; PDAs and fixed addresses are filled in when their seeds are known */
     accounts?: Record<string, AddressLike | null | undefined>;
@@ -42,7 +43,7 @@ export interface BuildArgs {
 /**
  * Build any instruction of the committed IDL by name. Accounts the caller does not pass are derived from the IDL (fixed addresses,
  * PDA seeds from consts, args, other accounts or decoded account fields), in a few passes so seeds that depend on other PDAs resolve.
- * A missing optional account is passed as the program id (Anchor convention).
+ * An optional account passed as `null` (or left out when its seeds cannot resolve) goes as the program id (Anchor convention).
  */
 export declare function buildIx(name: string, a?: BuildArgs): Promise<Instruction>;
 /** Names of the IDL's instructions with their args and accounts (for the CLI `finding ix` and docs). */
