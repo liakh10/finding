@@ -61,7 +61,8 @@ echo "apostille.so sha256 $(shasum -a 256 $run/apostille.so | cut -c1-16)… fro
 apid=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$run/apostille.json','utf8')).address)")
 progs=(--upgradeable-program $apid $run/apostille.so $run/authority.json)
 # the finding program, when built (its program id from its keypair or IDL)
-# the quick build (slot floors of 2, program/test/build.sh) so every window runs in seconds; never the launch build here
+# the quick build (slot floors of 2) so every window runs in seconds; never the launch build here. Default: the program part's own
+# target/quick; `zsh clerk/test/stack/build-head.sh` builds the committed source instead (its env sets FOF_FINDING_SO / _IDL)
 fso=${FOF_FINDING_SO:-$repo/program/target/quick/finding.so}
 if [[ -f $fso ]]; then
   fidl=${FOF_FINDING_IDL:-$repo/program/idl/finding.json}

@@ -26,7 +26,7 @@ export class Journal {
    */
   next(caseKey, seat) {
     const es = this.read(caseKey, seat);
-    if (es.some(e => e.kind === 'posted')) return { action: 'done' };
+    if (es.some(e => e.kind === 'posted' || e.kind === 'released')) return { action: 'done' };
     if (es.some(e => e.kind === 'gave_up')) return { action: 'gave_up' };
     const readable = es.find(e => e.kind === 'answer' && e.readable);
     if (readable) return { action: 'post', entry: readable };

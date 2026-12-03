@@ -47,13 +47,15 @@ export class Court {
       await this.send([this.ix('init_config', { apostille_program: new PublicKey(this.lab.apostille_program), domain: b58decode(this.lab.domain) },
         { admin: admin.publicKey, config: fc.config, review_fund: fc.pool(1), treasury: fc.pool(2), program_data: programData, system_program: SystemProgram.programId })], [admin]);
       cfg = await fc.readConfig();
-      const lab = { designated_slots: 1500n, reveal_slots: 300n, notice_delay: 2n, exit_slots: 2n, min_answer_slots: 2n, ...params };
+      // phases of 300 slots (~30 s here): long enough for take + call + batch + post_gap, short enough that a phase whose draw lands on a
+      // tombstone of the append-only roll (FF-36) moves on quickly
+      const lab = { designated_slots: 300n, reveal_slots: 300n, notice_delay: 2n, exit_slots: 2n, min_answer_slots: 2n, ...params };
       await this.send([this.ix('set_params', { params: { ...cfg.params, ...lab } }, { admin: admin.publicKey, config: fc.config })], [admin]);
       cfg = await fc.readConfig();
     }
     this.templateKeys = [];
     for (const id of templates) {
-      const t = loadTemplate(id);
+      const t = typeof id === 'string' ? loadTemplate(id) : id; // a template file id, or a built template object (lab templates)
       const hash = Buffer.from(t.template_hash, 'hex');
       const tk = fc.templatePda(hash);
       this.templateKeys.push(tk);
@@ -115,7 +117,10 @@ export class Court {
   }
   async tally(caseKey, cranker) {
     const c = await this.fc.readCase(caseKey);
-    return this.send([this.ix('tally', {}, { cranker: cranker.publicKey, config: this.fc.config, case: caseKey, finding: this.fc.findingPda(caseKey), payer: c.payer })], [cranker], { cu: 400_000 });
+    const ixn = this.ix('tally', {}, { cranker: cranker.publicKey, config: this.fc.config, review_fund: this.fc.pool(1), case: caseKey, finding: this.fc.findingPda(caseKey), payer: c.payer });
+    // R2-03: the Clerk of every taker of a still-open seat (it pays its silence)
+    for (const s of c.seats) if (s.status === 0 && new PublicKey(s.taker).toBase58() !== PublicKey.default.toBase58() && BigInt(s.taken_slot) >= BigInt(s.drawn_slot)) ixn.keys.push({ pubkey: this.fc.clerkPda(new PublicKey(s.taker)), isSigner: false, isWritable: true });
+    return this.send([ixn], [cranker], { cu: 400_000 });
   }
   /** crank: settle an attested seat (remaining = the committers' Clerk accounts in commit order) */
   async settleAttested(caseKey, seat, cranker) {
@@ -125,22 +130,19 @@ export class Court {
     for (let i = 0; i < st.n_commits; i++) ixn.keys.push({ pubkey: this.fc.clerkPda(new PublicKey(st.committers[i])), isSigner: false, isWritable: true });
     return this.send([ixn], [cranker], { cu: 400_000 });
   }
-  /** a clerk key leaves a provider's roll (set_cap off; remaining: page 0, and the Clerk whose key moves into the freed place) */
+  /** a clerk key leaves a provider's roll (set_cap off: its entry becomes a tombstone, FF-36); a clerk that may no longer answer
+   *  (a proven cheat, a low bond, exiting) is removed by anyone with prune_clerk (same remaining accounts) */
   async leaveRoll(kp, provider = 1) {
     const fc = this.fc;
     const k = await fc.readClerk(kp.publicKey);
     if (!k || k.roll_pos[provider] === 0xffffffff) return null;
-    const page = Buffer.from((await fc.info(fc.rollPda(provider, 0))).data);
-    const total = page.readUInt32LE(16);
-    const last = new PublicKey(page.subarray(ROLL_KEYS_AT + 32 * (total - 1), ROLL_KEYS_AT + 32 * total));
+    const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, Math.floor(k.roll_pos[provider] / 256))].map(String))].map(x => ({ pubkey: new PublicKey(x), isSigner: false, isWritable: true }));
     const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
-    ixn.keys.push({ pubkey: fc.rollPda(provider, 0), isSigner: false, isWritable: true });
-    if (!last.equals(kp.publicKey)) ixn.keys.push({ pubkey: fc.clerkPda(last), isSigner: false, isWritable: true });
+    ixn.keys.push(...keys);
     try { return await this.send([ixn], [kp]); } catch (e) {
-      // a clerk that may no longer answer (a proven cheat, a low bond, exiting) is removed by anyone: prune_clerk, same remaining accounts
       if (!fc.has('prune_clerk')) throw e;
       const px = this.ix('prune_clerk', { provider }, { config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
-      px.keys.push(...ixn.keys.slice(-(last.equals(kp.publicKey) ? 1 : 2)));
+      px.keys.push(...keys);
       return this.send([px], [this.admin]);
     }
   }
@@ -149,7 +151,8 @@ export class Court {
     const a = await this.fc.info(this.fc.rollPda(provider, 0));
     if (!a) return [];
     const d = Buffer.from(a.data), total = d.readUInt32LE(16);
-    return Array.from({ length: Math.min(total, 256) }, (_, i) => new PublicKey(d.subarray(ROLL_KEYS_AT + 32 * i, ROLL_KEYS_AT + 32 * (i + 1))).toBase58());
+    // append-only (FF-36): a left clerk is a tombstone (the zero key); only live entries are listed
+    return Array.from({ length: Math.min(total, 256) }, (_, i) => new PublicKey(d.subarray(ROLL_KEYS_AT + 32 * i, ROLL_KEYS_AT + 32 * (i + 1))).toBase58()).filter(k => k !== PublicKey.default.toBase58());
   }
   /** anyone sends a tallied, still provisional finding to the Full Court (deposit = the court's seat fees + the stake + two cranks) */
   async requestReview(caseKey, reviewer) {

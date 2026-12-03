@@ -1,28 +1,44 @@
 #!/bin/zsh
-# One full clerk run on a fresh local stack: stack up → e2e (daemon, two sealed seats, tally, claim) → cherry-pick drill → attested
-# fallback (two daemons, commit/reveal/settle) → the crank e2e (a review, a program's callback, an attested split with the third clerk;
-# every crank sent by the crank daemon) → live key-leak
-# test → stack down. Appends one line to <base>/runs.txt. Run it twice for the ×2 rule.
-#   FOF_FINDING_SO=<quick finding.so> zsh clerk/test/e2e/run.sh
+# One full clerk run: every script on its OWN fresh local stack (rolls are append-only since FF-36: a clerk that a script adds stays on
+# the roll as a tombstone after it leaves, and a draw that lands on a tombstone names nobody for that phase; a fresh chain per script
+# keeps each roll exactly as the script builds it). The scripts:
+#   e2e       the clerk daemon answers two sealed seats; tally; claim
+#   release   an unreadable sealed 200 is handed back with release_seat (R2-02); no penalty; the crank tallies
+#   crank     every permissionless crank sent by the crank daemon (a review, a program's callback, an attested split, closes)
+#   drill     a cherry pick proven (the slash)
+#   attested  the attested hook (two daemons, commit/reveal, settle, tally)
+#   keyleak   the owner's real key never stays in the clerk's heap, output or files (live, through the local gateway)
+# Appends one line to <base>/runs.txt. Run it twice for the ×2 rule.
+#   source <build-head env> && zsh clerk/test/e2e/run.sh
 set -e
 here=${0:A:h}
 clerk=${here:h:h}
 base=/Users/artem/Desktop/sol/scratchpad/finding-clerk
 cleanup() { zsh $clerk/test/stack/stack.sh stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-zsh $clerk/test/stack/stack.sh start | tail -3
-source $base/run/env
-cd $clerk
-set +e
-node test/e2e/e2e.mjs > $base/run/e2e.log 2>&1; e=$?
-node test/e2e/drill.mjs > $base/run/drill.log 2>&1; d=$?
-node test/lab/attested.mjs > $base/run/attested.log 2>&1; t=$?
-node test/e2e/crank.mjs > $base/run/crank.log 2>&1; c=$?
-FOF_LEAK_LIVE=1 node --test test/keyleak.test.mjs > $base/run/keyleak.log 2>&1; k=$?
-set -e
-tail -1 $base/run/e2e.log; tail -1 $base/run/drill.log; tail -1 $base/run/attested.log | cut -c1-300; tail -1 $base/run/crank.log; grep -E "^# (pass|fail)" $base/run/keyleak.log | tr '\n' ' '; echo
+typeset -A rc
+step() { # name, command...
+  local name=$1; shift
+  zsh $clerk/test/stack/stack.sh start > $base/stack-$name.log 2>&1 || { rc[$name]=99; echo "$name: the stack did not start"; tail -3 $base/stack-$name.log; return; }
+  source $base/run/env
+  (cd $clerk && "$@" > $base/run/$name.log 2>&1); rc[$name]=$?
+  cp $base/run/$name.log $base/$name.last.log 2>/dev/null || true
+  for f in $base/run/*-report.json; do [[ -f $f ]] && cp $f $base/reports/${${f:t}%.json}-$stamp.json; done
+  cp $base/run/pins.txt $base/pins.last.txt
+  zsh $clerk/test/stack/stack.sh stop > /dev/null 2>&1 || true
+}
 mkdir -p $base/reports; stamp=$(date +%Y%m%d-%H%M%S)
-cp $base/run/e2e-report.json $base/reports/e2e-$stamp.json 2>/dev/null || true; cp $base/run/drill-report.json $base/reports/drill-$stamp.json 2>/dev/null || true; cp $base/run/crank-report.json $base/reports/crank-$stamp.json 2>/dev/null || true
-echo "$(date '+%Y-%m-%d %H:%M:%S') e2e=$([[ $e == 0 ]] && echo green || echo red) drill=$([[ $d == 0 ]] && echo green || echo red) attested=$([[ $t == 0 ]] && echo green || echo red) crank=$([[ $c == 0 ]] && echo green || echo red) keyleak_live=$([[ $k == 0 ]] && echo green || echo red) $(head -2 $base/run/pins.txt | tr '\n' ' ')" >> $base/runs.txt
+set +e
+step e2e node test/e2e/e2e.mjs
+step release node test/e2e/release.mjs
+step crank node test/e2e/crank.mjs
+step drill node test/e2e/drill.mjs
+step attested node test/lab/attested.mjs
+step keyleak env FOF_LEAK_LIVE=1 node --test test/keyleak.test.mjs
+set -e
+for n in e2e release crank drill attested; do echo "$n: $(tail -1 $base/$n.last.log | cut -c1-200)"; done
+echo "keyleak: $(grep -E '^# (pass|fail)' $base/keyleak.last.log | tr '\n' ' ')"
+g() { [[ ${rc[$1]} == 0 ]] && echo green || echo red; }
+echo "$(date '+%Y-%m-%d %H:%M:%S') e2e=$(g e2e) release=$(g release) crank=$(g crank) drill=$(g drill) attested=$(g attested) keyleak_live=$(g keyleak) $(head -2 $base/pins.last.txt | tr '\n' ' ')" >> $base/runs.txt
 tail -1 $base/runs.txt
-(( e == 0 && d == 0 && t == 0 && c == 0 && k == 0 ))
+(( rc[e2e] == 0 && rc[release] == 0 && rc[crank] == 0 && rc[drill] == 0 && rc[attested] == 0 && rc[keyleak] == 0 ))

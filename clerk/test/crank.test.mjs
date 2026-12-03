@@ -50,9 +50,9 @@ test('nextActions: redesignate (A2-01): a seat still open after its phase, a cou
   assert.deepEqual(act(nextActions({ slot: 1601, params, c: c({ seats: [open(), seat({ status: 1 })] }) })), ['tally'], 'past the window: no redesignate, the tally');
   // FF-35: a seat taken late in its phase moves on only after take + LATE_TAKE (792 at launch), not at the phase end
   const taken = open({ taker: newKey().toBase58(), taken_slot: 800n });
-  r = nextActions({ slot: 854, params, c: c({ seats: [taken] }) });
-  assert.deepEqual([act(r), r.wakeAt], [[], 1592n]);
-  assert.deepEqual(act(nextActions({ slot: 1592, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) })), ['redesignate:0']);
+  r = nextActions({ slot: 854, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) });
+  assert.deepEqual([act(r), r.wakeAt], [[], 1900n], 'LATE_TAKE 1,100 at launch (6daea6d)');
+  assert.deepEqual(act(nextActions({ slot: 1900, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) })), ['redesignate:0']);
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [taken] }), lateTake: 24 })), ['redesignate:0'], 'the quick build\'s LATE_TAKE');
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [open({ taker: newKey().toBase58(), taken_slot: 50n })] }) })), ['redesignate:0'], 'a take from an earlier phase does not delay');
   // attested: one commit of two after the phase → a new pair; both committed → never redesignated (reveals are awaited)
@@ -152,7 +152,7 @@ test('the daemon: each due crank once, with the program\'s accounts; refusals ba
   await rpc.close();
 
   // 5. a fresh crank on the same data directory (restart) with a higher limit: it still knows the case and sends the callback
-  const again = await crankOn(store, { dir, maxLamportsPerDay: 10_000_000 });
+  const again = await crankOn(store, { dir, maxLamportsPerDay: 10_000_000, lateTake: 24 });
   assert.equal(again.c.cases.size, 1);
   await again.c.tick(903);
   assert.equal(again.sent.length, 1);
@@ -178,6 +178,15 @@ test('the daemon: each due crank once, with the program\'s accounts; refusals ba
   assert.equal(Buffer.from(rd.data.subarray(0, 8)).toString('hex'), Buffer.from(idl.instructions.find(i => i.name === 'redesignate').discriminator).toString('hex'));
   assert.deepEqual(keysOf(rd).slice(-2), [probe.rollPda(1, 0).toBase58(), probe.clerkPda(taker).toBase58()]);
   assert.equal(rd.keys[rd.keys.length - 1].isWritable, true);
+  // 6c. tally (R2-03): the review fund, and the Clerk of every taker of a still-open seat that posted nothing (it pays its silence)
+  const silent = newKey();
+  put(baseCase({ assigned_slot: 104n, designated_slots: 750n, answer_end_slot: 800n, seats: [seat({ drawn_slot: 104n, taker: silent.toBase58(), taken_slot: 110n }), seat({ status: 1, clerk: clerkA.toBase58() })] }));
+  await again.c.onEvent({ name: 'SeatTaken', data: { case: caseKey.toBase58() } });
+  await again.c.tick(1000);
+  const ty = again.sent[again.sent.length - 1];
+  assert.equal(Buffer.from(ty.data.subarray(0, 8)).toString('hex'), Buffer.from(idl.instructions.find(i => i.name === 'tally').discriminator).toString('hex'));
+  assert.ok(keysOf(ty).includes(probe.pool(1).toBase58()), 'tally takes the review fund');
+  assert.equal(keysOf(ty).at(-1), probe.clerkPda(silent).toBase58());
   // 7. CaseClosed drops the case from the watch list
   await again.c.onEvent({ name: 'CaseClosed', data: { case: caseKey.toBase58() } });
   assert.equal(again.c.cases.size, 0);

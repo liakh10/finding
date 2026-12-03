@@ -98,6 +98,7 @@ try {
   // ---- S3: attested bench, a split, the third clerk
   await clerk.stop(); daemons.pop();
   await court.leaveRoll(court.key('clerk'));
+  await court.waitSlot((await court.slot()) + 3n);
   const wanted = new Set();
   const att1 = await mkClerk('att1', 600_000_000n, { caseFilter: k => wanted.has(k) });
   const att3 = await mkClerk('att3', 600_000_000n, { caseFilter: k => wanted.has(k) });

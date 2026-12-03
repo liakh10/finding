@@ -3,10 +3,11 @@
 // reads the stored designation. `designation` is the pure rule the daemon applies; the roll helpers read a provider's roll by address.
 import web3 from '@solana/web3.js';
 
-export const ROLL_PAGE = 256, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32;
+// RollPage (FF-36): append-only; a leave writes a zero key (a tombstone) and nothing moves; joined[256] (u32 slot) after the keys
+export const ROLL_PAGE = 256, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32, ROLL_JOINED_AT = 32 + 32 * 256;
 export const S_OPEN = 0, S_COMMITTING = 5, MODE_SEALED_OR_ATTESTED = 1, MODE_ATTESTED = 2;
-/** take_seat is refused this close to the end of the window (program floors::LATE_TAKE = 64 + 600 + 128) */
-export const LATE_TAKE = 792;
+/** take_seat is refused this close to the end of the window (program floors::LATE_TAKE, 1,100 at launch since 6daea6d) */
+export const LATE_TAKE = 1100;
 const ZERO = web3.PublicKey.default.toBase58();
 const b58 = k => new web3.PublicKey(k).toBase58();
 const B = v => BigInt(v ?? 0);

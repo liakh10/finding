@@ -20,7 +20,7 @@ import { designation, LATE_TAKE } from './draw.mjs';
 
 const { PublicKey } = web3;
 const S_OPEN = 0, S_COMMITTING = 5, MODE_ATTESTED = 2;
-const FINISHED = new Set(['posted', 'done', 'gave_up', 'closed', 'revealed', 'error', 'refused', 'no_key', 'fee_below_minimum', 'daily_cap', 'bond_below_attested', 'unreadable']);
+const FINISHED = new Set(['released', 'posted', 'done', 'gave_up', 'closed', 'revealed', 'error', 'refused', 'no_key', 'fee_below_minimum', 'daily_cap', 'bond_below_attested', 'unreadable']);
 const PROVIDER_NAME = { 1: 'anthropic', 2: 'openai', 3: 'google', 4: 'xai', 5: 'openrouter' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /**
@@ -225,10 +225,13 @@ export class Clerk {
         take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes, provider: L.st.provider, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
         takeGap: this.o.takeGap, postGap: this.o.postGap,
         waitNotaryClock: (base, slot) => waitNotaryClock(base, slot), waitSlot: slot => this.waitSlot(slot),
+        release: async x => tx.releaseSeat(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
         post: async x => tx.postSealed(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
       });
       job.state = r.state; job.result = r;
-      if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); } else this.stats.gave_up++;
+      if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); }
+      else if (r.state === 'released') { this.stats.released = (this.stats.released || 0) + 1; this.log(`seat ${caseKey}/${seat}: released (${r.why})`); }
+      else this.stats.gave_up++;
       return;
     }
     if (job.kind === 'attested' && (L.st.status === S_OPEN || L.st.status === S_COMMITTING)) {

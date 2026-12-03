@@ -59,19 +59,41 @@ export async function claim(cl) {
   const c = await cl.fc.readClerk(cl.me);
   return cl.fc.send([cl.fc.ix('claim_clerk', {}, { ...common(cl, PublicKey.default), owner: new PublicKey(c.owner) })], [cl.o.signer]);
 }
-/** register_clerk(owner, bond, region), then set_cap(provider, on) per provider (roll page 0 and the last page as remaining) */
-export async function register(cl, { bond, providers, owner = cl.me, region = 0 }) {
+/** register_clerk(owner, bond, region; the owner co-signs, A2-17), then set_cap(provider, on) per provider. Remaining accounts (FF-36):
+ *  roll page 0 and the page the entry is appended to (total / 256), both writable. */
+export async function register(cl, { bond, providers, owner = cl.me, ownerSigner = null, region = 0 }) {
   const fc = cl.fc, sigs = [];
-  if (!(await fc.readClerk(cl.me))) sigs.push(await fc.send([fc.ix('register_clerk', { owner: new PublicKey(owner), bond: BigInt(bond), region }, { ...common(cl, PublicKey.default), owner_account: new PublicKey(owner) })], [cl.o.signer]));
+  const ownerKey = new PublicKey(owner);
+  const signers = ownerKey.equals(cl.me) ? [cl.o.signer] : [cl.o.signer, ownerSigner];
+  if (signers.some(x => !x)) throw new Error('register: the owner must sign (pass its keypair)');
+  if (!(await fc.readClerk(cl.me))) sigs.push(await fc.send([fc.ix('register_clerk', { owner: ownerKey, bond: BigInt(bond), region }, { ...common(cl, PublicKey.default), owner_account: ownerKey })], signers));
   for (const p of providers) {
-    const pages = await rollPages(cl, p);
-    if (!pages.length) throw new Error(`provider ${p} has no roll yet (open_roll page 0 first)`);
-    const keys = [...new Set([pages[0], pages[pages.length - 1]].map(String))].map(rw);
+    const k = await fc.readClerk(cl.me);
+    if (k && k.roll_pos[p] !== 0xffffffff) continue; // already on this roll
+    const p0 = await fc.info(fc.rollPda(p, 0));
+    if (!p0) throw new Error(`provider ${p} has no roll yet (open_roll page 0 first)`);
+    const page = Math.floor(Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT) / ROLL_PAGE);
+    const keys = [...new Set([fc.rollPda(p, 0), fc.rollPda(p, page)].map(String))].map(rw);
     sigs.push(await fc.send([withRemaining(fc.ix('set_cap', { provider: p, on: true }, common(cl, PublicKey.default)), keys)], [cl.o.signer]));
   }
   return sigs;
 }
-/** top_up_bond(amount): more lamports into the clerk's bond (after a miss, or when the bond floor rises) */
-export async function topUpBond(cl, { amount }) {
-  return cl.fc.send([cl.fc.ix('top_up_bond', { amount: BigInt(amount) }, common(cl, PublicKey.default))], [cl.o.signer]);
+/** set_cap(provider, off): the entry becomes a tombstone (FF-36). Remaining: page 0 and the entry's own page. */
+export async function leave(cl, { provider }) {
+  const fc = cl.fc, k = await fc.readClerk(cl.me);
+  if (!k || k.roll_pos[provider] === 0xffffffff) return null;
+  const page = Math.floor(k.roll_pos[provider] / ROLL_PAGE);
+  const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, page)].map(String))].map(rw);
+  return fc.send([withRemaining(fc.ix('set_cap', { provider, on: false }, common(cl, PublicKey.default)), keys)], [cl.o.signer]);
+}
+/** release_seat(seat, secret) (R2-02): the taker hands an open seat back without a penalty by showing a sealed answer under its own
+ *  commit that cannot count (an upstream error, receipt bit5, or a 2xx the answer check does not read). The buffer holds that receipt,
+ *  its proof and the response bytes; the salt becomes public (event SeatReleased) and this Take can never post. */
+export async function releaseSeat(cl, { caseKey, seat, secret, payload, notaryKey, batchLog, templateKey, record, review = null }) {
+  const fc = cl.fc, signer = cl.o.signer;
+  const acc = { ...common(cl, caseKey, seat), review, template: templateKey, record, apostille_program: cl.ap.program,
+    apostille_config: cl.ap.configPda, notary: cl.ap.notaryPda(notaryKey), batch_log: batchLog, epoch: null };
+  if (!(await fc.info(acc.buffer))) await fc.send([fc.ix('open_answer', { seat, len: payload.length }, acc)], [signer]);
+  for (const ch of chunks(payload)) await fc.send([fc.ix('write_answer', { seat, offset: ch.offset, bytes: ch.bytes }, acc)], [signer]);
+  return fc.send([fc.ix('release_seat', { seat, secret }, acc)], [signer], { cu: 1_400_000 });
 }

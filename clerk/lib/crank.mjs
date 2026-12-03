@@ -239,6 +239,9 @@ export class Crank {
     const rw = pubkey => ({ pubkey: new PublicKey(pubkey), isSigner: false, isWritable: true });
     const base = { cranker: me, config: fc.config, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), slot_hashes: SYSVAR_SLOT_HASHES, payer: new PublicKey(c.payer) };
     const add = (ixn, keys) => { ixn.keys.push(...keys); return ixn; };
+    // a seat still open at the tally whose phase clerk took it and posted nothing: that clerk pays (R2-03), so its Clerk is passed
+    const takers = (seats, court) => [...new Set(seats.filter(s => (s.status === S_OPEN || (court && s.status === S_COMMITTING)) && key(s.taker) !== ZERO && B(s.taken_slot) >= B(s.drawn_slot))
+      .map(s => fc.clerkPda(new PublicKey(s.taker)).toBase58()))].map(rw);
     const pagesOf = async seats => { const out = []; for (const p of [...new Set(seats.map(s => s.provider))]) out.push(...(await this.rollPages(p)).map(ro)); return out; };
     switch (a.action) {
       case 'assign': return add(fc.ix('assign', {}, { ...base, review: null }), await pagesOf(c.seats));
@@ -255,7 +258,7 @@ export class Crank {
         const s = c.seats[a.seat];
         return add(fc.ix('settle_attested', { seat: a.seat }, base), [...s.committers].slice(0, s.n_commits).map(k => rw(fc.clerkPda(new PublicKey(k)))));
       }
-      case 'tally': return fc.ix('tally', {}, base);
+      case 'tally': return add(fc.ix('tally', {}, base), takers(c.seats, false)); // R2-03: the Clerk of every silent taker of an open seat
       case 'callback': {
         const spec = c.callback;
         return add(fc.ix('callback', {}, { ...base, authority: fc.pda('callback', caseKey), callback_program: new PublicKey(spec.program) }),
@@ -264,7 +267,8 @@ export class Crank {
       case 'tally_review': {
         // upheld pays the bench's voting clerks: their Clerk accounts in seat order
         const voters = c.seats.filter(s => s.status === S_SEALED || s.status === S_ATTESTED).map(s => rw(fc.clerkPda(new PublicKey(s.clerk))));
-        return add(fc.ix('tally_review', {}, { ...base, review: new PublicKey(c.review), reviewer: new PublicKey(review.reviewer) }), voters);
+        const seen = new Set(voters.map(k => k.pubkey.toBase58()));
+        return add(fc.ix('tally_review', {}, { ...base, review: new PublicKey(c.review), reviewer: new PublicKey(review.reviewer) }), [...voters, ...takers(review.seats, true).filter(k => !seen.has(k.pubkey.toBase58()))]);
       }
       case 'close_case': {
         const hasReview = key(c.review) !== ZERO;

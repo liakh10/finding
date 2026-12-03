@@ -141,3 +141,30 @@ test('salt v2: take_seat goes on chain once, before the first call; a refused ta
   assert.equal((await runSealedSeat(seat(m.url), c)).state, 'gave_up'); assert.equal(m.seen.length, 0);
   await m.close();
 });
+
+test('R2-02: a sealed unreadable 200 is released (release_seat with that receipt and bytes), never called again', async () => {
+  const m = await mockNotary(['unreadable', 'ok:A']); const posts = []; const c = ctx(posts);
+  const released = [];
+  c.release = async x => { released.push(x); return 'release-sig'; };
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'released'); assert.equal(m.seen.length, 1); assert.equal(posts.length, 0);
+  assert.equal(released.length, 1);
+  assert.match(released[0].response.toString('utf8'), /Sure! The answer is A\./, 'the unreadable canonical bytes go into the buffer');
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'done', 'a released seat is finished for this clerk');
+  assert.equal(m.seen.length, 1);
+  await m.close();
+});
+
+test('R2-02: three sealed upstream errors: the last one releases the seat', async () => {
+  const m = await mockNotary(['error529', 'error529', 'error529']); const posts = []; const c = ctx(posts); c.retryMs = 5;
+  const released = [];
+  c.release = async x => { released.push(x); return 'release-sig'; };
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'released'); assert.equal(m.seen.length, MAX_CALLS); assert.equal(released.length, 1);
+  assert.match(released[0].response.toString('utf8'), /"status":529/);
+  // a release that fails leaves the seat (no further call)
+  const m2 = await mockNotary(['unreadable']); const c2 = ctx([]);
+  c2.release = async () => { throw new Error('Policy'); };
+  assert.equal((await runSealedSeat(seat(m2.url), c2)).state, 'gave_up'); assert.equal(m2.seen.length, 1);
+  await m.close(); await m2.close();
+});
