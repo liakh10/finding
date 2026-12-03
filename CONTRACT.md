@@ -347,7 +347,7 @@ Cache: lists `s-maxage=5`, a final finding `s-maxage=86400`, everything else `s-
 | `GET /v1/events?after=&limit=` | §8 event feed, passed through |
 | `GET /v1/openapi.json` | OpenAPI 3.1 of all the above |
 | `POST /v1/cases/prepare` | body `{payer, question, options[], record?, bench, standard, answer_slots? (1,500..216,000), review_slots?, callback?, nonce?, fee_token_account?}` → `{case, record, quote{seat_fees, court_fee, crank_reserve, total}, transactions:[base64 unsigned legacy txs in order]}` (the payer signs and sends) |
-| `POST /v1/cases` (x402 `upto`) | same body. No `X-PAYMENT` → **402** `{x402Version:1, accepts:[{scheme:"upto", network:"solana"\|"solana-localnet", maxAmountRequired (lamports), asset:"SOL", payTo:<case PDA>, resource:"/v1/cases", maxTimeoutSeconds:60, extra:{case, record, payer, quote, transactions[]}}]}`. Payment `X-PAYMENT` = base64(JSON `{x402Version:1, scheme:"upto", network, payload:{transactions:[signed base64]}}`): exactly the quoted messages, signed by the payer (fee payer = asker; no relay key, no custody). Checked: messages byte-equal to the quote (blockhash within 150 slots), signatures, the ask's escrow ≤ `maxAmountRequired`, simulation; then submitted in order → **201** `{case, signatures[], finding_url}` + `X-PAYMENT-RESPONSE`. "upto": unanswered seats refund to the payer by the program's rules. |
+| `POST /v1/cases` (x402 `upto`) | same body. No `X-PAYMENT` → **402** `{x402Version:1, accepts:[{scheme:"upto", network:"solana"\|"solana-localnet", maxAmountRequired (lamports), asset:"SOL", payTo:<case PDA>, resource:"/v1/cases", maxTimeoutSeconds:60, extra:{case, record, payer, quote, transactions[]}}]}`. Payment `X-PAYMENT` = base64(JSON `{x402Version:1, scheme:"upto", network, payload:{transactions:[signed base64], nonce}}`): exactly the quoted messages, signed by the payer (fee payer = asker; no relay key, no custody). Checked: messages byte-equal to the quote (blockhash within 150 slots), signatures, the ask's escrow ≤ `maxAmountRequired`, simulation; then submitted in order → **201** `{case, signatures[], finding_url}` + `X-PAYMENT-RESPONSE`. "upto": unanswered seats refund to the payer by the program's rules. |
 Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 5. Body ≤ 16 KB.
 2026-12-02 · devx · first draft.
 
@@ -372,6 +372,17 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
 - **MCP** (`mcp/`, stdio + Streamable HTTP at `/mcp`, stateless, no runtime deps): `state_case` (prepare; returns the transactions to
   sign, or with a local keypair configured signs and sends), `get_finding`, `list_docket`, `my_cases`, `explain_finding` (each seat's
   reasons side by side, grades, receipts, what a finding does and does not prove), `verify_finding`.
-- **`finding-cpi`** crate (Anchor and native): `ask` CPI builder, `read_finding(account_info, expected_case)` (owner = program id,
-  discriminator, case key, status), `require_final`, `cite` CPI. Examples in `examples/` run once each in CI on the local validator.
+- **`finding-cpi`** crate (`finding/cpi/`, no Anchor dependency; types from solana-account-info 3.2 / solana-pubkey 3 as Anchor 1.x
+  re-exports): `read_finding(account, case)` (owner = program id, discriminator, exact size 160, PDA `["finding", case]` with the stored
+  bump, stored case), `require_final(account, case, slot, min_grade) -> option` (errors `WrongOwner | NotAFinding | WrongCase |
+  UnknownVersion | Pending | NotFinal | NoFinding | GradeTooLow`, custom codes 0x4646_00xx), `Finding::is_final(slot)`, `FindingView`
+  (finding_of return data, 72 bytes), builders `ix::{create_record, write_record, ask, cite, finding_of}` checked against the IDL,
+  `invoke::{cite, finding_of, signed}`. Examples (`examples/programs/`): bounty and game referee (native), insurance on a public
+  record, grant DAO, AI coin treasury (Anchor); `examples/test/run.sh` builds them with the finding quick build and runs each once on
+  the devx validator (RPC 36899) with a real case stated through the SDK.
+- **State a case (SDK):** `stateCaseInstructions` → groups [create_record (+ grow_record while the account is under REC_HEAD 156 +
+  Record bytes + escaped prompt), write_record chunks of 900 bytes, ComputeBudget 1,000,000 + ask]; `stateCaseTxs` adds the quote and
+  unsigned legacy transactions (fee payer = payer); `submitStatedCase` is the x402 check (exact instructions, payer signatures,
+  maxAmount, simulation, then in order).
 2026-12-02 · devx · first draft. Later 12-02: bundle on vectors v2 (salt v2, close, chain-form receipts), docket cursor = ask slot, local MCP HTTP on 127.0.0.1:5957.
+2026-12-03 · devx · on the committed IDL: finding-cpi, the state-a-case groups, x402 payload `{transactions, nonce}` (the quote's `extra.nonce`).
