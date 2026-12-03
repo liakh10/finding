@@ -109,7 +109,7 @@ fn idl_matches() {
     let cases: Vec<(&str, Instruction)> = vec![
         ("create_record", ix::create_record(&k, &k, 1, 10, 20)),
         ("write_record", ix::write_record(&k, 1, 0, &[1, 2])),
-        ("ask", ix::ask(&ix::Ask { payer: k, asker: k, nonce: 1, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: None, holder_token: None })),
+        ("ask", ix::ask(&ix::Ask { payer: k, asker: k, nonce: 1, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: None, holder_token: None, review_bench_id: None })),
         ("cite", ix::cite(&k)),
         ("finding_of", ix::finding_of(&k)),
     ];
@@ -127,14 +127,16 @@ fn idl_matches() {
 #[test]
 fn ask_args_and_pdas() {
     let asker = Pubkey::new_from_array([3u8; 32]);
-    let i = ix::ask(&ix::Ask { payer: asker, asker, nonce: 9, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: None, holder_token: None });
+    let i = ix::ask(&ix::Ask { payer: asker, asker, nonce: 9, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: None, holder_token: None, review_bench_id: None });
     assert_eq!(i.data.len(), 8 + 8 + 2 + 1 + 8 + 8 + 1);
-    assert_eq!(i.accounts[5].pubkey, case_address(&asker, 9).0);
-    assert_eq!(i.accounts[6].pubkey, finding_address(&case_address(&asker, 9).0).0);
-    assert_eq!(i.accounts[9].pubkey, ID, "absent holder token = program id");
+    assert_eq!(i.accounts[4].pubkey, ID, "no review window: absent review bench = program id");
+    assert_eq!(i.accounts[6].pubkey, case_address(&asker, 9).0);
+    assert_eq!(i.accounts[7].pubkey, finding_address(&case_address(&asker, 9).0).0);
+    assert_eq!(i.accounts[10].pubkey, ID, "absent holder token = program id");
     let accs = [Pubkey::new_from_array([4u8; 32])];
-    let j = ix::ask(&ix::Ask { payer: asker, asker, nonce: 9, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: Some(ix::Callback { program: asker, accounts: &accs, writable: 1 }), holder_token: None });
+    let j = ix::ask(&ix::Ask { payer: asker, asker, nonce: 9, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: Some(ix::Callback { program: asker, accounts: &accs, writable: 1 }), holder_token: None, review_bench_id: Some(8) });
     assert_eq!(j.data.len(), i.data.len() + 32 + 4 + 32 + 1);
+    assert_eq!(j.accounts[4].pubkey, ix::bench_address(8));
 }
 
 #[test]

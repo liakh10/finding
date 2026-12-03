@@ -45,10 +45,14 @@ export async function stateCaseInstructions(a) {
     const [treasury] = await poolAddress(POOL_TREASURY, programId);
     const standard = typeof a.standard === "number" ? a.standard : STANDARD[a.standard];
     const callback = a.callback ? { program: toAddress(a.callback.program), accounts: a.callback.accounts.map(toAddress), writable: a.callback.writable } : null;
+    const reviewSlots = BigInt(a.review_slots ?? 9000);
+    if (reviewSlots > 0n && (a.review_bench_id === undefined || a.review_bench_id === null || a.review_bench_id === 65535))
+        throw new Error("a case with a review window needs the bench's review bench (review_bench_id)");
+    const reviewBench = reviewSlots > 0n ? (await findProgramAddress([utf8("bench"), Uint8Array.of(a.review_bench_id & 0xff, (a.review_bench_id >> 8) & 0xff)], programId))[0] : null;
     const ask = await buildIx("ask", {
         programId,
-        accounts: { payer, asker, record, case: c, finding, review_fund: reviewFund, treasury, holder_token: a.fee_token_account ?? null, slot_hashes: SYSVAR_SLOT_HASHES },
-        args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: BigInt(a.review_slots ?? 9000), callback },
+        accounts: { payer, asker, record, case: c, finding, review_bench: reviewBench, review_fund: reviewFund, treasury, holder_token: a.fee_token_account ?? null, slot_hashes: SYSVAR_SLOT_HASHES },
+        args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: reviewSlots, callback },
     });
     groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
     return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, groups };
@@ -70,14 +74,20 @@ export async function quoteCase(rpc, a) {
     if (!cfg)
         throw new Error("the finding program has no Config at this RPC");
     const p = cfg.params;
-    const fees = caseFees({ seat_fees: bench.seats.map((s) => s.fee), callback: !!a.callback, review_slots: a.review_slots ?? 9000, params: { court_fee_bps: p.court_fee_bps, review_fund_share_bps: p.review_fund_share_bps, crank_fee: p.crank_fee, finding_bond_min: p.finding_bond_min, finding_bond_bps: p.finding_bond_bps } });
-    return { bench, config: cfg, fees, total: fees.payer_pays };
+    let courtSeatFees = [];
+    if ((a.review_slots ?? 9000) > 0 && bench.review_bench !== 65535) {
+        const [cb] = await findProgramAddress([utf8("bench"), Uint8Array.of(bench.review_bench & 0xff, (bench.review_bench >> 8) & 0xff)], programId);
+        const court = await readAs(rpc, "Bench", cb, programId);
+        courtSeatFees = (court?.seats ?? []).map((s) => BigInt(s.fee));
+    }
+    const fees = caseFees({ seat_fees: bench.seats.map((s) => s.fee), court_seat_fees: courtSeatFees, callback: !!a.callback, review_slots: a.review_slots ?? 9000, params: { court_fee_bps: p.court_fee_bps, review_fund_share_bps: p.review_fund_share_bps, crank_fee: p.crank_fee, finding_bond_min: p.finding_bond_min, finding_bond_bps: p.finding_bond_bps } });
+    return { bench, config: cfg, fees, total: fees.payer_pays, review_bench_id: bench.review_bench };
 }
 /** Unsigned transactions (base64, legacy, fee payer = payer) that state the case, plus the quote. */
 export async function stateCaseTxs(a) {
     const nonce = a.nonce === undefined || a.nonce === null ? newNonce() : BigInt(a.nonce);
-    const built = await stateCaseInstructions({ ...a, nonce });
     const q = await quoteCase(a.rpc, { bench: a.bench, review_slots: a.review_slots, callback: !!a.callback, programId: a.programId });
+    const built = await stateCaseInstructions({ ...a, nonce, review_bench_id: a.review_bench_id ?? q.review_bench_id });
     const rent = BigInt(await a.rpc("getMinimumBalanceForRentExemption", [built.record_size]));
     const { blockhash } = await latestBlockhash(a.rpc);
     const transactions = built.groups.map((g) => {
@@ -110,7 +120,8 @@ export async function stateCaseTxs(a) {
 export async function submitStatedCase(a) {
     if (a.nonce === undefined || a.nonce === null)
         throw new Error("the payment must carry the quoted nonce");
-    const built = await stateCaseInstructions({ ...a, nonce: BigInt(a.nonce) });
+    const q = await quoteCase(a.rpc, { bench: a.bench, review_slots: a.review_slots, callback: !!a.callback, programId: a.programId });
+    const built = await stateCaseInstructions({ ...a, nonce: BigInt(a.nonce), review_bench_id: a.review_bench_id ?? q.review_bench_id });
     if (a.signed.length !== built.groups.length)
         throw new Error(`expected ${built.groups.length} signed transactions`);
     const parsed = a.signed.map((b64) => parseTransaction(fromBase64(b64)));
@@ -122,11 +133,8 @@ export async function submitStatedCase(a) {
         if (!(await verifySignatures(p)))
             throw new Error(`transaction ${i}: bad or missing signature`);
     }
-    if (a.maxAmount !== undefined) {
-        const q = await quoteCase(a.rpc, { bench: a.bench, review_slots: a.review_slots, callback: !!a.callback, programId: a.programId });
-        if (q.total > BigInt(a.maxAmount))
-            throw new Error("the case costs more than the payment allows");
-    }
+    if (a.maxAmount !== undefined && q.total > BigInt(a.maxAmount))
+        throw new Error("the case costs more than the payment allows");
     const sim = await simulate(a.rpc, fromBase64(a.signed[0]));
     if (sim?.value?.err)
         throw new Error(`the first transaction does not simulate: ${JSON.stringify(sim.value.err)}`);

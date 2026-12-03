@@ -75,7 +75,8 @@ const max = (...a) => a.reduce((m, x) => (x > m ? x : m));
 export const DEFAULT_PARAMS = { court_fee_bps: 1000, review_fund_share_bps: 6000, crank_fee: 20000, review_stake_min: 50_000_000, review_stake_mult_bps: 20000, reward_bps: 200, reward_court_mult: 20, reward_cap: 1_000_000_000, upheld_clerk_bps: 5000, cheat_bps: 5000, cheat_cap: 1_000_000_000, miss_bps: 1000, finding_bond_min: 10_000_000, finding_bond_bps: 10000 };
 /**
  * What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback) + the finding bond (FF-02:
- * max(finding_bond_min, seat fees × finding_bond_bps) when the case has a review window; back at close unless overturned).
+ * max(finding_bond_min, seat fees × finding_bond_bps, the Full Court's seat fees) when the case has a review window (FF-32); back at
+ * close unless overturned).
  */
 export function caseFees(a) {
     const p = { ...DEFAULT_PARAMS, ...a.params };
@@ -83,7 +84,9 @@ export function caseFees(a) {
     const court = a.exempt ? 0n : bps(total, p.court_fee_bps);
     const toFund = bps(court, p.review_fund_share_bps);
     const crank = BigInt(p.crank_fee) * (a.callback ? 3n : 2n);
-    const bond = BigInt(a.review_slots ?? 1) > 0n ? max(BigInt(p.finding_bond_min), bps(total, p.finding_bond_bps)) : 0n;
+    // FF-32: at least the Full Court's seat fees
+    const courtFees = (a.court_seat_fees ?? []).reduce((s, x) => s + BigInt(x), 0n);
+    const bond = BigInt(a.review_slots ?? 1) > 0n ? max(BigInt(p.finding_bond_min), bps(total, p.finding_bond_bps), courtFees) : 0n;
     return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, finding_bond: bond, escrow: total + crank + bond, payer_pays: total + court + crank + bond };
 }
 /** FF-02: what an overturn pays the reviewer: min(court fees spent + reward, finding bond + this case's Review Fund inflow), bond first. */
@@ -123,6 +126,8 @@ export function cheatSlash(a) {
     const toProver = min(slash / 2n, BigInt(p.cheat_cap));
     return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: toProver, to_fund: slash - toProver };
 }
+/** FF-30: a redraw (a second sealed answer that is not a slashable cherry pick) costs miss_bps of the bond, all to the Review Fund */
+export const redrawSlash = (a) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
 export const missSlash = (a) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
 /** an attested seat's fee split among the clerks whose reveals opened, in commit order; the first takes the dust */
 export function attestedPay(fee, n) {

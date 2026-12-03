@@ -82,13 +82,15 @@ export interface FeeParams {
 export declare const DEFAULT_PARAMS: FeeParams;
 /**
  * What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback) + the finding bond (FF-02:
- * max(finding_bond_min, seat fees × finding_bond_bps) when the case has a review window; back at close unless overturned).
+ * max(finding_bond_min, seat fees × finding_bond_bps, the Full Court's seat fees) when the case has a review window (FF-32); back at
+ * close unless overturned).
  */
 export declare function caseFees(a: {
     seat_fees: N[];
     exempt?: boolean;
     callback?: boolean;
     review_slots?: N;
+    court_seat_fees?: N[];
     params?: Partial<FeeParams>;
 }): {
     seat_fees: bigint;
@@ -153,6 +155,11 @@ export declare function cheatSlash(a: {
     to_prover: bigint;
     to_fund: bigint;
 };
+/** FF-30: a redraw (a second sealed answer that is not a slashable cherry pick) costs miss_bps of the bond, all to the Review Fund */
+export declare const redrawSlash: (a: {
+    bond: N;
+    params?: Partial<FeeParams>;
+}) => bigint;
 export declare const missSlash: (a: {
     bond: N;
     params?: Partial<FeeParams>;

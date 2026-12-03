@@ -35,6 +35,8 @@ export interface StateCaseInput {
     } | null;
     /** the payer's root-coin token account, for the holder exemption (no scans) */
     fee_token_account?: AddressLike | null;
+    /** the bench's review bench id (Bench.review_bench); required when review_slots > 0 (FF-32). stateCaseTxs reads it. */
+    review_bench_id?: number | null;
     programId?: AddressLike;
 }
 /** The Record and ask instructions, grouped per transaction, in order. Pure: no RPC. */
@@ -74,6 +76,7 @@ export declare function quoteCase(rpc: Rpc, a: {
         payer_pays: bigint;
     };
     total: bigint;
+    review_bench_id: number;
 }>;
 /** Unsigned transactions (base64, legacy, fee payer = payer) that state the case, plus the quote. */
 export declare function stateCaseTxs(a: StateCaseInput & {

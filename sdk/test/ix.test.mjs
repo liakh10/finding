@@ -34,6 +34,12 @@ t("state-a-case groups: create (+grow), record chunks, ask; every group fits a l
   for (const record of ["", "x".repeat(8192), "\"\\\n".repeat(2000)]) {
     const text = { question: "Did it happen?", options: ["Yes", "No", "Undeterminable from the record"], record };
     const b = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 0 });
+    const withReview = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000, review_bench_id: 8 });
+    const askIx = withReview.groups.at(-1).at(-1);
+    const names = sdk.FINDING_IDL.instructions.find((x) => x.name === "ask").accounts.map((a) => a.name);
+    assert.equal(askIx.keys[names.indexOf("review_bench")].pubkey, (await sdk.benchAddress(8))[0]);
+    assert.equal(b.groups.at(-1).at(-1).keys[names.indexOf("review_bench")].pubkey, sdk.programId(), "no review window: absent");
+    await assert.rejects(sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000 }), /review bench/);
     const raw = sdk.encodeRecord(text).length;
     assert.equal(b.groups.length, 1 + Math.ceil(raw / sdk.RECORD_CHUNK) + 1);
     assert.equal(b.groups[0].filter((i) => i.data.length === 8 + 8).length, Math.ceil(b.record_size / sdk.MAX_ACCOUNT_GROWTH) - 1, "grow_record count");

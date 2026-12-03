@@ -90,6 +90,8 @@ pub struct Ask<'a> {
     pub callback: Option<Callback<'a>>,
     /// the payer's root-coin token account (holder exemption), or None
     pub holder_token: Option<Pubkey>,
+    /// the bench's review bench id (Bench.review_bench): required when `review_slots > 0` (FF-32), else None
+    pub review_bench_id: Option<u16>,
 }
 
 /// `ask(nonce, bench_id, standard, answer_slots, review_slots, callback)`
@@ -120,6 +122,7 @@ pub fn ask(a: &Ask) -> Instruction {
             AccountMeta::new_readonly(a.asker, true),
             AccountMeta::new(config_address(), false),
             AccountMeta::new(bench_address(a.bench_id), false),
+            AccountMeta::new_readonly(a.review_bench_id.map(bench_address).unwrap_or(ID), false),
             AccountMeta::new(record_address(&a.asker, a.nonce).0, false),
             AccountMeta::new(case, false),
             AccountMeta::new(finding_address(&case).0, false),

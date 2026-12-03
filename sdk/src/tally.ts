@@ -116,15 +116,18 @@ export const DEFAULT_PARAMS: FeeParams = { court_fee_bps: 1000, review_fund_shar
 
 /**
  * What `ask` takes: seat fees + court fee (0 for holders) + crank reserve (2 cranks, 3 with a callback) + the finding bond (FF-02:
- * max(finding_bond_min, seat fees × finding_bond_bps) when the case has a review window; back at close unless overturned).
+ * max(finding_bond_min, seat fees × finding_bond_bps, the Full Court's seat fees) when the case has a review window (FF-32); back at
+ * close unless overturned).
  */
-export function caseFees(a: { seat_fees: N[]; exempt?: boolean; callback?: boolean; review_slots?: N; params?: Partial<FeeParams> }) {
+export function caseFees(a: { seat_fees: N[]; exempt?: boolean; callback?: boolean; review_slots?: N; court_seat_fees?: N[]; params?: Partial<FeeParams> }) {
   const p = { ...DEFAULT_PARAMS, ...a.params };
   const total = a.seat_fees.reduce<bigint>((s, x) => s + BigInt(x), 0n);
   const court = a.exempt ? 0n : bps(total, p.court_fee_bps);
   const toFund = bps(court, p.review_fund_share_bps);
   const crank = BigInt(p.crank_fee) * (a.callback ? 3n : 2n);
-  const bond = BigInt(a.review_slots ?? 1) > 0n ? max(BigInt(p.finding_bond_min), bps(total, p.finding_bond_bps)) : 0n;
+  // FF-32: at least the Full Court's seat fees
+  const courtFees = (a.court_seat_fees ?? []).reduce<bigint>((s, x) => s + BigInt(x), 0n);
+  const bond = BigInt(a.review_slots ?? 1) > 0n ? max(BigInt(p.finding_bond_min), bps(total, p.finding_bond_bps), courtFees) : 0n;
   return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, finding_bond: bond, escrow: total + crank + bond, payer_pays: total + court + crank + bond };
 }
 
@@ -170,6 +173,8 @@ export function cheatSlash(a: { bond: N; fee?: N; unclaimed?: N; params?: Partia
   return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: toProver, to_fund: slash - toProver };
 }
 
+/** FF-30: a redraw (a second sealed answer that is not a slashable cherry pick) costs miss_bps of the bond, all to the Review Fund */
+export const redrawSlash = (a: { bond: N; params?: Partial<FeeParams> }) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
 export const missSlash = (a: { bond: N; params?: Partial<FeeParams> }) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
 
 /** an attested seat's fee split among the clerks whose reveals opened, in commit order; the first takes the dust */
