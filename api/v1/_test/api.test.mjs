@@ -85,6 +85,16 @@ test("reasons are withheld when the response bytes do not match reasons_hash", a
   assert.equal(JSON.parse(r.body).seats[0].reasons, null);
 });
 
+test("a seat without a template in its events (attested, unanswered) takes the bench seat's template", async () => {
+  const st = structuredClone(fx);
+  st.state.cases[A].seats[2].template = null;
+  st.state.cases[A].seats[2].kind = "attested";
+  const r = await handleV1({ method: "GET", path: `/v1/cases/${A}`, query: {}, source: memorySource(st), openapi, env, ip: "t" });
+  const seat = JSON.parse(r.body).seats[2];
+  assert.equal(seat.provider, "google");
+  assert.equal(seat.model, "gemini-3.8-flash");
+});
+
 test("finding: effective finality from the slot", async () => {
   const f = await get(`/v1/findings/${A}`);
   assert.equal(f.json.status, "provisional");

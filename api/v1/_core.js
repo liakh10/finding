@@ -155,9 +155,11 @@ function findingView(c, f, slot) {
   };
 }
 
-async function seatsView(list, { answers, tpls, nOptions, court }) {
+async function seatsView(list, { answers, tpls, nOptions, court, benchSeats = [] }) {
   const out = [];
-  for (const s of list ?? []) {
+  for (const s0 of list ?? []) {
+    // attested (and unanswered) seats carry no template in their events: the bench's seat names it
+    const s = s0.template ? s0 : { ...s0, template: benchSeats[s0.seat]?.template ?? null };
     const code = court ? sdk.COURT + s.seat : s.seat;
     const tpl = tpls[s.template];
     const ans = answers?.[String(code)];
@@ -208,7 +210,7 @@ async function caseView(src, c, slot) {
     ask_slot: c.ask_slot ?? null,
     answer_end_slot: c.answer_end_slot ?? null,
     review_slots: c.review_slots ?? null,
-    seats: await seatsView(c.seats, { answers, tpls, nOptions: n, court: false }),
+    seats: await seatsView(c.seats, { answers, tpls, nOptions: n, court: false, benchSeats: c.bench?.seats ?? [] }),
     finding,
     review,
     cites: c.cited ?? 0,
@@ -254,7 +256,7 @@ async function bundleOf(src, c, programs) {
   const answers = (await src.get(`cases/${c.case}/answers`).catch(() => null))?.seats ?? {};
   const seats = [];
   for (const s of c.seats ?? []) {
-    const t = tpls[s.template];
+    const t = tpls[s.template ?? c.bench?.seats?.[s.seat]?.template];
     const a = answers[String(s.seat)];
     const voted = s.option !== null && s.option !== undefined && s.option !== 255;
     seats.push({
