@@ -1,18 +1,17 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 6,
+ "round": 7,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 35,
+  "total": 36,
   "open_by_severity": {
-   "Medium": 1,
-   "Low": 2,
-   "High": 1
+   "Medium": 2,
+   "Low": 2
   },
-  "runs": "chain run A: 21/21 on program 50a54b2 (build 1cf931b); runs on 893ac1b in progress",
+  "runs": "chain: 21/21 on program 50a54b2; 21/22 twice on 893ac1b (FF-35 open there); runs on 5fe084d in progress",
   "note": "a second independent audit (audit2/, A2-NN) runs beside this one; its findings are tracked there"
  },
  "findings": [
@@ -241,7 +240,7 @@
    "severity": "Info",
    "title": "Callback: one shot, cranker-chosen accounts",
    "owner": "program",
-   "status": "checklist: one shot (callback_done set before the CPI), separate crank, close/refunds never wait on it; the authority PDA [\"callback\"] is global, so a consumer must check that the passed finding/case is its own (SECURITY.md)",
+   "status": "fixed in Rust (893ac1b: the callback authority is the PDA [\"callback\", case], one shot)",
    "where": "SPEC §5 callback (crank, CPI into the asker)",
    "issue": "Solana forbids A->B->A re-entrancy, so a callback cannot re-enter finding. The cranker chooses the remaining accounts.",
    "proof": "r1-chain FF-21.",
@@ -340,7 +339,7 @@
    "severity": "Medium",
    "title": "A 'redraw' proof voids a seat with no slash: a clerk keeps a spare draw and vetoes a provisional finding for free; during a pending review it turns an upheld finding into a paid overturn",
    "owner": "program",
-   "status": "fixed in Rust (c2c8f8f: a redraw costs miss_bps of the bond; chain proof green (run A 21/21 on program 50a54b2)",
+   "status": "fixed in Rust (c2c8f8f; since 893ac1b the redraw prover takes half the miss, A2-03, so a self-void costs miss_bps / 2 of the bond and a miss); chain proof green",
    "where": "prove_cherry_pick (10e19b7): any second sealed answer under the seat commit voids the vote; slash only when Grade A and (streamed or the bytes read another letter); a provisional finding is re-tallied in place, also while review_pending; tally_review compares the court with the re-tallied option",
    "issue": "(a) The prover chooses whether to show the response bytes: with an empty response the proof is a redraw, so a clerk with a spare pre-post draw voids its own counted seat whenever it likes for the transaction fee (measured: 15,000 lamports on a 0.1 SOL bond), after seeing the provisional finding. FF-26's half-slash is dodged the same way. (b) With a review pending, voiding one pivotal bench seat makes the bench's finding 'none'; the Full Court then finds the same option the bench found, and tally_review calls it an overturn: the reviewer (the clerk itself or a partner) gets its stake back and is paid from the asker's finding bond, and the finding is recorded as overturned.",
    "proof": "audit/chain/proofs.test.mjs FF-30 and FF-30b (both fail on the program build 10e19b7+).",
@@ -395,11 +394,22 @@
    "severity": "High",
    "title": "redesignate charges a miss to an honest clerk that is still inside the program's own minimum take-to-post time (and Apostille's allowed batch latency)",
    "owner": "program",
-   "status": "open",
+   "status": "fixed in Rust (5fe084d: redesignate of a taken seat only after max(phase end, take + LATE_TAKE)); proven open on 893ac1b in two chain runs; proof on 5fe084d queued",
    "where": "redesignate (893ac1b, audit2 A2-02): allowed at slot >= drawn_slot + designated_slots; a seat taken this phase with no post costs the taker miss_bps; take_seat accepts a take until the last slot of the phase",
    "issue": "A post needs after_slot >= take + TAKE_GAP (64) and slot >= after_slot + POST_GAP (128), plus the notary's batch on chain (150 slots typical, up to max_merge_slots 600). So a take in the last 192 slots of a 750-slot phase can never post before the phase ends, and with a slow but in-bounds notary any take after the first ~86 slots cannot either. The program accepts those takes, and at the phase end anyone cranks redesignate: the honest clerk loses 10% of its bond (and falls under the minimum bond), while its answer still posts and counts a little later. A restart, a lagging RPC or a congested slot is enough.",
    "proof": "audit/chain/proofs.test.mjs FF-35 (quick build: phase = TAKE_GAP + POST_GAP + 12 slots, take 8 slots before the phase end, redesignate at the end, the post then accepted).",
    "fix": "A taken seat's phase runs until max(drawn_slot + designated_slots, taken_slot + LATE_TAKE): redesignate is refused (TooEarly) before that, and the miss is charged only when nothing was posted by then. Or refuse a take that cannot post inside its phase and never charge a taker whose Take is younger than LATE_TAKE."
+  },
+  {
+   "id": "FF-36",
+   "severity": "Medium",
+   "title": "A roll change between the seed slot and assign re-rolls the draw: an operator with spare clerk keys vetoes draws it dislikes",
+   "owner": "program",
+   "status": "open",
+   "where": "draw_hash (893ac1b): the draw uses the SlotHashes entry of max(target, the roll's last change + 1); set_cap is open to any clerk once per CAP_GAP",
+   "issue": "The rule stops anyone predicting a draw from a roll change, but not vetoing one: when the hash of ask_slot + 2 appears, the operator computes the draw (assign is not cranked yet, or its set_cap wins the slot by priority fee), flips one of its clerks on or off the roll, and the draw moves to a fresh, later hash. Each spare clerk key gives one re-roll per CAP_GAP, so the chance of being designated rises from f to 1 - (1 - f)^(k + 1). The same works for redesignate and the Full Court draw. With FF-05 a designated sealed clerk can only weaken a finding; for attested seats this is capture of the pair.",
+   "proof": "audit/chain/proofs.test.mjs FF-36.",
+   "fix": "Freeze the roll for a case between its seed slot and its assign: keep the hash of ask_slot + 2 and ignore roll changes made after ask for that draw by refusing set_cap while a provider's page 0 counts cases awaiting assign (ask increments, assign decrements; assign is permissionless and prompt), or apply roll changes only at fixed epoch boundaries and draw from the roll as of the case's epoch."
   }
  ]
 }

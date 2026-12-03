@@ -266,7 +266,7 @@ export async function world() {
 
   const REC = { question: 'Did the record show the invoice was paid?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Invoice 17 marked paid on the ledger page.' };
   /** asks a case on bench 1 (or `benchId`), assigns it; returns the case context */
-  W.ask = async ({ standard = 0, answerSlots = 400n, reviewSlots = 60n, rec = REC, benchId = 1 } = {}) => {
+  W.ask = async ({ standard = 0, answerSlots = 400n, reviewSlots = 60n, rec = REC, benchId = 1, assign = true } = {}) => {
     const asker = await W.newKey(5);
     const nonce = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
     const caseKey = fc.casePda(asker.publicKey, nonce);
@@ -285,6 +285,7 @@ export async function world() {
     const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey) };
     const c = await fc.readCase(caseKey);
     await W.waitSlot(BigInt(c.ask_slot) + 4n);
+    if (!assign) return C;
     await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES }), [ro(W.roll0)])], [admin]);
     return C;
   };

@@ -105,7 +105,9 @@ test('FF-23 + FF-03 + FF-24: only pre-reveal evidence counts; only Grade A evide
   let k = await fc.readClerk(H.publicKey);
   assert.equal(BigInt(k.cheats), 0n, 'a same-letter second answer marked the clerk a cheat');
   assert.equal(bond0 - BigInt(k.bond), bond0 * BigInt(W.params.miss_bps) / 10_000n, 'a redraw must cost exactly miss_bps of the bond');
-  assert.ok((await W.balance(prover.publicKey)) <= pb0 + 10_000_000n, 'a redraw paid its prover a share of the bond'); // only the buffer rent comes back
+  // A2-03 (893ac1b): the prover of a redraw takes at most half the miss (hunting pays its fees); the rest goes to the Review Fund
+  const rent = 80_000_000n; // the prover's buffer rent comes back with the proof
+  assert.ok((await W.balance(prover.publicKey)) - pb0 <= (bond0 * BigInt(W.params.miss_bps) / 10_000n) / 2n + rent, 'a redraw paid its prover more than half the miss');
   // the cheater's own pre-post draw with another letter, Grade A: slash, the prover takes at most half, the fund never falls
   const fund0 = await W.pool(1);
   const bond1 = BigInt(k.bond), pb = await W.balance(prover.publicKey);
@@ -139,7 +141,8 @@ test('FF-30: voiding one\'s own counted seat with a spare draw (no bytes shown: 
   const r = await W.prove(C, 0, H, H.publicKey, p.spare.sealed, Buffer.alloc(0)); // the clerk hides the letter
   if (r.ok) {
     const cost = before - (await wealth(H));
-    assert.ok(cost * 10n >= BigInt(BOND), `the clerk voided its own seat for ${cost} lamports (bond ${BOND}): a free veto over a provisional finding`);
+    // the clerk as its own prover gets half the miss back (A2-03): the veto costs at least miss_bps / 2 of the bond and a miss on its record
+    assert.ok(cost * 10_000n * 2n >= BigInt(BOND) * BigInt(W.params.miss_bps), `the clerk voided its own seat for ${cost} lamports (bond ${BOND}): a free veto over a provisional finding`);
   }
 });
 
@@ -419,3 +422,25 @@ test('FF-35: an honest clerk that took its seat in its phase and posts as fast a
   const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
   assert.ok(lost === 0n, `redesignate (accepted: ${rd.ok}) took ${lost} lamports of the bond of a clerk whose answer the program then accepted (post ok: ${post.ok}): a take late in a phase is a certain miss`);
 });
+
+test('FF-36: a roll change made after the seed slot is hashed cannot re-roll the draw before assign', async () => {
+  const a = await solo('ff36a');
+  const b = await W.clerk(`ff36b-${RUN}`); // a second key of the same operator, on the roll
+  const C = await W.ask({ assign: false });
+  const c0 = await caseOf(C);
+  // the hash of ask_slot + 2 is public now: the operator computes the draw, dislikes it, and flips one of its clerks off the roll
+  const sh = Buffer.from((await W.conn.getAccountInfo(W.SLOT_HASHES, 'confirmed')).data);
+  let want = null;
+  for (let i = 0; i < Number(sh.readBigUInt64LE(0)); i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < BigInt(c0.ask_slot) + 2n) break; want = Buffer.from(sh.subarray(16 + 40 * i, 48 + 40 * i)); }
+  assert.ok(want, 'the entry left SlotHashes before this test read it');
+  let flip;
+  for (let t = 0; t < 20; t++) { flip = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: b.publicKey, config: fc.config, clerk: fc.clerkPda(b.publicKey) }), [W.rw(W.roll0)])], [b]); if (flip.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  await W.waitSlot((await W.slot()) + 3n);
+  const as = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0)])], [W.admin]);
+  assert.ok(as.ok, as.code);
+  void a; void want;
+  // draw_hash takes the SlotHashes entry of max(ask_slot + 2, the roll's last change + 1): an accepted change here IS a fresh draw
+  const rerolled = flip.ok && (await rollChangedAfter(BigInt(c0.ask_slot) + 2n));
+  assert.equal(rerolled, false, 'the operator saw the draw of ask_slot + 2, changed the roll before assign and got a fresh draw from a later hash (one re-roll per spare clerk key)');
+});
+async function rollChangedAfter(slot) { const d = Buffer.from((await fc.info(W.roll0)).data); return d.readBigUInt64LE(24) >= slot; }
