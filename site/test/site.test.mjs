@@ -19,6 +19,7 @@ import { promptText, problems } from '../../ui/prompt.js';
 import { oneLine, grade, finality, sol, need } from '../../ui/fmt.js';
 import { linksHTML } from '../../ui/app.js';
 import { cleanEnv, HOOKS } from '../lab.mjs';
+import { filterClosing, mentionsClosing } from '../closing.mjs';
 import { prompt as programPrompt, tally, STANDARD } from '../../program/lib/bytes.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -267,4 +268,34 @@ test('server: an empty docket is honest: zeros, empty lists, the specimen card',
 test('lab: hooks never receive a provider key', () => {
   const env = cleanEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: 'y', GITHUB_TOKEN: 'z', FINDING_RPC: 'http://127.0.0.1:32899', SOME_SECRET: 's' });
   assert.deepEqual(Object.keys(env).sort(), ['FINDING_RPC', 'PATH']);
+});
+
+/* ------------------------------------------------------------ nothing about closing on a public surface */
+
+test('closing: the report filter drops sections, sentences, clauses and items about closing, and keeps JSON "closing quote"', () => {
+  const md = '# Run\n\nAll green (bytes, tally, the state machine with wind-down), from the contract. Next line stays.\n\n## Wind-down drill\n\nsecret steps\n\n### deeper\n\nmore\n\n## Kept\n\n- a, close_config b, c\n- plain\n\n| run | what |\n|---|---|\n| one | x 1, walks ending in a shutdown, y 2 |\n\nThe reply\'s closing quote is checked.\n';
+  const { body, changed } = filterClosing(md);
+  assert.equal(changed, true);
+  assert.equal(mentionsClosing(body), false);
+  assert.doesNotMatch(body, /secret steps|deeper|close_config/);
+  assert.match(body, /All green \(bytes, tally\), from the contract\. Next line stays\./);
+  assert.match(body, /- a, c/);
+  assert.match(body, /\| one \| x 1, y 2 \|/);
+  assert.match(body, /closing quote is checked/);
+  assert.equal(filterClosing('nothing here').changed, false);
+});
+
+test('closing: no built page says wind-down, close_config, closing, shutdown or sunset; a filtered report links no source', () => {
+  const pages = [];
+  const walk = d => { for (const f of fs.readdirSync(path.join(ROOT, d))) { const p = path.join(d, f); if (f.endsWith('.html')) pages.push(p); } };
+  walk('.'); for (const d of ['docs', 'reports']) if (fs.existsSync(path.join(ROOT, d))) walk(d);
+  assert.ok(pages.length >= 15);
+  for (const p of pages) {
+    const html = read(p);
+    const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'");
+    assert.equal(mentionsClosing(text), false, `${p}: ${(/.{0,40}(wind|clos|shut|sunset).{0,40}/i.exec(text) || [''])[0]}`);
+    assert.doesNotMatch(html, /close_config|wind[- ]?down/i, p);
+  }
+  const fuzzSrc = fs.existsSync(path.join(ROOT, 'fuzz/reports/fuzz.md')) ? read('fuzz/reports/fuzz.md') : '';
+  if (mentionsClosing(fuzzSrc)) assert.doesNotMatch(read('reports/fuzz.html'), /class="report-src"/);
 });

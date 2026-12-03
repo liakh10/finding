@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { frontMatter, render, esc, inline } from './md.mjs';
 import { shell } from './layout.mjs';
 import { faviconSVG } from '../ui/mark.js';
+import { filterClosing, mentionsClosing, CLOSING as CLOSING_RE } from './closing.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
@@ -92,7 +93,7 @@ for (const d of docs) {
 
 /* ------------------------------------------------------------------ changelog and reports */
 {
-  const src = exists('CHANGELOG.md') ? read('CHANGELOG.md') : '# Changelog\n\nNothing yet.\n';
+  const src = filterClosing(exists('CHANGELOG.md') ? read('CHANGELOG.md') : '# Changelog\n\nNothing yet.\n').body;
   const r = render(src, { link: linker(''), origin: site.origin });
   route('/changelog');
   emit('changelog.html', shell({ nav: '', title: 'Changelog', canonical: '/changelog', body: `<div class="doc">${docAside('', [])}<article class="prose">${r.html}</article></div>` }, site));
@@ -110,7 +111,10 @@ for (const d of docs) {
 
   if (exists('audit/findings.json')) {
     const reg = JSON.parse(read('audit/findings.json'));
-    const F = reg.findings || [];
+    // an audit item about closing the project is not published (house rule); with one held back the page does not link the file
+    const ALL = reg.findings || [];
+    const F = ALL.filter(f => !mentionsClosing(JSON.stringify(f)));
+    const auditFiltered = F.length !== ALL.length;
     const SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
     const STATUS = {
       open: 'not fixed yet',
@@ -144,7 +148,7 @@ for (const d of docs) {
     const summary = `${F.length} audit items over ${Number(reg.round) + 1} rounds: ${sevLine}; ${stLine}`;
     const body = `<h1 id="audit-findings">Audit findings</h1>`
       + `<p>Every item the audit has raised against the program, the clerk, the templates, the indexer, the SDK and the examples, with its severity, the parts that own the fix and the test that proves it. Low and open ones included. Round ${esc(reg.round)}.</p>`
-      + `<p class="report-sum">${esc(summary)}</p>${srcLine('audit/findings.json')}`
+      + `<p class="report-sum">${esc(summary)}</p>${auditFiltered ? '' : srcLine('audit/findings.json')}`
       + `<h2 id="findings">Findings</h2><div class="table"><table class="findings"><thead><tr><th>Id</th><th>Severity</th><th>Status</th><th>Round</th><th>Finding</th><th>Owner</th></tr></thead><tbody>${rows}</tbody></table></div>`
       + `<h2 id="scale">Severity and status</h2>${scaleText}${scale}${statusTable}`
       + `<h2 id="in-full">Every finding in full</h2>${full}`;
@@ -161,13 +165,14 @@ for (const d of docs) {
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir, f, slug: part === 'fuzz' ? f.replace(/\.md$/, '') : `${part}-${f.replace(/\.md$/, '')}` });
   }
   if (exists('reports')) for (const f of fs.readdirSync(path.join(ROOT, 'reports')).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir: 'reports', f, slug: f.replace(/\.md$/, '') });
-  const CLOSING = /\b(wind[- ]down|shut ?down|closing run|sunset)\b/i;   // house rule: nothing about closing on a public surface
   for (const { dir, f, slug } of mdSources) {
-    const { meta, body } = frontMatter(read(`${dir}/${f}`));
-    if (CLOSING.test(body)) { console.warn(`reports: ${dir}/${f} held back (it mentions closing; the owning part rewords it)`); continue; }
+    const src = frontMatter(read(`${dir}/${f}`));
+    // house rule: sections, sentences and clauses about closing the project are not published; a filtered page links no source
+    const { body, changed } = filterClosing(src.body);
+    const meta = Object.fromEntries(Object.entries(src.meta).filter(([, v]) => !mentionsClosing(v)));
     const r = render(dashFix(body), { link: linker(dir), origin: site.origin });
     route(`/reports/${slug}`);
-    const html = r.html.replace(/(<\/h1>)/, `$1${srcLine(`${dir}/${f}`)}`);
+    const html = r.html.replace(/(<\/h1>)/, `$1${changed ? '' : srcLine(`${dir}/${f}`)}`);
     emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, title: meta.title || r.title || slug, description: meta.summary || `${r.title || slug}: Finding of Fact report.`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose report">${html}</article></div>` }, site));
     items.push({ slug, title: meta.title || r.title || slug, summary: meta.summary || '' });
   }
@@ -192,7 +197,7 @@ for (const [file, html] of outputs) {
   if (/\b\d{1,2}:\d{2}\s?(am|pm|utc|UTC)\b/i.test(text)) problems.push(`${file}: clock time in copy`);
   if (/\b(sandbox|demo mode|not on chain yet|coming soon|pre-launch)\b/i.test(text)) problems.push(`${file}: banned label`);
   if (/\b(bet|bets|betting|wager|wagers|odds|gamble|gambling|jackpot|yield|apy)\b/i.test(text)) problems.push(`${file}: betting or yield word`);
-  if (/\b(wind[- ]down|shut ?down|closing the program|sunset)\b/i.test(text)) problems.push(`${file}: closing on a public surface`);
+  if (CLOSING_RE.test(text) || /close_config/i.test(html)) problems.push(`${file}: closing on a public surface`);
   if (/<h[1-3][^>]*>[^<]*\.\s*<\/h[1-3]>/.test(html)) problems.push(`${file}: headline ends with a period`);
   for (const m of html.matchAll(/href="(\/[^"#?]*)/g)) {
     const u = m[1].replace(/\/$/, '') || '/';

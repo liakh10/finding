@@ -4,7 +4,7 @@ import * as api from './data.js';
 import { mountBench } from './benchview.js';
 import { normalize } from './bench.js';
 import { SPECIMEN } from './specimen.js';
-import { esc, int, short, standard, grade, finality, letterIndex, LETTERS } from './fmt.js';
+import { esc, int, short, standard, grade, finality, letterIndex, LETTERS, need } from './fmt.js';
 import { rowsHTML, countersHTML } from './rows.js';
 
 const $ = s => document.querySelector(s);
@@ -41,11 +41,34 @@ function panel(n, { specimen, unavailable }) {
   const open = $('[data-open]');
   if (specimen) { open.href = '/docket'; open.textContent = 'See the docket'; }
   else { open.href = `/f/${encodeURIComponent(n.key)}`; open.textContent = 'Open the finding'; }
+  decide(n, { specimen });
   const note = $('[data-spec-note]');
   note.hidden = !specimen;
   note.textContent = unavailable
     ? 'The docket is not answering right now, so this is the specimen. Live cases show here when it answers.'
     : 'No case has been stated yet. The first real case draws here, seat by seat, as its sealed answers land.';
+}
+
+/** the three steps that decide this case, filled from the case itself (the strip under the figure) */
+function decide(n, { specimen }) {
+  const total = n.seats.length;
+  const answered = n.seats.filter(s => s.letter).length;
+  const nd = need(n.standard, total);
+  const counts = n.options.map((_, i) => n.seats.filter(s => s.letter === LETTERS[i]).length);
+  const top = Math.max(0, ...counts);
+  const lead = top ? LETTERS[counts.indexOf(top)] : null;
+  const f = n.finding;
+  const st = standard(n.standard);
+  const third = f?.status === 'no_finding'
+    ? `No option reached ${nd.n} of ${total}: no finding.`
+    : f && lead ? `${lead} has ${top} of ${total}, the standard needs ${nd.n}: met.`
+      : `It needs ${nd.n} of ${total} seats on one option${lead ? `; ${lead} has ${top} so far` : ''}.`;
+  const steps = [
+    ['01 \u00b7 answer', 'Each seat answers', specimen ? 'A clerk drawn by slot hash asks the named model through an Apostille notary and posts the sealed receipt.' : `${answered} of ${total} seats sealed. A clerk drawn by slot hash asks each named model through an Apostille notary.`],
+    ['02 \u00b7 check', 'The chain checks every word', 'Each receipt is verified by CPI, the request rebuilt from the question on chain, the answer bytes hashed against the seal.'],
+    [`03 \u00b7 ${st.short}`, st.name, specimen ? `It needs ${nd.n} of ${total} seats on one option, counting empty seats against.` : third],
+  ];
+  $('[data-decide]').innerHTML = steps.map(([k, h, p]) => `<li><span class="k">${esc(k)}</span><b>${esc(h)}</b><span>${esc(p)}</span></li>`).join('');
 }
 
 async function loadCase() {

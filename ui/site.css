@@ -443,3 +443,17 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 /* base58 keys are case-sensitive: never uppercase them inside caps labels */
 .k code, .k .key, .k [data-key-line] code { text-transform: none; letter-spacing: .02em; }
 .ca code { background: none; border: 0; padding: 0; }
+
+/* home: the figure on top, the three steps that decide this case at the foot of the column, level with the panel's actions */
+.hero-left { display: flex; flex-direction: column; justify-content: space-between; gap: 36px; min-width: 0; align-self: stretch; }
+.decide { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule); }
+.decide li { display: flex; flex-direction: column; gap: 6px; padding: 18px 22px 0 0; min-width: 0; }
+.decide li + li { padding-left: 22px; border-left: 1px solid var(--rule); }
+.decide b { font: 300 21px/1.2 var(--display); }
+.decide li > span:last-child { font-size: 14px; line-height: 1.5; color: var(--bone-2); }
+@media (max-width: 1100px) { .hero-left { gap: 28px; } }
+@media (max-width: 560px) {
+  .decide { grid-template-columns: minmax(0, 1fr); }
+  .decide li, .decide li + li { padding: 14px 0 0; border-left: 0; }
+  .decide li + li { border-top: 1px solid var(--rule); margin-top: 14px; }
+}
