@@ -95,3 +95,21 @@ test('event-cpi inner instructions decode, a copy in the logs is not counted twi
   tx.meta.err = { InstructionError: [0, 'x'] };
   assert.equal(txEvents(tx, PID, coder).length, 0, 'a failed transaction has no events');
 });
+
+test('fold: an overturn spends the finding bond; a redraw proof is no cheat; FindingRetallied replaces the finding', async () => {
+  const { emptyState, apply } = await import('../lib/fold.mjs');
+  const s = emptyState('p');
+  const ctx = n => ({ sig: `s${n}`, slot: n });
+  const k = b58(sha256('case'));
+  apply(s, { name: 'CaseAsked', data: { case: k, asker: k, payer: k, nonce: 1n, record: k, record_hash: new Uint8Array(32), bench_id: 1, standard: 0, n_options: 2, seats: 1, mode: 0, answer_end_slot: 9n, review_slots: 9n, seat_fees: 1n, court_fee: 0n, finding_bond: 10n, fee_exempt: false, callback: null } }, ctx(1));
+  assert.equal(s.cases[k].finding_bond, '10');
+  apply(s, { name: 'SealedAnswerPosted', data: { case: k, seat: 0, court: false, clerk: k, designated: true, template: k, option: 0, grade: 2, notary: k, batch_seq: 0n, leaf_index: 0, leaf: new Uint8Array(32), before_slot: 1n, witnessed: false, salt: new Uint8Array(32), request_commit: new Uint8Array(32), response_commit: new Uint8Array(32), model_reported_hash: new Uint8Array(32), reasons_hash: new Uint8Array(32), usage_in: 1, usage_out: 1 } }, ctx(2));
+  apply(s, { name: 'CaseTallied', data: { case: k, finding: k, option: 0, status: 1, standard: 0, weights: [1, 0, 0, 0, 0, 0], seated_weight: 1, answered: 1, lowest_grade: 2, provisional_slot: 3n, final_after_slot: 12n, refunded: 0n } }, ctx(3));
+  apply(s, { name: 'CherryPickProven', data: { case: k, seat: 0, court: false, clerk: k, prover: k, slashed: false, to_prover: 0n, to_fund: 0n, refunded: 1n } }, ctx(4));
+  assert.equal(s.counters.cheats, 0); assert.equal(s.counters.redraws, 1); assert.equal(s.cases[k].seats[0].void_reason, 'redraw');
+  apply(s, { name: 'FindingRetallied', data: { case: k, option: 255, status: 4, votes: [0, 0, 0, 0, 0, 0], answered: 0, grade: 255 } }, ctx(5));
+  assert.equal(s.cases[k].finding.status, 'no_finding'); assert.equal(s.cases[k].finding.option, null);
+  apply(s, { name: 'ReviewRequested', data: { case: k, review: k, reviewer: k, deposit: 5n, stake: 2n, court_bench: 2, seats: 1, answer_end_slot: 20n } }, ctx(6));
+  apply(s, { name: 'ReviewTallied', data: { case: k, review: k, original_option: 255, court_option: 1, overturned: true, status: 3, weights: [0, 1, 0, 0, 0, 0], reward: 0n, paid_from_bond: 3n, paid_from_fund: 0n, stake_to_clerks: 0n, stake_to_fund: 0n, refund_to_reviewer: 2n } }, ctx(7));
+  assert.equal(s.cases[k].finding_bond, '0'); assert.equal(s.cases[k].finding.status, 'overturned'); assert.equal(s.cases[k].finding.final_after_slot, '7');
+});

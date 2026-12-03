@@ -306,6 +306,7 @@ const H = {
     }
     if (d.overturned) {
       s.counters.overturned++;
+      c.finding_bond = '0'; // the overturn pays from the case's finding bond; the rest goes to the Review Fund (program: c.finding_bond = 0)
       // what the reviewer was paid for the overturn: from the finding bond and from the fund (program counter review_fund_paid)
       if (d.paid_from_fund !== undefined || d.paid_from_bond !== undefined) add(s.counters, 'review_fund_paid', big(d.paid_from_bond) + big(d.paid_from_fund));
       else add(s.counters, 'review_fund_paid', big(d.reward) + (big(r.deposit) > big(r.stake) ? big(r.deposit) - big(r.stake) : 0n));
