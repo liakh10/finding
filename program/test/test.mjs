@@ -193,10 +193,15 @@ ok(await rollTotal(1) === 5 && await rollTotal(2) === 4 && C0.caps === 0b1110 &&
   await refused(send(clerks[0], [await capIx(clerks[0], 4, true)], 'too soon'), 'TooEarly', 'set_cap: a clerk changes a roll at most once per CAP_GAP slots (A2-01)');
   const keyAt = async (p, i) => new PublicKey((await conn.getAccountInfo(K.roll(p, 0))).data.subarray(32 + 32 * i, 64 + 32 * i));
   const C1 = await fof.fetch('clerk', K.clerk(clerks[1].publicKey));
-  ok(await rollTotal(4) === 2 && (await keyAt(4, 0)).equals(PublicKey.default) && C1.rollPos[4] === 1 && (await keyAt(4, 1)).equals(clerks[1].publicKey), 'set_cap off: the entry becomes a tombstone, the other clerk keeps its place (append-only, FF-36)');
-  await waitSlots(3);
-  await send(clerks[0], [await capIx(clerks[0], 4, true)], 'on');
-  ok(await rollTotal(4) === 3 && (await fof.fetch('clerk', K.clerk(clerks[0].publicKey))).rollPos[4] === 2, 'set_cap on: appended at the end');
+  ok(await rollTotal(4) === 2 && (await keyAt(4, 0)).equals(PublicKey.default) && C1.rollPos[4] === 1 && (await keyAt(4, 1)).equals(clerks[1].publicKey), 'set_cap off: the entry becomes a tombstone, the other clerk keeps its place (nothing moves, FF-36)');
+  for (let i = 0; i < 2; i++) {
+    await waitSlots(3);
+    await send(clerks[0], [await capIx(clerks[0], 4, true)], 'on');
+    await waitSlots(3);
+    if (i === 0) await send(clerks[0], [await capIx(clerks[0], 4, false)], 'off again');
+  }
+  const C0b = await fof.fetch('clerk', K.clerk(clerks[0].publicKey));
+  ok(await rollTotal(4) === 2 && C0b.rollPos[4] === 0 && (C0b.caps & 16) && (await keyAt(4, 0)).equals(clerks[0].publicKey), 'set_cap churn (on, off, on, off, on): the clerk reuses its one entry, the roll does not grow (FF-38)');
 }
 const byKey = new Map(clerks.map(k => [k.publicKey.toBase58(), k]));
 
@@ -731,9 +736,18 @@ section('release_seat (R2-02: an answer that cannot count hands the seat back wi
   const k0 = await fof.fetch('clerk', K.clerk(x.clerk.publicKey));
   await writeBuffer(ck, 0, x.clerk, fof.payload(x.receipt, x.proof, x.resp));
   const relIx = async () => m.releaseSeat(0, [...x.secret]).accountsPartial({ key: x.clerk.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: x.s.template, take: K.take(ck, 0, x.clerk.publicKey), buffer: K.answer(ck, 0, x.clerk.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(x.notary.kp.publicKey), batchLog: x.notary.log, epoch: null }).instruction();
+  {
+    // FF-37: a streamed receipt (a stream the clerk may have cut) never releases a seat
+    const sx = (await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => x.clerk, flags: A.FLAGS.salted | A.FLAGS.streamed | A.FLAGS.upstream_error, resp: () => Buffer.from(jcs({ v: 1, status: 200, body: { id: 'm', content: [{ type: 'text', text: '{"fin' }] }, incomplete: true })) }))[0];
+    await send(x.clerk, [await m.closeAnswer(0).accountsPartial({ owner: x.clerk.publicKey, config: K.config, case: ck, buffer: K.answer(ck, 0, x.clerk.publicKey) }).instruction()], 'close');
+    await writeBuffer(ck, 0, x.clerk, fof.payload(sx.receipt, sx.proof, sx.resp));
+    await refused(send(x.clerk, [heapFrame, await m.releaseSeat(0, [...x.secret]).accountsPartial({ key: x.clerk.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: x.s.template, take: K.take(ck, 0, x.clerk.publicKey), buffer: K.answer(ck, 0, x.clerk.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(x.notary.kp.publicKey), batchLog: x.notary.log, epoch: null }).instruction()], 'cut'), 'Policy', 'release_seat: a streamed (cuttable) answer never releases the seat (FF-37)');
+    await send(x.clerk, [await m.closeAnswer(0).accountsPartial({ owner: x.clerk.publicKey, config: K.config, case: ck, buffer: K.answer(ck, 0, x.clerk.publicKey) }).instruction()], 'close');
+    await writeBuffer(ck, 0, x.clerk, fof.payload(x.receipt, x.proof, x.resp));
+  }
   await send(x.clerk, [heapFrame, await relIx()], 'release');
   const c = await fof.fetch('case', ck), tk = await fof.fetch('take', K.take(ck, 0, x.clerk.publicKey)), k1 = await fof.fetch('clerk', K.clerk(x.clerk.publicKey));
-  ok(tk.released && c.seats[0].taker.equals(PublicKey.default) && c.seats[0].status === 0 && k1.bond.toString() === k0.bond.toString(), 'release_seat: a sealed upstream error under the seat commit releases the seat; the bond untouched');
+  ok(tk.released && c.seats[0].taker.equals(PublicKey.default) && c.seats[0].status === 0 && k1.bond.toString() === k0.bond.toString(), 'release_seat: a complete unstreamed sealed answer that cannot be read (status 529) releases the seat; the bond untouched');
   const good = await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => x.clerk });
   await postAnswer(ck, good[0], { refuse: 'WrongAccount', refuseName: 'post: a released Take can no longer post (R2-02)' });
 }

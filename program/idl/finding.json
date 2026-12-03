@@ -6310,7 +6310,7 @@
           {
             "name": "roll_pos",
             "docs": [
-              "position in each provider's roll (NO_POS when not in it)"
+              "its entry in each provider's roll (NO_POS until it first joins; kept for life, FF-38; on the roll now = caps bit)"
             ],
             "type": {
               "array": [
@@ -7321,31 +7321,43 @@
                     32
                   ]
                 },
-                240
+                220
+              ]
+            }
+          },
+          {
+            "name": "created",
+            "docs": [
+              "the slot each entry was created (appended; never changes): a draw for slot T counts the entries created before T"
+            ],
+            "type": {
+              "array": [
+                "u32",
+                220
               ]
             }
           },
           {
             "name": "joined",
             "docs": [
-              "the slot each entry was appended in: a draw for slot T counts only the entries appended before T (the roll as it was at T)"
+              "the slot its clerk last joined (FF-38: one entry per clerk for life; a rejoin reuses it)"
             ],
             "type": {
               "array": [
                 "u32",
-                240
+                220
               ]
             }
           },
           {
             "name": "left",
             "docs": [
-              "the slot the entry's clerk left (0 = still there): an entry that left before T was not on the roll at T (a draw tries again)"
+              "the slot its clerk left (0 = on the roll now)"
             ],
             "type": {
               "array": [
                 "u32",
-                240
+                220
               ]
             }
           }

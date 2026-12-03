@@ -39,8 +39,8 @@ pub const CALLBACK_ACCOUNTS_MAX: usize = 3;
 pub const COURT: u8 = 16; // seat codes 0..8 = the bench's seats, 16..24 = the Full Court's
 pub const NONE: u8 = 255;
 pub const PROVIDERS: usize = 8; // provider ids 1..=7 (Apostille: 1 anthropic, 2 openai, 3 google, 4 xai, 5 openrouter)
-pub const ROLL_PAGE: usize = 240;
-pub const ROLL_PAGES: u16 = 1_024; // 245,760 entries per provider (FF-09: never full for an honest registrant)
+pub const ROLL_PAGE: usize = 220;
+pub const ROLL_PAGES: u16 = 1_024; // 225,280 clerks per provider, one entry each for life (FF-09, FF-38)
 pub const NO_POS: u32 = u32::MAX;
 pub const NO_BENCH: u16 = u16::MAX;
 pub const MAX_ACCOUNT_GROWTH: usize = 10_240;
@@ -371,7 +371,7 @@ pub struct Clerk {
     pub exit_after_slot: u64,
     pub cheats: u32,
     pub misses: u32,
-    /// position in each provider's roll (NO_POS when not in it)
+    /// its entry in each provider's roll (NO_POS until it first joins; kept for life, FF-38; on the roll now = caps bit)
     pub roll_pos: [u32; PROVIDERS],
     pub registered_slot: u64,
     /// FF-14: no exit before every counted answer's case can no longer be reviewed or proven (answer end + review window + exit)
@@ -396,9 +396,11 @@ pub struct RollPage {
     pub changed_slot: u64,
     /// append-only entries (FF-36): a leave leaves a zero key (a tombstone), nothing ever moves
     pub keys: [[u8; 32]; ROLL_PAGE],
-    /// the slot each entry was appended in: a draw for slot T counts only the entries appended before T (the roll as it was at T)
+    /// the slot each entry was created (appended; never changes): a draw for slot T counts the entries created before T
+    pub created: [u32; ROLL_PAGE],
+    /// the slot its clerk last joined (FF-38: one entry per clerk for life; a rejoin reuses it)
     pub joined: [u32; ROLL_PAGE],
-    /// the slot the entry's clerk left (0 = still there): an entry that left before T was not on the roll at T (a draw tries again)
+    /// the slot its clerk left (0 = on the roll now)
     pub left: [u32; ROLL_PAGE],
 }
 pub const ROLL_PROVIDER_AT: usize = 8;
@@ -408,9 +410,10 @@ pub const ROLL_TOTAL_AT: usize = 16;
 pub const ROLL_BUMP_AT: usize = 20;
 pub const ROLL_CHANGED_AT: usize = 24;
 pub const ROLL_KEYS_AT: usize = 32;
-pub const ROLL_JOINED_AT: usize = 32 + 32 * ROLL_PAGE;
-pub const ROLL_LEFT_AT: usize = 32 + 36 * ROLL_PAGE;
-pub const ROLL_SPACE: usize = 8 + 32 + 40 * ROLL_PAGE;
+pub const ROLL_CREATED_AT: usize = 32 + 32 * ROLL_PAGE;
+pub const ROLL_JOINED_AT: usize = 32 + 36 * ROLL_PAGE;
+pub const ROLL_LEFT_AT: usize = 32 + 40 * ROLL_PAGE;
+pub const ROLL_SPACE: usize = 8 + 32 + 44 * ROLL_PAGE;
 /// a draw tries at most DRAW_TRIES positions for an entry that was on the roll at its slot (a roll with 80% departed entries misses
 /// all of them with probability 0.8^32 < 0.1%)
 pub const DRAW_TRIES: u8 = 32;

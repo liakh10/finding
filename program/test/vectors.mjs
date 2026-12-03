@@ -159,7 +159,7 @@ const slotHash = F.sha256('slot hash 1');
 const draws = [0, 1, 2].flatMap(seat => [0, 1, 2].map(k => ({ seat, k, len: 7, index: F.draw(slotHash, caseKey, seat, k, 7) })));
 const tries = [0, 1, 2, 31].map(i => ({ seat: 1, k: 64, i, len: 50, index: F.draw(slotHash, caseKey, 1, 64, 50, i) }));
 // a roll of 10 entries, 8 departed before T = 1000: the designation skips them (vectors for clients and fuzz)
-const rollEntries = [...Array(10).keys()].map(j => ({ key: j % 5 === 0 ? 'live' + j : null, joined: 10 + j, left: j % 5 === 0 ? 0 : 500 + j }));
+const rollEntries = [...Array(10).keys()].map(j => ({ key: j % 5 === 0 ? 'live' + j : null, created: 10 + j, joined: 10 + j, left: j % 5 === 0 ? 0 : 500 + j }));
 const picks = [0, 1, 2, 3].map(seat => ({ seat, k: 0, T: 1000, key: F.pick(rollEntries, slotHash, caseKey, seat, 0, 1000) }));
 
 const vectors = {

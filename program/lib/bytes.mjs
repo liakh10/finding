@@ -271,15 +271,17 @@ export function attestedPay(fee, n) { if (!n) return []; const each = BigInt(fee
     Attested seats: the pair of phase p is k = 64 + 2(p mod 32) and 65 + 2(p mod 32) (the second moves to the next index while equal);
     after a split the third is k = 192 + (p mod 64). */
 export function draw(slotHash, caseKey, seat, k, len, i = 0) { return Number((i ? sha256(B(slotHash), pk(caseKey), u8(seat), u8(k), u8(i)) : sha256(B(slotHash), pk(caseKey), u8(seat), u8(k))).readBigUInt64LE(0) % BigInt(len)); }
-/** a designation: tries i = 0..31 of draw(.., i) over the n entries appended before the seed slot T; skip an entry that left before T
-    (or is excluded); an entry that left at or after T designates nobody; all tries missing designates nobody */
+/** a designation (FF-36/FF-38): entries {key (null when off the roll), created, joined, left (0 = on the roll)}; the n entries created
+    before the seed slot T; tries i = 0..31 of draw(.., i): joined >= T designates nobody; left before T tries again; left at or after T
+    designates nobody; an excluded key tries again; else that key. All tries missing designates nobody. */
 export function pick(entries, slotHash, caseKey, seat, k, T, exclude = []) {
-  const n = entries.filter(e => e.joined < T).length;
+  const n = entries.filter(e => e.created < T).length;
   if (!n) return null;
   for (let i = 0; i < 32; i++) {
     const e = entries[draw(slotHash, caseKey, seat, k, n, i)];
+    if (e.joined >= T) return null;
     if (e.left && e.left < T) continue;
-    if (!e.key) return null;
+    if (e.left) return null;
     if (exclude.includes(e.key)) continue;
     return e.key;
   }

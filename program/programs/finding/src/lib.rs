@@ -61,9 +61,9 @@ fn draw_hash(sh: &AccountInfo, target: u64, late: &[u8; 32]) -> Result<[u8; 32]>
 }
 
 /// The clerk designated for a sealed seat now (phase p = (slot - assigned) / designated_slots, k = p mod 64), from the fixed seed.
-/// One designation (FF-36 + liveness): the roll as it was at slot `t` (entries appended before t); tries i = 0.. DRAW_TRIES - 1 of
-/// draw_try(h, case, seat, k, i) until an entry that was on the roll at t (not left before t) and not in `exclude`. An entry whose clerk
-/// left at or after t designates nobody (a leave never hands the seat to anyone); all tries missing designates nobody.
+/// One designation (FF-36 + liveness): the roll as it was at slot `t` (the entries created before t); tries i = 0..DRAW_TRIES-1 of
+/// draw_try(h, case, seat, k, i): an entry off the roll at t (left before t) or in `exclude` tries again; an entry on the roll at t
+/// whose clerk left since, or one that (re)joined at or after t, designates nobody; all tries missing designates nobody.
 fn pick(pages: &[AccountInfo], provider: u16, h: &[u8; 32], case: &Pubkey, code: u8, k: u8, t: u64, exclude: &[Pubkey]) -> Result<Option<Pubkey>> {
     let n = ext::roll_prefix(pages, provider, t)?;
     if n == 0 {
@@ -72,14 +72,17 @@ fn pick(pages: &[AccountInfo], provider: u16, h: &[u8; 32], case: &Pubkey, code:
     let c = case.to_bytes();
     for i in 0..DRAW_TRIES {
         let idx = draw_try(h, &c, code, k, i, n);
+        if ext::roll_joined(pages, provider, idx)? >= t {
+            return Ok(None); // (re)joined after t: nobody this phase (its state at t is not kept)
+        }
         let left = ext::roll_left(pages, provider, idx)?;
         if left != 0 && left < t {
-            continue; // not on the roll at t
+            continue; // off the roll at t: try again
+        }
+        if left != 0 {
+            return Ok(None); // on the roll at t, left since: nobody this phase (a leave hands the seat to nobody)
         }
         let key = ext::roll_at(pages, provider, idx)?;
-        if key == Pubkey::default() {
-            return Ok(None); // on the roll at t, left since: nobody this phase
-        }
         if exclude.contains(&key) {
             continue;
         }
@@ -110,14 +113,13 @@ fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'
     let p0 = ext::find_page(pages, provider, 0)?;
     let total = ext::roll_u32(p0, ROLL_TOTAL_AT)?;
     let pos = k.roll_pos[pi];
-    require!(pos != NO_POS && pos < total, E::ClerkState);
+    require!(k.caps & bit(provider) != 0 && pos != NO_POS && pos < total, E::ClerkState);
     let page = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
     require_keys_eq!(ext::roll_key(page, pos as usize % ROLL_PAGE)?, k.key, E::WrongClerk);
     ext::roll_set_key(page, pos as usize % ROLL_PAGE, &Pubkey::default())?;
     ext::roll_set_left(page, pos as usize % ROLL_PAGE, Clock::get()?.slot)?;
     ext::roll_set_u64(p0, ROLL_CHANGED_AT, Clock::get()?.slot)?;
-    k.roll_pos[pi] = NO_POS;
-    k.caps &= !bit(provider);
+    k.caps &= !bit(provider); // FF-38: the entry stays the clerk's (roll_pos kept) for a later rejoin
     Ok(())
 }
 
@@ -409,16 +411,26 @@ pub mod finding {
             require!(cfg.paused & PAUSE_CLERKS == 0, E::Paused);
             require!(k.status == K_ACTIVE && k.cheats == 0, E::ClerkState);
             require!(k.bond >= cfg.params.clerk_bond_sealed, E::LowBond);
-            require!(k.roll_pos[pi] == NO_POS, E::ClerkState);
-            let page = ext::find_page(pages, provider, (total as usize / ROLL_PAGE) as u16).map_err(|_| error!(E::RollFull))?;
-            let at = total as usize % ROLL_PAGE;
-            ext::roll_set_key(page, at, &k.key)?;
-            ext::roll_set_joined(page, at, slot)?;
-            let len = ext::roll_u32(page, ROLL_LEN_AT)?;
-            ext::roll_set_u32(page, ROLL_LEN_AT, len + 1)?;
-            ext::roll_set_u32(p0, ROLL_TOTAL_AT, total + 1)?;
+            require!(k.caps & bit(provider) == 0, E::ClerkState);
+            if k.roll_pos[pi] != NO_POS {
+                // FF-38: one entry per clerk for life: a rejoin reuses it (no roll growth from churn)
+                let pos = k.roll_pos[pi] as usize;
+                let page = ext::find_page(pages, provider, (pos / ROLL_PAGE) as u16)?;
+                ext::roll_set_key(page, pos % ROLL_PAGE, &k.key)?;
+                ext::roll_set_u32_at(page, ROLL_JOINED_AT, pos % ROLL_PAGE, slot)?;
+                ext::roll_set_u32_at(page, ROLL_LEFT_AT, pos % ROLL_PAGE, 0)?;
+            } else {
+                let page = ext::find_page(pages, provider, (total as usize / ROLL_PAGE) as u16).map_err(|_| error!(E::RollFull))?;
+                let at = total as usize % ROLL_PAGE;
+                ext::roll_set_key(page, at, &k.key)?;
+                ext::roll_set_u32_at(page, ROLL_CREATED_AT, at, slot)?;
+                ext::roll_set_u32_at(page, ROLL_JOINED_AT, at, slot)?;
+                let len = ext::roll_u32(page, ROLL_LEN_AT)?;
+                ext::roll_set_u32(page, ROLL_LEN_AT, len + 1)?;
+                ext::roll_set_u32(p0, ROLL_TOTAL_AT, total + 1)?;
+                k.roll_pos[pi] = total;
+            }
             ext::roll_set_u64(p0, ROLL_CHANGED_AT, slot)?;
-            k.roll_pos[pi] = total;
             k.caps |= bit(provider);
         } else {
             roll_remove(k, provider, pages)?;
@@ -1143,8 +1155,12 @@ pub mod finding {
             let (raw_len, prompt_len) = (u32::from_le_bytes(rd[REC_RAW_LEN..REC_RAW_LEN + 4].try_into().unwrap()) as usize, u32::from_le_bytes(rd[REC_PROMPT_LEN..REC_PROMPT_LEN + 4].try_into().unwrap()) as usize);
             let prompt = &rd[REC_HEAD + raw_len..REC_HEAD + raw_len + prompt_len];
             require!(sha256(&[TAG_REQ, &sl, t.prefix(), prompt, t.suffix()]) == vr.request_commit, E::WrongRequest);
-            let unusable = vr.flags & apostille::FLAG_UPSTREAM_ERROR != 0
-                || (sha256(&[TAG_RESP, &sl, pl.resp]) == vr.response_commit && read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options).is_err());
+            // FF-37: only a complete, unstreamed sealed answer that the answer check cannot read releases a seat (a cut stream or an
+            // error event never does: the clerk could cut once it sees the letter)
+            let unusable = vr.flags & apostille::FLAG_STREAMED == 0
+                && sha256(&[TAG_RESP, &sl, pl.resp]) == vr.response_commit
+                && complete_envelope(pl.resp)
+                && read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options).is_err();
             require!(unusable, E::Policy);
             vr.leaf
         };
@@ -1979,6 +1995,25 @@ pub mod finding {
         ext::close(&ctx.accounts.config.to_account_info(), &dev)?;
         Ok(())
     }
+}
+
+/// FF-37: a response envelope with nothing but its body (or body_b64), its status and v: no error event, no incomplete mark.
+fn complete_envelope(r: &[u8]) -> bool {
+    let tail = if r.starts_with(RESP_OPEN) {
+        match body_end(r) {
+            Some(e) => &r[e + 1..],
+            None => return false,
+        }
+    } else if r.starts_with(b"{\"body_b64\":\"") {
+        let s = 13;
+        match r[s..].iter().position(|&c| c == b'"') {
+            Some(q) => &r[s + q + 1..],
+            None => return false,
+        }
+    } else {
+        return false;
+    };
+    tail.len() > 16 && tail.starts_with(b",\"status\":") && tail.ends_with(b",\"v\":1}") && tail[10..tail.len() - 7].iter().all(|c| c.is_ascii_digit())
 }
 
 fn answer_err(e: AnswerError) -> Error {

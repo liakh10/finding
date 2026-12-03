@@ -227,11 +227,23 @@ pub fn roll_set_joined(info: &AccountInfo, i: usize, slot: u64) -> Result<()> {
     d[at..at + 4].copy_from_slice(&(slot.min(u32::MAX as u64) as u32).to_le_bytes());
     Ok(())
 }
-/// FF-36: the roll as it was at slot `t`: the number of entries appended before `t` (entries are appended in slot order, so it is a
+pub fn roll_created(accs: &[AccountInfo], provider: u16, i: u32) -> Result<u64> {
+    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
+    let d = page.try_borrow_data()?;
+    let at = ROLL_CREATED_AT + 4 * (i as usize % ROLL_PAGE);
+    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
+}
+pub fn roll_set_u32_at(info: &AccountInfo, base: usize, i: usize, v: u64) -> Result<()> {
+    let mut d = info.try_borrow_mut_data()?;
+    let at = base + 4 * i;
+    d[at..at + 4].copy_from_slice(&(v.min(u32::MAX as u64) as u32).to_le_bytes());
+    Ok(())
+}
+/// FF-36: the roll as it was at slot `t`: the number of entries created before `t` (entries are created in slot order, so it is a
 /// prefix; only the newest entries are read).
 pub fn roll_prefix(accs: &[AccountInfo], provider: u16, t: u64) -> Result<u32> {
     let mut n = roll_total(accs, provider)?;
-    while n > 0 && roll_joined(accs, provider, n - 1)? >= t {
+    while n > 0 && roll_created(accs, provider, n - 1)? >= t {
         n -= 1;
     }
     Ok(n)
