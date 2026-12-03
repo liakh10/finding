@@ -41,7 +41,7 @@ t("state-a-case groups: create (+grow), record chunks, ask; every group fits a l
     assert.equal(b.groups.at(-1).at(-1).keys[names.indexOf("review_bench")].pubkey, sdk.programId(), "no review window: absent");
     await assert.rejects(sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000 }), /review bench/);
     const raw = sdk.encodeRecord(text).length;
-    assert.equal(b.groups.length, 1 + Math.ceil(raw / sdk.RECORD_CHUNK) + b.prepare_calls + 1);
+    assert.equal(b.groups.length, 1 + Math.ceil((raw - b.head_bytes) / sdk.RECORD_CHUNK) + b.prepare_calls + (b.ask_with_head ? 0 : 1));
     assert.equal(b.groups[0].filter((i) => i.data.length === 8 + 8).length, Math.ceil(b.record_size / sdk.MAX_ACCOUNT_GROWTH) - 1, "grow_record count");
     for (const g of b.groups) {
       const m = sdk.compileMessage({ payer: K(3), instructions: g, blockhash: K(1) });
@@ -74,9 +74,22 @@ t("FZ-16: prepare_record spans follow the program's chunk rule (character bounda
   const q = { question: "Q?", options: ["Yes", "No"] };
   for (const record of ["", '"'.repeat(8000), "\u20ac".repeat(2700)]) {
     const b = await sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 });
-    const names = b.groups.map((g) => sdk.FINDING_IDL.instructions.find((d) => g.some((i) => i.programId === sdk.programId() && d.discriminator.every((x, j) => i.data[j] === x)))?.name);
-    assert.equal(names.at(-1), "ask");
-    assert.equal(names.filter((n) => n === "prepare_record").length, b.prepare_calls);
-    assert.equal(names.indexOf("prepare_record"), names.lastIndexOf("write_record") + 1);
+    const nameOf = (i) => sdk.FINDING_IDL.instructions.find((d) => i.programId === sdk.programId() && d.discriminator.every((x, j) => i.data[j] === x))?.name;
+    const flat = b.groups.flatMap((g, gi) => g.map((i) => ({ gi, name: nameOf(i), i }))).filter((x) => x.name);
+    assert.equal(flat.at(-1).name, "ask");
+    assert.equal(flat.filter((x) => x.name === "prepare_record").length, b.prepare_calls);
+    // FF-34 interim: the head chunk (offset 0) is the last write, in the transaction of the first prepare_record
+    const writes = flat.filter((x) => x.name === "write_record");
+    const lastWrite = writes.at(-1);
+    const offset0 = (x) => new DataView(x.i.data.buffer, x.i.data.byteOffset).getUint32(16, true) === 0;
+    assert.ok(offset0(lastWrite), "the head chunk is written last");
+    assert.ok(writes.slice(0, -1).every((x) => !offset0(x)));
+    const firstPrep = flat.find((x) => x.name === "prepare_record");
+    assert.equal(firstPrep.gi, lastWrite.gi, "same transaction as the head chunk");
+    if (b.ask_with_head) assert.equal(flat.at(-1).gi, lastWrite.gi);
+    for (const g of b.groups) {
+      const m = sdk.compileMessage({ payer: K(3), instructions: g, blockhash: K(1) });
+      assert.ok(m.bytes.length + 65 <= 1232);
+    }
   }
 });

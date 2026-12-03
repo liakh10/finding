@@ -374,8 +374,11 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
 - **State a case (SDK):** `stateCaseInstructions` → groups [create_record (+ grow_record while the account is under REC_HEAD 156 +
   Record bytes + escaped prompt), write_record chunks of 900 bytes, ComputeBudget 1,000,000 + ask]; `stateCaseTxs` adds the quote and
   unsigned legacy transactions (fee payer = payer); `submitStatedCase` is the x402 check (exact instructions, payer signatures,
-  maxAmount, simulation, then in order). Since 27868d7 (FZ-16) the groups are [create_record (+ grow_record), write_record × ⌈raw/900⌉, prepare_record ×
-  `prepareSpans(record, 4096)` (each with 1,400,000 CU; the span end moves back to a UTF-8 boundary like the program), ask (400,000 CU)];
+  maxAmount, simulation, then in order). Since 27868d7 (FZ-16) and the FF-34 interim rule the groups are [create_record (+ grow_record), write_record of the
+  bytes after the head in 900-byte chunks, ONE transaction with write_record(offset 0, the head bytes that fit) + the first
+  prepare_record (+ ask when it is the only prepare and the escaped prompt ≤ 4,000 bytes), the remaining prepare_record calls
+  (`prepareSpans(record, 4096)`, the span end moved back to a UTF-8 boundary like the program), ask]; each prepare transaction asks
+  1,400,000 CU. Before the head transaction the Record's version byte is zero, so nobody else can prepare a half-written Record.
   Record layout v2 FOFREC02, header 168.
 2026-12-02 · devx · first draft. Later 12-02: bundle on vectors v2 (salt v2, close, chain-form receipts), docket cursor = ask slot, local MCP HTTP on 127.0.0.1:5957.
 2026-12-03 · devx · on the committed IDL: finding-cpi, the state-a-case groups, x402 payload `{transactions, nonce}` (the quote's `extra.nonce`).

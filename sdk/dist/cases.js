@@ -4,7 +4,7 @@
  * from the committed IDL through `buildIx`; reads are by address. The x402 settle checks a payment carries exactly these
  * instructions (signed by the payer) before it submits anything.
  */
-import { buildIx, caseAddress, findingAddress, recordAddress, programId as idlProgramId, readAs, getSlot, SYSVAR_SLOT_HASHES } from "./chain.js";
+import { SYSTEM_PROGRAM_ID, buildIx, caseAddress, findingAddress, recordAddress, programId as idlProgramId, readAs, getSlot, SYSVAR_SLOT_HASHES } from "./chain.js";
 import { findProgramAddress } from "./apostille/pda.js";
 import { toAddress } from "./apostille/base58.js";
 import { utf8, toBase64, fromBase64 } from "./apostille/bytes.js";
@@ -19,6 +19,9 @@ export const ASK_COMPUTE_UNITS = 400_000;
 /** record-text bytes escaped per `prepare_record` call (FZ-16: the prompt is written in chunks before `ask`) */
 export const PREPARE_CHUNK = 4096;
 export const PREPARE_COMPUTE_UNITS = 1_400_000;
+/** the ask rides in the head transaction (with the one prepare_record) when the escaped prompt is at most this long */
+export const ASK_WITH_PREPARE_MAX_PROMPT = 4_000;
+export const PACKET_BYTES = 1_232;
 /** The record-text spans `prepare_record` walks: [cur, end) per call, `end` moved back to a UTF-8 character boundary (program rule). */
 export function prepareSpans(recordText, maxBytes = PREPARE_CHUNK) {
     const t = utf8(recordText);
@@ -57,12 +60,6 @@ export async function stateCaseInstructions(a) {
     for (let size = Math.min(full, MAX_ACCOUNT_GROWTH); size < full; size = Math.min(full, size + MAX_ACCOUNT_GROWTH))
         first.push(await buildIx("grow_record", { programId, accounts: { payer, record }, args: { nonce } }));
     groups.push(first);
-    for (let off = 0; off < raw.length; off += RECORD_CHUNK)
-        groups.push([await buildIx("write_record", { programId, accounts: { asker, record }, args: { nonce, offset: off, bytes: raw.subarray(off, off + RECORD_CHUNK) } })]);
-    // FZ-16: the escaped prompt is written in chunks before ask (anyone may send these; the fee payer does here)
-    const spans = prepareSpans(a.text.record ?? "", PREPARE_CHUNK);
-    for (let i = 0; i < spans.length; i++)
-        groups.push([setComputeUnitLimit(PREPARE_COMPUTE_UNITS), await buildIx("prepare_record", { programId, accounts: { record }, args: { nonce, max_bytes: PREPARE_CHUNK } })]);
     const [reviewFund] = await poolAddress(POOL_REVIEW_FUND, programId);
     const [treasury] = await poolAddress(POOL_TREASURY, programId);
     const standard = typeof a.standard === "number" ? a.standard : STANDARD[a.standard];
@@ -76,8 +73,33 @@ export async function stateCaseInstructions(a) {
         accounts: { payer, asker, record, case: c, finding, review_bench: reviewBench, review_fund: reviewFund, treasury, holder_token: a.fee_token_account ?? null, slot_hashes: SYSVAR_SLOT_HASHES },
         args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: reviewSlots, callback },
     });
-    groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
-    return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, prepare_calls: spans.length, groups };
+    // FZ-16: the escaped prompt is written by prepare_record calls before ask. FF-34 (until prepare_record is signed by the asker): the
+    // chunk holding the Record's head (offset 0: version, question, options) goes LAST, in the same transaction as the first
+    // prepare_record (and the ask when it fits), so nobody can prepare a half-written Record: before that transaction the head is
+    // zero and prepare_record refuses it.
+    const spans = prepareSpans(a.text.record ?? "", PREPARE_CHUNK);
+    const prepare = async () => buildIx("prepare_record", { programId, accounts: { record, asker }, args: { nonce, max_bytes: PREPARE_CHUNK } });
+    const write = async (off, end) => buildIx("write_record", { programId, accounts: { asker, record }, args: { nonce, offset: off, bytes: raw.subarray(off, end) } });
+    const askWithHead = spans.length === 1 && promptLen <= ASK_WITH_PREPARE_MAX_PROMPT;
+    const signers = asker === payer ? 1 : 2;
+    const fits = (ixs) => 1 + 64 * signers + compileMessage({ payer, instructions: ixs, blockhash: SYSTEM_PROGRAM_ID }).bytes.length <= PACKET_BYTES;
+    const finalGroup = async (k) => [setComputeUnitLimit(PREPARE_COMPUTE_UNITS), await write(0, k), await prepare(), ...(askWithHead ? [ask] : [])];
+    let head = Math.min(raw.length, RECORD_CHUNK);
+    let last = await finalGroup(head);
+    while (!fits(last) && head > 1) {
+        head = Math.max(1, head - 32);
+        last = await finalGroup(head);
+    }
+    if (!fits(last))
+        throw new Error("the record head does not fit a transaction with prepare_record");
+    for (let off = head; off < raw.length; off += RECORD_CHUNK)
+        groups.push([await write(off, Math.min(raw.length, off + RECORD_CHUNK))]);
+    groups.push(last);
+    for (let i = 1; i < spans.length; i++)
+        groups.push([setComputeUnitLimit(PREPARE_COMPUTE_UNITS), await prepare()]);
+    if (!askWithHead)
+        groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
+    return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, prepare_calls: spans.length, head_bytes: head, ask_with_head: askWithHead, groups };
 }
 /** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
 export function newNonce() {

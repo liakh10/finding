@@ -17,6 +17,9 @@ export declare const ASK_COMPUTE_UNITS = 400000;
 /** record-text bytes escaped per `prepare_record` call (FZ-16: the prompt is written in chunks before `ask`) */
 export declare const PREPARE_CHUNK = 4096;
 export declare const PREPARE_COMPUTE_UNITS = 1400000;
+/** the ask rides in the head transaction (with the one prepare_record) when the escaped prompt is at most this long */
+export declare const ASK_WITH_PREPARE_MAX_PROMPT = 4000;
+export declare const PACKET_BYTES = 1232;
 /** The record-text spans `prepare_record` walks: [cur, end) per call, `end` moved back to a UTF-8 character boundary (program rule). */
 export declare function prepareSpans(recordText: string, maxBytes?: number): [number, number][];
 export declare const poolAddress: (kind: 1 | 2, p?: AddressLike) => Promise<[string, number]>;
@@ -58,6 +61,8 @@ export declare function stateCaseInstructions(a: StateCaseInput & {
     prompt_len: number;
     record_size: number;
     prepare_calls: number;
+    head_bytes: number;
+    ask_with_head: boolean;
     groups: Instruction[][];
 }>;
 /** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
