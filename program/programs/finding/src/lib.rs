@@ -1155,7 +1155,7 @@ pub mod finding {
     }
 
     /// R2-02/R3-04: the seat's taker hands the seat back, with no receipt needed (an answer that cannot count, a notary that refused,
-    /// a failed call). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed
+    /// a failed call), not before take + TAKE_GAP + EVIDENCE_GAP (FF-39). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed
     /// non-error answer under that commit before the release, anyone proves it with `prove_released` and the clerk pays as for a cherry
     /// pick (R3-01).
     pub fn release_seat<'info>(ctx: Context<'info, ReleaseSeat<'info>>, seat: u8, secret: [u8; 32]) -> Result<()> {
@@ -1165,6 +1165,9 @@ pub mod finding {
         let clerk_key = ctx.accounts.key.key();
         let take = &ctx.accounts.take;
         require!(take.case == case_key && take.seat == seat && take.clerk == clerk_key && !take.released, E::WrongAccount);
+        // FF-39: not before any call counted under the take could be evidence (take + TAKE_GAP + EVIDENCE_GAP), so a release never
+        // races the notaries' lagging reads
+        require!(slot >= take.slot + floors::TAKE_GAP + floors::EVIDENCE_GAP, E::TooEarly);
         let sl = salt(&cfg.domain, &crate::ID.to_bytes(), &case_key.to_bytes(), seat, &clerk_key.to_bytes(), &secret);
         require!(sha256(&[&sl]) == take.salt_hash, E::WrongRequest);
         {
@@ -1183,7 +1186,8 @@ pub mod finding {
         Ok(())
     }
 
-    /// R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started before the release,
+    /// R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started EVIDENCE_GAP slots
+    /// before the release (FF-39),
     /// from a notary of at least the seat's grade floor, not faulted, that the answer check reads (its bytes in the prover's buffer), or
     /// any streamed one, is an answer the clerk dropped. The
     /// clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more.
@@ -1214,7 +1218,9 @@ pub mod finding {
             require!(sha256(&[TAG_REQ, &take.salt, t.prefix(), prompt, t.suffix()]) == vr.request_commit, E::NotACherryPick);
             require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::NotACherryPick);
             require!(!vr.notary_faulted && vr.grade >= min_grade, E::NotACherryPick);
-            require!(vr.after_slot < take.released_slot, E::NotACherryPick);
+            // FF-39: the call started EVIDENCE_GAP before the release (as FF-23 for a post): once the salt is public, a notary's lagging
+            // read cannot date a griefer's call to before the release
+            require!(vr.after_slot + floors::EVIDENCE_GAP < take.released_slot, E::NotACherryPick);
             // only an answer the program can read proves a dropped answer (an unreadable sealed 200 is a fair reason to release);
             // a streamed call proves by itself (a seat call is never streamed: a stream cut after the letter is no way out)
             let streamed = vr.flags & apostille::FLAG_STREAMED != 0;

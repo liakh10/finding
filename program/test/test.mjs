@@ -738,6 +738,12 @@ section('release_seat (R3-04: no receipt needed) and prove_released (R3-01: a dr
   const c0 = byKey.get(s0.drawn[0].toBase58());
   const secret0 = H('secret ' + ck.toBase58() + 0 + c0.publicKey.toBase58());
   await send(c0, [await m.takeSeat(0, [...F.saltHash(F.salt(DOMAIN, PID, ck, 0, c0.publicKey, secret0))]).accountsPartial({ key: c0.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(c0.publicKey), take: K.take(ck, 0, c0.publicKey) }).instruction()], 'take 0');
+  {
+    // FF-39: a release in the take's own transaction is too early (not before take + TAKE_GAP + EVIDENCE_GAP)
+    const cx = byKey.get((await ensureSeat(ck, 1)).drawn[0].toBase58());
+    const sx = H('early ' + cx.publicKey.toBase58());
+    await refused(send(cx, [await m.takeSeat(1, [...F.saltHash(F.salt(DOMAIN, PID, ck, 1, cx.publicKey, sx))]).accountsPartial({ key: cx.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(cx.publicKey), take: K.take(ck, 1, cx.publicKey) }).instruction(), await relIx({ clerk: cx, secret: sx }, 1)], 'take+release'), 'TooEarly', 'release_seat: not before take + TAKE_GAP + EVIDENCE_GAP (FF-39)');
+  }
   // its call sealed a 200 the answer check cannot read ("I would say A.")
   const ux = (await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => c0, resp: () => Buffer.from(jcs({ v: 1, status: 200, body: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'I would say A.' }], stop_reason: 'end_turn', stop_sequence: null } })) }))[0];
   // and a stream the client cut (bit0) under the same commit: a stream never counts as a post, so it is no free release either (R3-01)
@@ -750,6 +756,12 @@ section('release_seat (R3-04: no receipt needed) and prove_released (R3-01: a dr
     const p0 = await fresh(3);
     await writeBuffer(ck, 0, p0, fof.payload(ux.receipt, ux.proof, ux.resp));
     await refused(send(p0, [heapFrame, await m.proveReleased(0).accountsPartial({ prover: p0.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: ux.s.template, take: K.take(ck, 0, c0.publicKey), clerk: K.clerk(c0.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 0, p0.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(ux.notary.kp.publicKey), batchLog: ux.notary.log, epoch: null }).instruction()], 'unreadable'), 'NotACherryPick', 'prove_released: an unreadable sealed 200 proves nothing (a fair reason to release)');
+    // FF-39: the salt is public now; a griefer's readable call that a lagging notary dates to just before the release is no proof
+    const gx = (await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => c0, after: () => Number(t0.releasedSlot) - 1 }))[0];
+    const pg = await fresh(3);
+    await writeBuffer(ck, 0, pg, fof.payload(gx.receipt, gx.proof, gx.resp));
+    await refused(send(pg, [heapFrame, await m.proveReleased(0).accountsPartial({ prover: pg.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: gx.s.template, take: K.take(ck, 0, c0.publicKey), clerk: K.clerk(c0.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 0, pg.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(gx.notary.kp.publicKey), batchLog: gx.notary.log, epoch: null }).instruction()], 'griefer'), 'NotACherryPick', 'prove_released: a call dated within EVIDENCE_GAP of the release proves nothing (FF-39: a lagging read cannot frame an honest release)');
+    ok((await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString() === b0, 'FF-39: the honest clerk keeps its whole bond');
     const p1 = await fresh(3);
     const prIx0 = async () => m.proveReleased(0).accountsPartial({ prover: p1.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: us.s.template, take: K.take(ck, 0, c0.publicKey), clerk: K.clerk(c0.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 0, p1.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(us.notary.kp.publicKey), batchLog: us.notary.log, epoch: null }).instruction();
     await writeBuffer(ck, 0, p1, fof.payload(us.receipt, us.proof, us.resp));

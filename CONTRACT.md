@@ -233,9 +233,11 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
 - **Commitments (A2-02/A2-18/A2-04, R2-02/03/04/05):** a take locks the clerk's bond (like an answer); no take within LATE_TAKE (1,100:
   take gap 64 + the call and notary clock 150 + merge 600 + post gap 128 + margin) of the window end; a taker whose call sealed an
   answer that cannot count, or a notary that refused, gives the seat back with `release_seat(seat, secret)` (no receipt needed, R3-04;
-  no penalty); the salt is revealed (SeatReleased, Take.salt); that Take can never post; anyone who then shows a sealed answer under
-  that commit with bit5 clear, started before the release (after_slot < released_slot), of at least the bench's grade floor, from a
-  notary not faulted, proves a dropped answer (`prove_released`, R3-01/FF-37): cheat_bps of the bond, the prover half (cap), banned; a taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
+  no penalty; not before take + TAKE_GAP + EVIDENCE_GAP = 128 slots, quick 4, else TooEarly, FF-39); the salt is revealed (SeatReleased, Take.salt); that Take can never post; anyone who then shows a sealed answer under
+  that commit, started EVIDENCE_GAP before the release (after_slot + EVIDENCE_GAP < released_slot, FF-39: a lagging read cannot date a
+  griefer's call after the public salt to before it), of at least the bench's grade floor, from a notary not faulted, and either
+  streamed (bit0) or readable (bit5 clear, response commit matches, the answer check passes and yields a letter; an unreadable sealed
+  200 is a fair release), proves a dropped answer (`prove_released`, R3-01/FF-37): cheat_bps of the bond, the prover half (cap), banned; a taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
   fee), at most its bond, to the Review Fund at `redesignate` or at `tally` / `tally_review` (the taker's Clerk address is a required
   remaining account); a Take stays until the case closes; a commit locks the bond until its reveal can be settled; settle_attested and
   the upheld tally_review require every committer's / voter's Clerk address and skip only an account that is really closed.

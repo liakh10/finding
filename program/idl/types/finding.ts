@@ -2580,7 +2580,8 @@ export type Finding = {
     {
       "name": "proveReleased",
       "docs": [
-        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started before the release,",
+        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started EVIDENCE_GAP slots",
+        "before the release (FF-39),",
         "from a notary of at least the seat's grade floor, not faulted, that the answer check reads (its bytes in the prover's buffer), or",
         "any streamed one, is an answer the clerk dropped. The",
         "clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more."
@@ -3050,7 +3051,7 @@ export type Finding = {
       "name": "releaseSeat",
       "docs": [
         "R2-02/R3-04: the seat's taker hands the seat back, with no receipt needed (an answer that cannot count, a notary that refused,",
-        "a failed call). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed",
+        "a failed call), not before take + TAKE_GAP + EVIDENCE_GAP (FF-39). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed",
         "non-error answer under that commit before the release, anyone proves it with `prove_released` and the clerk pays as for a cherry",
         "pick (R3-01)."
       ],
