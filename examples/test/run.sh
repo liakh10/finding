@@ -14,4 +14,4 @@ for pair in bounty=CBbAExd8rQyFahr3TtU8TkKD46bbjwsoMGUZoAEPs5NC insurance=HvPT5M
 done
 FINDING_EXAMPLES="$EX" FINDING_SO=$S/so/finding.so FINDING_ADMIN=$ADMIN $ROOT/examples/local/validator.sh start
 trap "$ROOT/examples/local/validator.sh stop" EXIT
-cd $ROOT && FINDING_LOCAL_RPC=http://127.0.0.1:36899 node --test examples/test/ sdk/test/tx.test.mjs ${=FINDING_EXTRA_TESTS}
+cd $ROOT && FINDING_LOCAL_RPC=http://127.0.0.1:36899 node --test --test-concurrency=1 examples/test/ sdk/test/tx.test.mjs api/v1/_test/x402.live.test.mjs cli/test/ask.live.test.mjs mcp/test/mcp.live.test.mjs

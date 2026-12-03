@@ -110,11 +110,18 @@ export function upheldSplit(a) {
     const each = a.clerks > 0 ? toClerks / BigInt(a.clerks) : 0n;
     return { each, to_clerks: each * BigInt(a.clerks), to_fund: BigInt(a.stake) - each * BigInt(a.clerks) };
 }
+/**
+ * A proven cherry pick (FF-26, FF-29): the seat fee comes back to the case first (from the clerk's unclaimed earnings, then from its
+ * bond); the slash is cheat_bps of the bond left; the prover takes at most half of it (capped at cheat_cap), the rest goes to the fund.
+ */
 export function cheatSlash(a) {
     const p = { ...DEFAULT_PARAMS, ...a.params };
-    const slash = bps(a.bond, p.cheat_bps);
-    const toProver = min(slash, BigInt(p.cheat_cap));
-    return { slash, to_prover: toProver, to_fund: slash - toProver };
+    const fromUnclaimed = min(BigInt(a.fee ?? 0), BigInt(a.unclaimed ?? 0));
+    const fromBond = min(BigInt(a.fee ?? 0) - fromUnclaimed, BigInt(a.bond));
+    const left = BigInt(a.bond) - fromBond;
+    const slash = bps(left, p.cheat_bps);
+    const toProver = min(slash / 2n, BigInt(p.cheat_cap));
+    return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: toProver, to_fund: slash - toProver };
 }
 export const missSlash = (a) => bps(a.bond, { ...DEFAULT_PARAMS, ...a.params }.miss_bps);
 /** an attested seat's fee split among the clerks whose reveals opened, in commit order; the first takes the dust */

@@ -137,10 +137,18 @@ export declare function upheldSplit(a: {
     to_clerks: bigint;
     to_fund: bigint;
 };
+/**
+ * A proven cherry pick (FF-26, FF-29): the seat fee comes back to the case first (from the clerk's unclaimed earnings, then from its
+ * bond); the slash is cheat_bps of the bond left; the prover takes at most half of it (capped at cheat_cap), the rest goes to the fund.
+ */
 export declare function cheatSlash(a: {
     bond: N;
+    fee?: N;
+    unclaimed?: N;
     params?: Partial<FeeParams>;
 }): {
+    refund: bigint;
+    from_bond: bigint;
     slash: bigint;
     to_prover: bigint;
     to_fund: bigint;

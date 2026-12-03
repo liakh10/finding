@@ -115,6 +115,7 @@ t("fees and payouts", () => {
   assert.deepEqual(str(sdk.upheldSplit({ stake: 50_000_001, clerks: 3, params })), F.upheld_3_clerks);
   assert.deepEqual(str(sdk.cheatSlash({ bond: 100_000_000, params })), F.cheat_small_bond);
   assert.deepEqual(str(sdk.cheatSlash({ bond: 5_000_000_000, params })), F.cheat_capped);
+  assert.deepEqual(str(sdk.cheatSlash({ bond: 100_000_000, fee: 8_000_000, unclaimed: 3_000_000, params })), F.cheat_after_claim);
   assert.equal(String(sdk.missSlash({ bond: F.miss.bond, params })), F.miss.slash);
   assert.deepEqual(str(sdk.caseFees({ seat_fees: bench, review_slots: 0, params })), F.case_no_review_window);
   assert.deepEqual(str(sdk.overturnPay({ court_fees_spent: 38_000_000, reward: 36_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })), F.overturn_paid_by_bond);

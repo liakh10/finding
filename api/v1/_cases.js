@@ -59,7 +59,12 @@ function needsIdl() {
 export async function prepareCase(body, { env }) {
   const input = parseCaseBody(body);
   needsIdl();
-  return sdk.stateCaseTxs({ ...input, rpc: rpcFrom(env), programId: env.FINDING_PROGRAM_ID });
+  const rpc = rpcFrom(env);
+  try {
+    return await sdk.stateCaseTxs({ ...input, rpc, programId: env.FINDING_PROGRAM_ID });
+  } catch (e) {
+    throw new CaseInputError("cannot_prepare", e.message, [], 422);
+  }
 }
 
 export async function x402Challenge(body, { env }) {
@@ -78,7 +83,7 @@ export async function x402Challenge(body, { env }) {
         description: "State a case to the bench: the payer signs these transactions; the ask escrows the seat fees and the court fee in the case.",
         mimeType: "application/json",
         maxTimeoutSeconds: 60,
-        extra: { case: p.case, record: p.record, payer: p.payer, quote: p.quote, transactions: p.transactions },
+        extra: { case: p.case, record: p.record, payer: p.payer, nonce: p.nonce, quote: p.quote, transactions: p.transactions },
       },
     ],
   };
@@ -93,9 +98,16 @@ export async function x402Settle(body, header, { env }) {
   } catch {
     throw new CaseInputError("bad_payment", "X-PAYMENT is base64 JSON");
   }
-  if (pay?.x402Version !== 1 || pay?.scheme !== "upto" || !Array.isArray(pay?.payload?.transactions)) throw new CaseInputError("bad_payment", "X-PAYMENT: {x402Version:1, scheme:'upto', payload:{transactions:[…]}}");
+  if (pay?.x402Version !== 1 || pay?.scheme !== "upto" || !Array.isArray(pay?.payload?.transactions)) throw new CaseInputError("bad_payment", "X-PAYMENT: {x402Version:1, scheme:'upto', payload:{transactions:[…], nonce}}");
   const rpc = rpcFrom(env);
-  const r = await sdk.submitStatedCase({ ...input, rpc, programId: env.FINDING_PROGRAM_ID, signed: pay.payload.transactions, maxAmount: pay.payload.maxAmount });
+  const nonce = pay.payload.nonce ?? (input.nonce === null ? undefined : String(input.nonce));
+  if (nonce === undefined) throw new CaseInputError("bad_payment", "the payment carries the quoted nonce (payload.nonce)");
+  let r;
+  try {
+    r = await sdk.submitStatedCase({ ...input, rpc, programId: env.FINDING_PROGRAM_ID, signed: pay.payload.transactions, nonce, maxAmount: pay.payload.maxAmount });
+  } catch (e) {
+    throw new CaseInputError("payment_refused", e.message, [], 402);
+  }
   const paymentResponse = Buffer.from(JSON.stringify({ success: true, network: env.FINDING_NETWORK ?? "solana-localnet", transaction: r.signatures.at(-1), payer: input.payer })).toString("base64");
   return { body: { case: r.case, signatures: r.signatures, finding_url: `/f/${r.case}` }, paymentResponse };
 }
