@@ -49,8 +49,9 @@ export async function postSealed(cl, { caseKey, seat, secret, payload, notaryKey
   for (const ch of chunks(payload)) await fc.send([fc.ix('write_answer', { seat, offset: ch.offset, bytes: ch.bytes }, acc)], [signer]);
   return fc.send([fc.ix('post_sealed_answer', { seat, secret }, acc)], [signer], { cu: 1_400_000 });
 }
-export async function commitAttested(cl, { caseKey, seat, commit }) {
-  return cl.fc.send([cl.fc.ix('commit_attested', { seat, commit }, common(cl, caseKey, seat))], [cl.o.signer]);
+export async function commitAttested(cl, { caseKey, seat, commit, provider }) {
+  const ixn = withRemaining(cl.fc.ix('commit_attested', { seat, commit }, common(cl, caseKey, seat)), (await rollPages(cl, provider)).map(ro));
+  return cl.fc.send([ixn], [cl.o.signer]);
 }
 export async function revealAttested(cl, { caseKey, seat, option, reasonsHash, nonce }) {
   return cl.fc.send([cl.fc.ix('reveal_attested', { seat, option, reasons_hash: reasonsHash, nonce }, common(cl, caseKey, seat))], [cl.o.signer]);

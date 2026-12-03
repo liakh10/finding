@@ -66,35 +66,50 @@ export class Clerk {
   /** signatures of the program newer than the cursor, oldest first (paged); each transaction read with maxSupportedTransactionVersion 1 */
   async pollLoop() {
     while (this.running) {
-      try {
-        const sigs = [];
-        let before;
-        for (let page = 0; page < 10; page++) {
-          const got = await this.conn.getSignaturesForAddress(this.fc.program, { until: this.stats.cursor || undefined, before, limit: 200 }, 'confirmed');
-          sigs.push(...got);
-          if (got.length < 200 || !this.stats.cursor) break;
-          before = got[got.length - 1].signature;
-        }
-        for (const s of sigs.reverse()) if (!s.err) await this.onSignature(s.signature);
-        if (sigs.length) { this.stats.cursor = sigs[sigs.length - 1].signature; fs.writeFileSync(this.cursorFile, JSON.stringify({ cursor: this.stats.cursor })); }
-      } catch (e) { this.fail(e); }
+      await this.pollOnce().catch(e => this.fail(e));
       await sleep(this.o.pollMs);
     }
   }
+  /** one round of the signature poll; returns how many transactions were folded */
+  async pollOnce() {
+    const sigs = [];
+    let before;
+    for (let page = 0; page < 10; page++) {
+      const got = await this.conn.getSignaturesForAddress(this.fc.program, { until: this.stats.cursor || undefined, before, limit: 200 }, 'confirmed');
+      sigs.push(...got);
+      if (got.length < 200 || !this.stats.cursor) break;
+      before = got[got.length - 1].signature;
+    }
+    // oldest first; the cursor moves only past transactions that were read (an unreadable one is tried again next round)
+    let n = 0;
+    for (const s of sigs.reverse()) {
+      if (!s.err && !(await this.onSignature(s.signature))) break;
+      this.stats.cursor = s.signature; n++;
+    }
+    if (n) fs.writeFileSync(this.cursorFile, JSON.stringify({ cursor: this.stats.cursor }));
+    return n;
+  }
   async onSignature(sig) {
-    if (this.seenSig?.has(sig)) return;
+    if (this.seenSig?.has(sig)) return true;
+    let t = null;
+    for (let i = 0; i < (this.o.txTries ?? 10) && !t; i++) { t = await this.fc.tx(sig).catch(() => null); if (!t) await sleep((this.o.txRetryMs ?? 300) * (i + 1)); }
+    if (!t) return false; // not readable yet: the signature poll brings it again (it is not marked seen)
     (this.seenSig ??= new Set()).add(sig);
     if (this.seenSig.size > 5000) this.seenSig = new Set([...this.seenSig].slice(-2500));
-    const t = await this.fc.tx(sig);
     for (const ev of this.fc.eventsOf(t)) { this.stats.events++; await this.onEvent(ev).catch(e => this.fail(e)); }
+    return true;
   }
   async onEvent({ name, data }) {
-    if (name === 'SeatsAssigned' || name === 'AttestedClerkDrawn') {
+    if (name === 'SeatsAssigned') {
       const caseKey = new PublicKey(data.case).toBase58();
-      const clerks = data.clerks ? data.clerks.map(k => new PublicKey(k).toBase58()) : null;
       const court = !!data.court;
-      if (clerks) clerks.forEach((k, i) => { if (k === this.me.toBase58()) this.enqueue(caseKey, (court ? 16 : 0) + i); });
-      else if (new PublicKey(data.clerk).equals(this.me)) this.enqueue(caseKey, Number(data.seat));
+      const clerks = (data.clerks || []).map(k => new PublicKey(k).toBase58());
+      clerks.forEach((k, i) => { if (k === this.me.toBase58()) this.enqueue(caseKey, (court ? 16 : 0) + i); });
+      // attested seats draw two clerks; the event names the first, the Case holds both (drawn[0..2])
+      if (!court) {
+        const c = await this.fc.readCase(new PublicKey(caseKey)).catch(() => null);
+        c?.seats.forEach((s, i) => { if (s.drawn.some(k => new PublicKey(k).equals(this.me))) this.enqueue(caseKey, i); });
+      }
     }
   }
   enqueue(caseKey, seat) {
@@ -146,8 +161,8 @@ export class Clerk {
     }
     if (L.st.status === S_OPEN || L.st.status === S_COMMITTING) {
       job.state = 'attested_commit'; this.stats.attested++;
-      const r = await attestedCommitPhase(s, { journal: this.journal, vault: this.o.vault, commit: commit => tx.commitAttested(this, { caseKey, seat, commit }) });
-      job.state = r.state; job.revealAfter = BigInt(L.st.commit_end_slot);
+      const r = await attestedCommitPhase(s, { journal: this.journal, vault: this.o.vault, onUsage: this.o.onUsage, commit: commit => tx.commitAttested(this, { caseKey, seat, commit, provider: L.st.provider }) });
+      job.state = r.state;
       return;
     }
     job.state = 'closed';
@@ -160,11 +175,17 @@ export class Clerk {
       try {
         const slot = BigInt(await this.conn.getSlot('confirmed'));
         for (const [k, j] of this.jobs) {
-          if (j.state === 'committed' && j.revealAfter !== undefined && slot > j.revealAfter) {
-            j.state = 'revealing';
-            const r = await attestedRevealPhase({ caseKey: j.caseKey, seat: j.seat }, { journal: this.journal, reveal: x => tx.revealAttested(this, { caseKey: j.caseKey, seat: j.seat, ...x }) }).catch(e => { this.fail(e); return { state: 'committed' }; });
-            j.state = r.state;
-          }
+          if (j.state !== 'committed') continue;
+          const c = await this.fc.readCase(new PublicKey(j.caseKey)).catch(() => null);
+          const st = c?.seats[j.seat];
+          if (!st) continue;
+          const reveal = BigInt((await this.fc.readConfig()).params.reveal_slots);
+          const open = (st.n_commits >= st.needed || slot > BigInt(st.commit_end_slot)) && slot <= BigInt(st.commit_end_slot) + reveal;
+          if (st.status !== 5 || !open) continue;
+          j.state = 'revealing';
+          const r = await attestedRevealPhase({ caseKey: j.caseKey, seat: j.seat }, { journal: this.journal, reveal: x => tx.revealAttested(this, { caseKey: j.caseKey, seat: j.seat, ...x }) }).catch(e => { this.fail(e); return { state: 'committed' }; });
+          j.state = r.state;
+          if (r.state === 'revealed') this.log(`seat ${j.caseKey}/${j.seat}: revealed ${r.letter}`);
         }
         if (slot - lastClaim > BigInt(this.o.claimEverySlots)) {
           const c = await this.fc.readClerk(this.me).catch(() => null);

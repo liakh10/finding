@@ -9,8 +9,9 @@ import web3 from '@solana/web3.js';
 import { IdlCoder } from './idl.mjs';
 import { b58decode as bs58decode } from './b58.mjs';
 
-const { PublicKey, TransactionInstruction, SystemProgram, ComputeBudgetProgram, TransactionMessage, VersionedTransaction, Transaction } = web3;
+const { PublicKey, TransactionInstruction, SystemProgram, ComputeBudgetProgram, TransactionMessage, VersionedTransaction } = web3;
 const here = path.dirname(fileURLToPath(import.meta.url));
+let rpcId = 0;
 export const SYSVAR_INSTRUCTIONS = new PublicKey('Sysvar1nstructions1111111111111111111111111');
 export const SYSVAR_SLOT_HASHES = new PublicKey('SysvarS1otHashes111111111111111111111111111');
 
@@ -84,7 +85,7 @@ export class FindingChain {
   has(name) { return this.coder.ix.has(name); }
   instructionNames() { return [...this.coder.ix.keys()]; }
 
-  /** events emitted by this program (emit! frames and emit_cpi! inner instructions) in a confirmed transaction */
+  /** events emitted by this program (emit! frames and emit_cpi! inner instructions) in a confirmed transaction (the raw JSON of tx()) */
   eventsOf(tx) {
     const out = [];
     const stack = [];
@@ -98,7 +99,9 @@ export class FindingChain {
       }
     }
     // emit_cpi!: a self-invocation whose data is sha256("anchor:event")[0..8] ‖ event
-    const keys = tx?.transaction?.message?.staticAccountKeys || tx?.transaction?.message?.accountKeys || [];
+    // account indexes run over the static keys, then the addresses loaded from lookup tables (writable, then read-only)
+    const la = tx?.meta?.loadedAddresses || {};
+    const keys = [...(tx?.transaction?.message?.accountKeys || tx?.transaction?.message?.staticAccountKeys || []), ...(la.writable || []), ...(la.readonly || [])];
     const EV = Buffer.from('e445a52e51cb9a1d', 'hex');
     for (const inner of tx?.meta?.innerInstructions || []) for (const ix of inner.instructions) {
       const prog = keys[ix.programIdIndex];
@@ -141,7 +144,17 @@ export class FindingChain {
     if (hit) { e.code = hit.name; e.message = `${hit.name}: ${e.message}`; }
     return e;
   }
-  async tx(sig) { return this.conn.getTransaction(sig, { commitment: this.commitment, maxSupportedTransactionVersion: 1 }); }
+  /** one raw JSON-RPC call on the connection's endpoint */
+  async rpc(method, params, { timeoutMs = 20_000, fetchImpl = fetch } = {}) {
+    const r = await fetchImpl(this.conn.rpcEndpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }), signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) throw new Error(`${method}: rpc ${r.status}`);
+    const j = await r.json();
+    if (j.error) throw Object.assign(new Error(`${method}: ${j.error.message}`), { rpc: j.error });
+    return j.result;
+  }
+  /** A confirmed transaction as the RPC's own JSON (raw getTransaction, maxSupportedTransactionVersion 1, encoding json): mainnet sends
+   *  v1 transactions and web3.js 1.x cannot decode them, so nothing here goes through its transaction decoder. null = not found yet. */
+  async tx(sig) { return this.rpc('getTransaction', [sig, { commitment: this.commitment, maxSupportedTransactionVersion: 1, encoding: 'json' }]); }
 }
 
 export { SystemProgram };

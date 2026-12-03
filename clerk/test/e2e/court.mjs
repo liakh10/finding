@@ -36,7 +36,7 @@ export class Court {
   ix(name, args, accounts) { return this.fc.ix(name, args, accounts); }
 
   /** config + lab params, templates, bench `benchId` of the given templates, roll page 0 of provider 1 */
-  async setup({ templates = ['anthropic-messages-claude-haiku-5-5', 'anthropic-chat-claude-haiku-5-5'], benchId = 1, seatFee = 2_000_000n, params = {} } = {}) {
+  async setup({ templates = ['anthropic-messages-claude-haiku-5-5', 'anthropic-chat-claude-haiku-5-5'], benchId = 1, seatFee = 2_000_000n, params = {}, mode = 0, minSeats = null, name = 'Lab Bench of Two' } = {}) {
     const fc = this.fc, admin = this.admin;
     await this.fund(admin, 100);
     let cfg = await fc.readConfig();
@@ -70,7 +70,7 @@ export class Court {
     let b = await fc.decoded('Bench', bk);
     if (!b) {
       const n = this.templateKeys.length;
-      const ixn = this.ix('propose_bench', { id: benchId, name: Buffer.from('Lab Bench of Two'), weights: Array(n).fill(1), fees: Array(n).fill(seatFee), min_grade: 0, mode: 0, min_seats: n, require_witnessed: false, review_bench: NO_BENCH },
+      const ixn = this.ix('propose_bench', { id: benchId, name: Buffer.from(name), weights: Array(n).fill(1), fees: Array(n).fill(seatFee), min_grade: 0, mode, min_seats: minSeats ?? n, require_witnessed: false, review_bench: NO_BENCH },
         { admin: admin.publicKey, config: fc.config, bench: bk, system_program: SystemProgram.programId });
       ixn.keys.push(...this.templateKeys.map(k => ({ pubkey: k, isSigner: false, isWritable: true })));
       await this.send([ixn], [admin]);
@@ -109,6 +109,27 @@ export class Court {
     const c = await this.fc.readCase(caseKey);
     return this.send([this.ix('tally', {}, { cranker: cranker.publicKey, config: this.fc.config, case: caseKey, finding: this.fc.findingPda(caseKey), payer: c.payer })], [cranker], { cu: 400_000 });
   }
+  /** crank: settle an attested seat (remaining = the committers' Clerk accounts in commit order) */
+  async settleAttested(caseKey, seat, cranker) {
+    const c = await this.fc.readCase(caseKey);
+    const st = c.seats[seat];
+    const ixn = this.ix('settle_attested', { seat }, { cranker: cranker.publicKey, config: this.fc.config, case: caseKey, review_fund: this.fc.pool(1) });
+    for (let i = 0; i < st.n_commits; i++) ixn.keys.push({ pubkey: this.fc.clerkPda(new PublicKey(st.committers[i])), isSigner: false, isWritable: true });
+    return this.send([ixn], [cranker], { cu: 400_000 });
+  }
+  /** a clerk key leaves a provider's roll (set_cap off; remaining: page 0, and the Clerk whose key moves into the freed place) */
+  async leaveRoll(kp, provider = 1) {
+    const fc = this.fc;
+    const k = await fc.readClerk(kp.publicKey);
+    if (!k || k.roll_pos[provider] === 0xffffffff) return null;
+    const page = Buffer.from((await fc.info(fc.rollPda(provider, 0))).data);
+    const total = page.readUInt32LE(16);
+    const last = new PublicKey(page.subarray(24 + 32 * (total - 1), 56 + 32 * (total - 1)));
+    const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
+    ixn.keys.push({ pubkey: fc.rollPda(provider, 0), isSigner: false, isWritable: true });
+    if (!last.equals(kp.publicKey)) ixn.keys.push({ pubkey: fc.clerkPda(last), isSigner: false, isWritable: true });
+    return this.send([ixn], [kp]);
+  }
   finding(caseKey) { return this.fc.decoded('Finding', this.fc.findingPda(caseKey)); }
-  async events(sig) { return this.fc.eventsOf(await this.fc.tx(sig)); }
+  async events(sig) { let t = null; for (let i = 0; i < 20 && !t; i++) { t = await this.fc.tx(sig).catch(() => null); if (!t) await sleep(250); } return this.fc.eventsOf(t); }
 }

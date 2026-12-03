@@ -19,6 +19,7 @@ export async function attestedCommitPhase(s, ctx) {
   if (!ans) {
     const r = await providerCall({ template: s.template, prompt: s.prompt, vault: ctx.vault });
     const canon = canonicalResponse(r.status, r.bytes);
+    try { ctx.onUsage?.(s.template, JSON.parse(r.bytes.toString('utf8')).usage || {}); } catch { /* no usage in a non-JSON answer */ }
     let a;
     try { a = readAnswer(s.template, canon, s.nOptions); } catch (e) { if (!(e instanceof AnswerError)) throw e; journal.append(s.caseKey, s.seat, { kind: 'attested_unreadable', status: r.status, why: e.code }); return { state: 'unreadable', why: e.code }; }
     ans = { kind: 'attested_answer', option: a.option, letter: a.letter, reasons_hash: a.reasonsHash.toString('hex'), nonce: crypto.randomBytes(32).toString('hex'), response_b64: canon.toString('base64') };

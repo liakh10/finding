@@ -26,27 +26,30 @@ halt() {
   fi
   for i in {1..60}; do busy || break; sleep 1; done
 }
-if [[ $1 == stop ]]; then halt; rm -rf $lock; echo "stack stopped"; exit 0; fi
+# the lock is shared with the audit part (audit/chain/chain.sh, same ports): only its owner removes it
+mine() { [[ "$(cat $lock/owner 2>/dev/null)" == clerk ]]; }
+unlock() { mine && rm -rf $lock || true; }
+if [[ $1 == stop ]]; then halt; unlock; echo "stack stopped"; exit 0; fi
 [[ -f $sol/_x/flagship4/STOP ]] && { echo "STOP file present: not running"; exit 1; }
 
 # the lock (this part's ports), then the machine-wide limit
 until mkdir $lock 2>/dev/null; do
   if [[ -f $lock/pid ]] && ! kill -0 $(cat $lock/pid) 2>/dev/null; then rm -rf $lock; continue; fi
-  echo "clerk validator lock held by pid $(cat $lock/pid 2>/dev/null): waiting 5s"; sleep 5
+  echo "clerk-port validator lock held by $(cat $lock/owner 2>/dev/null) pid $(cat $lock/pid 2>/dev/null): waiting 5s"; sleep 5
 done
-echo $$ > $lock/pid
+echo clerk > $lock/owner; echo $$ > $lock/pid
 mkdir -p $run
 halt
 n=0
 while (( $(pgrep -x solana-test-validator | wc -l) >= 3 )); do (( n++ % 12 == 0 )) && echo "3 validators run on this machine: waiting"; sleep 5; done
-if busy; then echo "ports $rpc/$((rpc+1))/$faucet/$gossip in use by something else: not starting"; rm -rf $lock; exit 1; fi
-if lsof -nP -iTCP:$gwport -sTCP:LISTEN >/dev/null 2>&1; then echo "port $gwport in use: not starting"; rm -rf $lock; exit 1; fi
+if busy; then echo "ports $rpc/$((rpc+1))/$faucet/$gossip in use by something else: not starting"; unlock; exit 1; fi
+if lsof -nP -iTCP:$gwport -sTCP:LISTEN >/dev/null 2>&1; then echo "port $gwport in use: not starting"; unlock; exit 1; fi
 
 # Apostille: the pinned quick build when vendored, else Apostille's own target/quick (read-only copy into the run dir)
 so=${FOF_APOSTILLE_SO:-}
 [[ -z $so && -f $repo/vendor/apostille/apostille-quick.so ]] && so=$repo/vendor/apostille/apostille-quick.so
 [[ -z $so ]] && so=$ap/program/target/quick/apostille.so
-[[ -f $so ]] || { echo "no Apostille quick build ($so)"; rm -rf $lock; exit 1; }
+[[ -f $so ]] || { echo "no Apostille quick build ($so)"; unlock; exit 1; }
 idl=${FOF_APOSTILLE_IDL:-}
 [[ -z $idl && -f $repo/vendor/apostille/apostille.json ]] && idl=$repo/vendor/apostille/apostille.json
 [[ -z $idl ]] && idl=$ap/program/idl/apostille.json
@@ -86,7 +89,7 @@ for i in {1..240}; do
   kill -0 $(cat $run/validator.pid) 2>/dev/null || break
   sleep 1
 done
-(( up )) || { echo "validator did not start"; tail -20 $run/validator.log; halt; rm -rf $lock; exit 1; }
+(( up )) || { echo "validator did not start"; tail -20 $run/validator.log; halt; unlock; exit 1; }
 echo "validator up on http://127.0.0.1:$rpc (pid $(cat $run/validator.pid))"
 
 cd $clerk
@@ -101,7 +104,7 @@ APOSTILLE_BUDGET_PURPOSE="finding clerk e2e (local Grade B notary)" \
 echo $! > $run/gateway.pid
 for i in {1..100}; do
   curl -sf http://127.0.0.1:$gwport/healthz 2>/dev/null | grep -q '"slot":[1-9]' && break
-  kill -0 $(cat $run/gateway.pid) 2>/dev/null || { echo "gateway exited"; tail -20 $run/gateway.out; halt; rm -rf $lock; exit 1; }
+  kill -0 $(cat $run/gateway.pid) 2>/dev/null || { echo "gateway exited"; tail -20 $run/gateway.out; halt; unlock; exit 1; }
   sleep 0.3
 done
 echo "gateway up on http://127.0.0.1:$gwport"
