@@ -8,13 +8,19 @@
 #   drill     a cherry pick proven (the slash)
 #   attested  the attested hook (two daemons, commit/reveal, settle, tally)
 #   keyleak   the owner's real key never stays in the clerk's heap, output or files (live, through the local gateway)
-# Appends one line to <base>/runs.txt. Run it twice for the ×2 rule.
-#   source <build-head env> && zsh clerk/test/e2e/run.sh
+# Appends one line to <base>/runs.txt. Run it twice for the ×2 rule. The finding program must be the build of a committed revision:
+#   zsh clerk/test/stack/build-head.sh && source <its env> && zsh clerk/test/e2e/run.sh   (refuses a missing or stale build)
 set -e
 here=${0:A:h}
 clerk=${here:h:h}
 base=/Users/artem/Desktop/sol/scratchpad/finding-clerk
 cleanup() { zsh $clerk/test/stack/stack.sh stop >/dev/null 2>&1 || true; }
+# the program under test: a build-head.sh build of the committed program; refuse one older than the program's last commit
+hb=$base/build/head
+if [[ $FOF_FINDING_SO == $hb/quick/finding.so ]]; then
+  built=$(cat $hb/rev.txt); last=$(git -C ${clerk:h} log -1 --format=%h -- program)
+  git -C ${clerk:h} merge-base --is-ancestor $last $built || { echo "the build ($built) predates the program's last commit ($last): run clerk/test/stack/build-head.sh"; exit 1; }
+fi
 trap cleanup EXIT
 typeset -A rc
 step() { # name, command...

@@ -135,7 +135,7 @@ export class Court {
   async leaveRoll(kp, provider = 1) {
     const fc = this.fc;
     const k = await fc.readClerk(kp.publicKey);
-    if (!k || k.roll_pos[provider] === 0xffffffff) return null;
+    if (!k || !((k.caps >> provider) & 1)) return null; // not on this roll now (FF-38: the caps bit)
     const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, Math.floor(k.roll_pos[provider] / ROLL_PAGE))].map(String))].map(x => ({ pubkey: new PublicKey(x), isSigner: false, isWritable: true }));
     const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
     ixn.keys.push(...keys);

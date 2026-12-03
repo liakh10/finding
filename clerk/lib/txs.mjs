@@ -60,7 +60,7 @@ export async function claim(cl) {
   return cl.fc.send([cl.fc.ix('claim_clerk', {}, { ...common(cl, PublicKey.default), owner: new PublicKey(c.owner) })], [cl.o.signer]);
 }
 /** register_clerk(owner, bond, region; the owner co-signs, A2-17), then set_cap(provider, on) per provider. Remaining accounts (FF-36):
- *  roll page 0 and the page the entry is appended to (total / ROLL_PAGE), both writable. */
+ *  roll page 0 and the page of the clerk's entry (a new one is appended at `total`; a rejoin reuses its own), both writable. */
 export async function register(cl, { bond, providers, owner = cl.me, ownerSigner = null, region = 0 }) {
   const fc = cl.fc, sigs = [];
   const ownerKey = new PublicKey(owner);
@@ -69,19 +69,20 @@ export async function register(cl, { bond, providers, owner = cl.me, ownerSigner
   if (!(await fc.readClerk(cl.me))) sigs.push(await fc.send([fc.ix('register_clerk', { owner: ownerKey, bond: BigInt(bond), region }, { ...common(cl, PublicKey.default), owner_account: ownerKey })], signers));
   for (const p of providers) {
     const k = await fc.readClerk(cl.me);
-    if (k && k.roll_pos[p] !== 0xffffffff) continue; // already on this roll
+    if (k && (k.caps >> p) & 1) continue; // on this roll now (FF-38: the caps bit says so)
     const p0 = await fc.info(fc.rollPda(p, 0));
     if (!p0) throw new Error(`provider ${p} has no roll yet (open_roll page 0 first)`);
-    const page = Math.floor(Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT) / ROLL_PAGE);
-    const keys = [...new Set([fc.rollPda(p, 0), fc.rollPda(p, page)].map(String))].map(rw);
+    // a first join appends (the page of entry `total`); a rejoin reuses the clerk's own entry for life (roll_pos)
+    const entry = k && k.roll_pos[p] !== 0xffffffff ? k.roll_pos[p] : Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT);
+    const keys = [...new Set([fc.rollPda(p, 0), fc.rollPda(p, Math.floor(entry / ROLL_PAGE))].map(String))].map(rw);
     sigs.push(await fc.send([withRemaining(fc.ix('set_cap', { provider: p, on: true }, common(cl, PublicKey.default)), keys)], [cl.o.signer]));
   }
   return sigs;
 }
-/** set_cap(provider, off): the entry becomes a tombstone (FF-36). Remaining: page 0 and the entry's own page. */
+/** set_cap(provider, off): the entry stays, its left slot is set (FF-38). Remaining: page 0 and the entry's own page. */
 export async function leave(cl, { provider }) {
   const fc = cl.fc, k = await fc.readClerk(cl.me);
-  if (!k || k.roll_pos[provider] === 0xffffffff) return null;
+  if (!k || !((k.caps >> provider) & 1)) return null; // not on this roll now
   const page = Math.floor(k.roll_pos[provider] / ROLL_PAGE);
   const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, page)].map(String))].map(rw);
   return fc.send([withRemaining(fc.ix('set_cap', { provider, on: false }, common(cl, PublicKey.default)), keys)], [cl.o.signer]);
