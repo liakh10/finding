@@ -1,7 +1,7 @@
 # Finding of Fact invariants (fuzz)
 
 Three checkers, one list of ids:
-- `fuzz/props.mjs`: 65,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
+- `fuzz/props.mjs`: 68,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
   fix bytes, never from code), each also run differentially through the other implementations it can load: Apostille's gateway
   canonicaliser (`apostille/gateway/src`, read-only), `program/lib/bytes.mjs`, `clerk/lib`, the clerk's `templates/`. Replay one case:
   `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
@@ -43,6 +43,9 @@ new failure, and its fixed form is asserted.
 - **V1** the record checker = an independent reading (TextDecoder + regexes). **V2** the clerk refuses exactly what the model refuses.
   **V3** the program's encoder too. **V4** no accepted field holds `<<<` or `>>>`. **V5** the fence rule refuses the
   two-records-one-prompt construction (FZ-03).
+- **Q1–Q4 prepare_record (CONTRACT §1, FZ-16)**: checking and escaping the record text in chunks of any size ≥ 4 bytes accepts exactly
+  the texts the whole-text rule accepts (UTF-8 across chunk ends, '<' and '>' runs carried over, control characters) and writes
+  json_escape(whole text); two chunk sizes agree; calls ≤ ⌈len / (max − 3)⌉ + 1. A max_bytes below one character makes no progress.
 - **L1 locator soundness**: on any canonical response (honest or hostile model text, every endpoint shape, random provider fields,
   thought parts, second blocks, reasoning fields, error / incomplete / body_b64 envelopes), the byte reader never reads another letter
   than the reply states, without the receipt's flags. **L2** completeness on the live-tested templates. **L3** reasons_hash =
@@ -72,7 +75,8 @@ new failure, and its fixed form is asserted.
 - **H1 an honest clerk is never slashed** (salt v2 + take_seat, program evidence rule), whatever griefers seal. **H2** a cherry-pick
   with visible evidence (streamed or published) is provable by anyone. **H3** with `void_redraw` every extra 200 receipt under the
   counted commit voids the vote.
-- **E1** a clerk leaves only `exit_slots` after its last post (also after a cheat). **E3** the rolls hold exactly the active clerks with
+- **E1** a clerk leaves only `exit_slots` after its last post (also after a cheat). **E4** a case closes only exit_slots after its
+  finding is final, and a cheat stays provable until then (FZ-05). **F4** a top-up adds exactly its amount to the bond (FZ-17). **E3** the rolls hold exactly the active clerks with
   the capability, no duplicates (swap-remove).
 - **S1 funds never decrease on self-dealing**: one owner as asker, payer, reviewer and every clerk: Review Fund + treasury after ≥
   before, whatever the bench and the Full Court answer. **S2** that owner never profits. **S3** an asker who reviews a manufactured
@@ -106,5 +110,19 @@ new failure, and its fixed form is asserted.
 - **Scripted chains at the end of every run**: a bench finds A and the Full Court finds B with one court seat voided as a redraw
   (the overturn's pay, FZ-14); a clerk enters, asks to leave, is refused before exit_after_slot and leaves after it (E2, E3); a locked
   clerk cannot leave. `prune_clerk` removes only a clerk that can no longer answer.
+- **R8–R10 Record v2**: a record the model accepts is prepared by its asker in random chunk sizes (64..4,096) and asked; the escaped
+  prompt and the record hash in the account = the model; the largest Records (question 1,024, six labels of 32, record 8,192: ASCII,
+  two-byte, every byte escaping) are prepared and asked; a fence split over two chunks, invalid UTF-8 and a wrong prompt length never
+  become ready; chunks over 4-byte characters end on character boundaries. Refused: prepare by a stranger (also for a program
+  asker), ask before or half-way through the preparation, write_record after it started. **C2** close_case only exit_slots after final.
+- **G1–G2 holder exemption**: a payer whose own token account of the root mint holds the threshold pays no court fee (pools unchanged,
+  `exempt` set); one token less, someone else's token account, or another mint: the fee is charged.
+- **G3 witnessed bench**: a receipt posts only when its batch carries the witness quorum (three cosigns at the sample index); the
+  same receipt without cosigns is refused (Policy).
+- **G4 epoch path**: a receipt whose batch the notary's ring no longer holds (16 newer batches, its epoch folded) posts with its epoch
+  proof and Apostille's Epoch account, and is refused without the account.
+- **G5 faulted notary**: after a notary equivocates (proven on Apostille), anyone voids the seats it sealed at or after the fault seq,
+  before and after the tally (re-tally = model); the clerk keeps its fee and bond; refused before the fault, with another notary's
+  account, and twice.
 - **W2/W3 wind-down from the random state the walk stopped in**: every wallet gets exactly what the decoded state owed it, no
   tracked account stays, and the program owns no account (a local `getProgramAccounts` in test code only).

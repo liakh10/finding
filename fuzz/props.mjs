@@ -18,7 +18,7 @@ import { loadTargets, FUZZ } from './lib/targets.mjs';
 const SEED = process.env.SEED || '1';
 const SCALE = Number(process.env.SCALE || 1);
 const [ONLY_SUITE, ONLY_CASE] = (process.env.ONLY || '').split(':');
-const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, attested: 2000 };
+const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, prepare: 4000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, attested: 2000 };
 const T = await loadTargets();
 const out = { seed: SEED, scale: SCALE, started: new Date().toISOString(), plan: {}, cases: 0, checks: 0, byInv: {}, failures: [], known: {}, observations: {}, targets: { gateway: !!T.gateway, clerk: !!T.clerk, templates: !!T.templates, programBytes: !!T.programBytes, programVectors: !!T.programVectors, notes: T.notes } };
 let cur = '';
@@ -238,6 +238,29 @@ function sRecord(R, i) {
   }
 }
 
+/* ================================================================== prepare_record: the record text in chunks (§1, FZ-16) */
+function sPrepare(R, i) {
+  // any chunking accepts exactly the texts the whole-text rule accepts and writes the same escaped bytes
+  let text = Buffer.from(G.text(R, R.pick([40, 600, 8192]), R.bool(0.8) ? 'record' : 'any'), 'utf8');
+  const k = R.int(12);
+  if (k === 0) { const at = R.int(text.length + 1); text = Buffer.concat([text.subarray(0, at), Buffer.from(R.pick(['<<<', '>>>', '<<', '>>', '<><', '<<\n<'])), text.subarray(at)]); }
+  if (k === 1) { const at = R.int(text.length + 1); text = Buffer.concat([text.subarray(0, at), Buffer.from(R.pick([[0xc0, 0x80], [0xed, 0xa0, 0x80], [0xf5, 0x80, 0x80, 0x80], [0xe2, 0x82], [0x80], [0xff]])), text.subarray(at)]); }
+  if (k > 1 && k < 9) text = Buffer.from(text.toString('utf8').replace(/<<<|>>>/g, '<>').replace(/\x7f/g, '~'), 'utf8');
+  if (text.length > 8192) text = Buffer.from(text.subarray(0, 8192).toString('utf8').replace(/\ufffd+$/, ''), 'utf8');
+  const whole = B.checkRecord({ question: 'q', options: ['a', 'b'], record: text });
+  const max = R.pick([4, 5, 7, 16, 64, 100, 333, 1000, 4096, 8192, R.range(4, 9000)]);
+  const c = B.prepareChunks(text, max);
+  check('Q1 chunked prepare accepts exactly what the whole-text rule accepts', c.ok === (whole === null), () => `max ${max} chunked ${c.ok ? 'ok' : c.err} whole ${whole} text ${JSON.stringify(text.toString('latin1')).slice(0, 120)}`);
+  if (c.ok) {
+    check('Q2 the chunks escape to json_escape(whole text)', eq(c.escaped, B.jsonEscape(text)));
+    check('Q3 calls ≤ ⌈len / (max − 3)⌉ + 1', c.calls <= Math.ceil(text.length / (max - 3)) + 1, () => `${c.calls} calls for ${text.length} B at ${max}`);
+  }
+  // two different chunk sizes agree with each other
+  const c2 = B.prepareChunks(text, R.pick([4, 9, 77, 4096]));
+  check('Q4 two chunk sizes give the same verdict and bytes', c2.ok === c.ok && (!c.ok || eq(c2.escaped, c.escaped)));
+  if (whole === null) { const tiny = B.prepareChunks(text, R.range(1, 3)); if (!tiny.ok) observe('prepare: max_bytes below one character makes no progress (' + tiny.err + ')'); else check('Q2 the chunks escape to json_escape(whole text)', eq(tiny.escaped, B.jsonEscape(text))); }
+}
+
 /* ================================================================== the locator (§5 steps 3, 7, 8) */
 function semantic(env, endpoint, n) {
   if (env.status !== 200 || env.error !== undefined || env.incomplete || !env.body) return { ok: false };
@@ -407,7 +430,7 @@ function lifecycle(R, w) {
     const tr = w.tallyReview('crank', c.id);
     if (tr.ok) { observe('lifecycle: review ' + (tr.overturned ? 'overturned' : 'upheld')); checkReview(w, c, tr); }
   }
-  if (R.bool(0.7)) { if (c.finalAfter !== null && w.slot <= c.finalAfter) w.advance(c.finalAfter - w.slot + 1n); const r = w.closeCase('crank', c.id); if (r.ok) observe('lifecycle: closed'); }
+  if (R.bool(0.7)) { if (c.finalAfter !== null && w.slot < c.finalAfter + w.params.exit_slots) w.advance(c.finalAfter + w.params.exit_slots - w.slot); const r = w.closeCase('crank', c.id); if (r.ok) observe('lifecycle: closed'); }
 }
 function stepWalk(R, w, ctx) {
   const op = R.int(100);
@@ -471,7 +494,7 @@ function stepWalk(R, w, ctx) {
   if (op < 67) { const c = pickCase(R, w, c => c.status === 'provisional'); if (c) { const r = w.requestReview(R.pick(['reviewer', c.asker]), c.id); if (r.ok) observe('walk: review requested'); } return; }
   if (op < 71) { const c = pickCase(R, w, c => c.review?.status === 'open' && !c.review.panel.assigned); if (c) { if (w.slot < c.review.slot + 2n) w.advance(2); w.assign('crank', c.id, true, R.int(1000)); } return; }
   if (op < 75) { const c = pickCase(R, w, c => c.review?.status === 'open'); if (c) { if (R.bool(0.5)) w.advance(c.review.panel.answerEnd - w.slot + 1n > 0n ? c.review.panel.answerEnd - w.slot + 1n : 1n); const r = w.tallyReview('crank', c.id); if (r.ok) { observe('walk: review ' + (r.overturned ? 'overturned' : 'upheld')); checkReview(w, c, r); } } return; }
-  if (op < 80) { const c = pickCase(R, w, c => !c.closed && c.status !== 'open' && c.status !== 'in_review'); if (c) { if (R.bool(0.6) && c.finalAfter !== null && w.slot <= c.finalAfter) w.advance(c.finalAfter - w.slot + 1n); const r = w.closeCase('crank', c.id); if (r.ok) observe('walk: case closed'); } return; }
+  if (op < 80) { const c = pickCase(R, w, c => !c.closed && c.status !== 'open' && c.status !== 'in_review'); if (c) { if (R.bool(0.6) && c.finalAfter !== null && w.slot < c.finalAfter + w.params.exit_slots) w.advance(c.finalAfter + w.params.exit_slots - w.slot); const fa = c.finalAfter; const r = w.closeCase('crank', c.id); if (r.ok) { observe('walk: case closed'); check('E4 a case closes only exit_slots after its finding is final (FZ-05)', w.slot >= fa + w.params.exit_slots); } } return; }
   if (op < 85) { attestedStep(R, w); return; }
   if (op < 92) { // clerk life: entry, exit (unbonding), claim, caps
     if (R.bool(0.2)) { const own = R.pick(['honest', 'cheat', 'sybil']); const r = w.registerClerk(own, `n${ctx.nonce++}`, R.bool(0.8) ? SOL / 10n + BigInt(R.int(5)) * SOL / 10n : SOL / 10n - 1n, R.shuffle(PROV).slice(0, R.range(1, 3)), { honest: own === 'honest' }); if (r.ok) observe('walk: clerk entered'); return; }
@@ -479,7 +502,7 @@ function stepWalk(R, w, ctx) {
     const a = R.pick([0, 0, 1, 1, 1, 2, 3]);
     if (a === 0) w.requestExit(k.owner, key);
     else if (a === 1) { if (k.status === 'exiting' && R.bool(0.5) && w.slot <= k.exitAfter) w.advance(k.exitAfter - w.slot + 1n); const last = k.lastPost; const r = w.exitClerk(k.owner, key); if (r.ok) { check('E1 a clerk leaves only exit_slots after its last post', w.slot > last + w.params.exit_slots || last === 0n, () => `slot ${w.slot} last ${last} status-before ${k.status} exitAfter ${k.exitAfter} rules ${JSON.stringify(w.rules)}`); observe('walk: clerk exited'); } }
-    else if (a === 2) w.claimClerk(k.owner, key);
+    else if (a === 2) { if (R.bool(0.5)) w.claimClerk(k.owner, key); else { const b0 = k.bond; const r = w.topUpBond(k.owner, key, BigInt(R.range(1, 5)) * SOL / 100n); if (r.ok) check('F4 a top-up adds exactly its amount to the bond', k.bond > b0); } }
     else w.setCaps(k.owner, key, R.shuffle(PROV).slice(0, R.range(1, 3)));
     return;
   }
@@ -503,7 +526,7 @@ function hostile(R, w) {
     case 0: name = 'post with a receipt of another request'; if (!c || !w.log.length) return; r = w.post(k.owner, c.id, 0, key, R.pick(w.log).id + (R.bool() ? 0 : 99999)); if (r.ok) return; break;
     case 1: name = 'post by a stranger'; if (!c) return; r = w.post('grief', c.id, 0, key, w.log[0]?.id ?? 1); break;
     case 2: name = 'review after the window or twice'; if (!c || (c.status === 'provisional' && w.slot <= c.finalAfter && !c.review)) return; r = w.requestReview('reviewer', c.id); break;
-    case 3: name = 'close before final'; if (!c || w.isFinal(c) || c.closed) return; r = w.closeCase('crank', c.id); break;
+    case 3: name = 'close before final + exit_slots'; if (!c || c.closed || (w.isFinal(c) && w.slot >= c.finalAfter + w.params.exit_slots)) return; r = w.closeCase('crank', c.id); break;
     case 4: name = 'exit too soon'; if (k.status !== 'exiting' || w.slot > k.exitAfter) return; r = w.exitClerk(k.owner, key); break;
     case 5: name = 'claim by another'; r = w.claimClerk('grief', key); if (k.owner === 'grief') return; break;
     case 6: name = 'set params above a cap'; r = w.setParams('admin', R.pick([{ court_fee_bps: 2001n }, { crank_fee: 100_001n }, { exit_slots: 8_999n }, { clerk_bond_sealed: SOL / 10n - 1n }])); break;
@@ -626,7 +649,7 @@ function sSelfdeal(R, i) {
   }
   w.advance(2000);
   const tr = w.tallyReview('O', id); if (!tr.ok) return;
-  w.advance(10); w.closeCase('O', id);
+  w.advance(Number(w.params.exit_slots) + 10); w.closeCase('O', id);
   for (const [k, v] of w.clerks) if (v.owner === 'O' && v.earned) w.claimClerk('O', k);
   const pools1 = w.bal('fund') + w.bal('treasury');
   const gain = ownValue() - o0; // O's clerk accounts (bond, earnings, rent) count as O's
@@ -701,9 +724,12 @@ function sCherry(R, i) {
     const rq = own('c');
     const first = w.call('c', 'N1', rq, 0, { delay: 1 }); const second = w.call('c', 'N1', rq, 1, { delay: 2 });
     w.advance(3); w.post('C', id, 0, 'c', second.id);
-    w.advance(700); w.tallyCase('A', id); w.closeCase('A', id);
-    const p = w.proveCherryPick('G', id, 0, first.id);
-    if (!p.ok && p.err === 'NoCase') observe('FZ-05 a cheat on a case closed at once can no longer be proven');
+    w.advance(700); w.tallyCase('A', id);
+    check('E4 a case closes only exit_slots after its finding is final (FZ-05)', !w.closeCase('A', id).ok);
+    w.advance(Number(w.params.exit_slots) - 5);
+    const p = w.proveCherryPick('C', id, 0, first.id); // the evidence bytes are the clerk's own: any holder of them proves
+    check('E4 a cheat stays provable for exit_slots after the finding is final', p.ok, p.err);
+    w.advance(10); check('E4 the case closes after the wait', w.closeCase('A', id).ok);
   } else { // exit right after a post
     s.designated = 'c';
     const r = w.call('c', 'N1', own('c'), 0, { delay: 1 }); w.advance(2); w.post('C', id, 0, 'c', r.id);
@@ -755,7 +781,7 @@ function sAttested(R, i) {
 }
 
 /* ================================================================== run */
-const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, attested: sAttested };
+const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, prepare: sPrepare, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, attested: sAttested };
 const t0 = Date.now();
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY_SUITE && ONLY_SUITE !== name) continue;

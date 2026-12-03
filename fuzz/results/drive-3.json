@@ -1,0 +1,518 @@
+{
+ "seed": "3",
+ "started": "2026-12-03T17:06:17.830Z",
+ "steps": 25,
+ "checks": 1232,
+ "byInv": {
+  "FZ-09 propose_bench refuses weight 0": {
+   "checks": 1,
+   "failed": 0
+  },
+  "F0 register_clerk: the key pays bond + rent": {
+   "checks": 9,
+   "failed": 0
+  },
+  "M1 set_cap: wallet deltas = model": {
+   "checks": 12,
+   "failed": 0
+  },
+  "L4 hostile call refused: prepare_record by a stranger": {
+   "checks": 16,
+   "failed": 0
+  },
+  "L4 hostile call refused: ask before the record is prepared": {
+   "checks": 16,
+   "failed": 0
+  },
+  "R7 the escaped prompt prepare_record wrote in chunks = model json_escape(prompt)": {
+   "checks": 16,
+   "failed": 0
+  },
+  "R7 record_hash after the last prepare = model": {
+   "checks": 16,
+   "failed": 0
+  },
+  "F1 the payer pays escrow + court fee + rents, nothing else": {
+   "checks": 16,
+   "failed": 0
+  },
+  "F1 the pools get the court fee split": {
+   "checks": 16,
+   "failed": 0
+  },
+  "F1 ask escrow = model (seat fees + 2 cranks + finding bond)": {
+   "checks": 16,
+   "failed": 0
+  },
+  "R7 the escaped prompt in the locked Record = model json_escape(prompt)": {
+   "checks": 16,
+   "failed": 0
+  },
+  "R7 record_hash = model": {
+   "checks": 16,
+   "failed": 0
+  },
+  "B1 plain lamports = rent + what it holds": {
+   "checks": 458,
+   "failed": 0
+  },
+  "B1 review fund lamports = rent + what it holds": {
+   "checks": 18,
+   "failed": 0
+  },
+  "B1 treasury lamports = rent + what it holds": {
+   "checks": 18,
+   "failed": 0
+  },
+  "B1 case lamports = rent + what it holds": {
+   "checks": 147,
+   "failed": 0
+  },
+  "B1 clerk lamports = rent + what it holds": {
+   "checks": 144,
+   "failed": 0
+  },
+  "M1 assign: wallet deltas = model": {
+   "checks": 8,
+   "failed": 0
+  },
+  "L4 hostile call refused: take_seat twice": {
+   "checks": 17,
+   "failed": 0
+  },
+  "L4 hostile call refused: post with a wrong secret": {
+   "checks": 17,
+   "failed": 0
+  },
+  "M1 post_sealed_answer: wallet deltas = model": {
+   "checks": 16,
+   "failed": 0
+  },
+  "S1 the seat holds the model letter": {
+   "checks": 16,
+   "failed": 0
+  },
+  "S1 the seat holds the model reasons_hash": {
+   "checks": 16,
+   "failed": 0
+  },
+  "S1 the seat holds the model request commit and salt": {
+   "checks": 16,
+   "failed": 0
+  },
+  "S2 the seat grade = the notary grade + 1": {
+   "checks": 16,
+   "failed": 0
+  },
+  "F2 a post pays the seat fee to the clerk": {
+   "checks": 16,
+   "failed": 0
+  },
+  "E1 a post locks the clerk past exit_slots after the post": {
+   "checks": 16,
+   "failed": 0
+  },
+  "M1 tally: wallet deltas = model": {
+   "checks": 8,
+   "failed": 0
+  },
+  "T11 chain tally = model (full bench weight)": {
+   "checks": 4,
+   "failed": 0
+  },
+  "T13 a finding with a review window is provisional, without one final": {
+   "checks": 3,
+   "failed": 0
+  },
+  "L4 hostile call refused: set_params below a floor": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: close_config while running": {
+   "checks": 1,
+   "failed": 0
+  },
+  "F3 review deposit = model (court fees + stake + 2 cranks)": {
+   "checks": 2,
+   "failed": 0
+  },
+  "F3 the reviewer paid deposit + rent": {
+   "checks": 2,
+   "failed": 0
+  },
+  "L4 hostile call refused: a second review": {
+   "checks": 2,
+   "failed": 0
+  },
+  "B1 review lamports = rent + what it holds": {
+   "checks": 21,
+   "failed": 0
+  },
+  "L4 hostile call refused: prepare a program asker's record without its PDA signature": {
+   "checks": 1,
+   "failed": 0
+  },
+  "X7 consumer prepares its record by CPI (the bounty PDA signs as the asker)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "P3 a void returns the whole seat fee to who paid it (unclaimed first, then the bond)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K1 the prover gets min(slash / 2, cheat_cap) and its buffer rent, nothing else": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K1 the rest of the slash goes to the Review Fund": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K1 the clerk loses exactly the refund and the slash": {
+   "checks": 1,
+   "failed": 0
+  },
+  "P1 no prover payout without Grade A evidence that is streamed or reads another letter": {
+   "checks": 1,
+   "failed": 0
+  },
+  "P4 the voided seat no longer votes": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: prune an active clerk in good standing": {
+   "checks": 2,
+   "failed": 0
+  },
+  "T14 court tally = model": {
+   "checks": 1,
+   "failed": 0
+  },
+  "V1 overturned exactly when the court finds another option": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K2 overturn pay = min(court fees spent + reward, bond + this case to_fund), bond first (FF-02)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K2 the fund pays an overturn at most what this case put in": {
+   "checks": 1,
+   "failed": 0
+  },
+  "M1 top_up_bond: wallet deltas = model": {
+   "checks": 1,
+   "failed": 0
+  },
+  "F4 an active clerk tops up its bond": {
+   "checks": 1,
+   "failed": 0
+  },
+  "F4 a top-up adds exactly its amount to the bond (FZ-17)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: top up a clerk account with a foreign key": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: top up by zero": {
+   "checks": 1,
+   "failed": 0
+  },
+  "M1 request_exit: wallet deltas = model": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: exit before exit_after_slot": {
+   "checks": 1,
+   "failed": 0
+  },
+  "E2 exit returns bond + unclaimed + rent": {
+   "checks": 1,
+   "failed": 0
+  },
+  "M1 exit_clerk: wallet deltas = model": {
+   "checks": 2,
+   "failed": 0
+  },
+  "E3 a clerk that never answered leaves exit_slots after its request": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R9 the largest Record is prepared and asked (ascii)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: ask on a half-prepared record": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: write_record after prepare started": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R9 the largest Record is prepared and asked (two-byte)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R9 the largest Record is prepared and asked (escaping)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "V4 the model refuses a fence": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R10 the first chunk (ending in \"<<\") is taken": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: a fence split across two prepare chunks": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: ask on a record whose text breaks the rules": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R10 chunks of 7 bytes over 4-byte characters end on character boundaries and reach the model prompt": {
+   "checks": 1,
+   "failed": 0
+  },
+  "R10 a wrong prompt length never becomes ready": {
+   "checks": 1,
+   "failed": 0
+  },
+  "V1 the model refuses invalid UTF-8": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: prepare a record with invalid UTF-8": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G1 the admin sets the root mint": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: set_root_mint by a stranger": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G2 holder exemption: a holder at the threshold pays no court fee": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G2 holder exemption: one token under the threshold pays the court fee": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G2 holder exemption: someone else's token account does not exempt the payer": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G2 holder exemption: a token account of another mint does not exempt": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 an unwitnessed receipt is refused on a witnessed bench (Policy)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G3 the witnessed seat is sealed, the unwitnessed one is not": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: post a receipt of an evicted batch without its Epoch account": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G4 a seat is sealed through an epoch proof": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: void a seat of a notary that is not faulted": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: void a seat with another notary's account": {
+   "checks": 1,
+   "failed": 0
+  },
+  "M1 void_faulted_seat: wallet deltas = model": {
+   "checks": 2,
+   "failed": 0
+  },
+  "G5 a seat sealed by a faulted notary is voided by anyone (before the tally)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G5 the voided seat no longer votes": {
+   "checks": 2,
+   "failed": 0
+  },
+  "G5 the clerk keeps its fee and its bond (the fault is the notary's)": {
+   "checks": 2,
+   "failed": 0
+  },
+  "G5 a seat sealed by a faulted notary is voided by anyone (after the tally)": {
+   "checks": 1,
+   "failed": 0
+  },
+  "G5 a provisional finding is re-tallied without the voided seat": {
+   "checks": 1,
+   "failed": 0
+  },
+  "L4 hostile call refused: void the same seat twice": {
+   "checks": 1,
+   "failed": 0
+  },
+  "W3 every wallet gets exactly what it is owed": {
+   "checks": 21,
+   "failed": 0
+  },
+  "W2 wind-down leaves no tracked account": {
+   "checks": 1,
+   "failed": 0
+  },
+  "W2 the program owns no account after the wind-down (local scan, test only)": {
+   "checks": 1,
+   "failed": 0
+  }
+ },
+ "unexpected": [],
+ "counts": {
+  "register_clerk: ok": 9,
+  "set_cap: ok": 12,
+  "create_record: ok": 20,
+  "write_record: ok": 53,
+  "prepare_record: ok": 64,
+  "ask: ok": 16,
+  "ask: bench 1": 10,
+  "ask: bench 3": 1,
+  "ask: bench 2": 1,
+  "assign: ok": 8,
+  "tally: WindowOpen": 2,
+  "take_seat: ok": 17,
+  "open_answer: ok": 17,
+  "write_answer: ok": 34,
+  "post_sealed_answer: ok": 16,
+  "sealed seat posted (grade A)": 4,
+  "tally: ok": 4,
+  "tallied: finding": 3,
+  "tallied: no finding": 1,
+  "sealed seat posted (grade B)": 6,
+  "request_review: ok": 2,
+  "review requested (on no finding)": 1,
+  "ask: bench 5": 3,
+  "consumer open_bounty: ok": 1,
+  "consumer write: ok": 1,
+  "consumer prepare: ok": 1,
+  "consumer ask: ok": 1,
+  "consumer case asked": 1,
+  "ask: bench 4": 1,
+  "review requested": 1,
+  "sealed seat posted (court, grade A)": 4,
+  "open_answer (proof): ok": 1,
+  "write_answer (proof): ok": 1,
+  "prove_cherry_pick (spare draw redraw-A): ok": 1,
+  "seat voided: spare draw redraw-A (redraw: miss_bps)": 1,
+  "tally_review: ok": 1,
+  "review overturned": 1,
+  "chain: bench A, court B with a voided court seat": 1,
+  "top_up_bond: ok": 1,
+  "clerk topped up its bond": 1,
+  "request_exit: ok": 1,
+  "exit_clerk: ok": 1,
+  "clerk exited": 1,
+  "grow_record: ok": 4,
+  "record grown past 10 KB": 4,
+  "chain: largest record asked (ascii)": 1,
+  "chain: largest record asked (two-byte)": 1,
+  "chain: largest record asked (escaping)": 1,
+  "prepare with max_bytes below one character makes no progress (no progress)": 1,
+  "prepare_record: PromptLength": 1,
+  "chain: prepare edges": 1,
+  "chain: a holder at the threshold pays no court fee": 1,
+  "chain: one token under the threshold pays the court fee": 1,
+  "chain: someone else's token account does not exempt the payer": 1,
+  "chain: a token account of another mint does not exempt": 1,
+  "post_sealed_answer: Policy": 1,
+  "batch cosigned by the witness quorum": 1,
+  "sealed seat posted (grade A, witnessed)": 1,
+  "chain: witnessed bench": 1,
+  "sealed seat posted (grade B, through an epoch proof)": 1,
+  "chain: epoch path": 1,
+  "void_faulted_seat: ok": 2,
+  "seat voided: faulted notary (before the tally)": 1,
+  "seat voided: faulted notary (after the tally)": 1,
+  "chain: faulted notary": 1
+ },
+ "probes": {
+  "prepare_record by a stranger": 16,
+  "ask before the record is prepared": 16,
+  "take_seat twice": 17,
+  "post with a wrong secret": 17,
+  "set_params below a floor": 1,
+  "close_config while running": 1,
+  "a second review": 2,
+  "prepare a program asker's record without its PDA signature": 1,
+  "prune an active clerk in good standing": 2,
+  "top up a clerk account with a foreign key": 1,
+  "top up by zero": 1,
+  "exit before exit_after_slot": 1,
+  "ask on a half-prepared record": 1,
+  "write_record after prepare started": 1,
+  "a fence split across two prepare chunks": 1,
+  "ask on a record whose text breaks the rules": 1,
+  "prepare a record with invalid UTF-8": 1,
+  "set_root_mint by a stranger": 1,
+  "post an unwitnessed receipt on a witnessed bench": 1,
+  "post a receipt of an evicted batch without its Epoch account": 1,
+  "void a seat of a notary that is not faulted": 1,
+  "void a seat with another notary's account": 1,
+  "void the same seat twice": 1
+ },
+ "notes": [
+  "tally_review overturned: fund inflow 64920000→67621600, outflow 0→0"
+ ],
+ "cu": {
+  "register_clerk": 34738,
+  "set_cap": 21915,
+  "create_record": 23906,
+  "write_record": 5037,
+  "prepare_record": 949433,
+  "ask": 83151,
+  "assign": 95675,
+  "take_seat": 77896,
+  "open_answer": 30374,
+  "write_answer": 6316,
+  "post_sealed_answer": 198726,
+  "tally": 48468,
+  "request_review": 77290,
+  "consumer open_bounty": 43869,
+  "consumer write": 13587,
+  "consumer prepare": 53009,
+  "consumer ask": 97856,
+  "open_answer (proof)": 22874,
+  "write_answer (proof)": 6316,
+  "prove_cherry_pick (spare draw redraw-A)": 129980,
+  "tally_review": 79959,
+  "top_up_bond": 12259,
+  "request_exit": 15436,
+  "exit_clerk": 18332,
+  "grow_record": 7752,
+  "void_faulted_seat": 61369
+ },
+ "cuMax": {
+  "prepare_record": 949433,
+  "ask": 83151
+ },
+ "windDown": {
+  "owedTotal": "6009064095",
+  "accountsLeft": 0
+ },
+ "finished": "2026-12-03T17:10:04.722Z",
+ "failed": 0
+}

@@ -274,3 +274,29 @@ export const recordHashV1 = rec => sha256(TAG.RECORD, recordBytesV1(rec));
 // An earlier receipt under the seat's request commit proves a cherry-pick only when it is not an upstream error (bit5 clear) and either
 // states another readable letter than the counted answer, or was streamed (bit0: counted seats are never streamed).
 export const cherryEvidence = ({ flags, letter }, counted) => !(flags & 0x20) && (!!(flags & 0x01) || (letter !== null && letter !== undefined && letter !== counted));
+
+/* ------------------------------------------------------------------ §1 prepare_record: the record text checked and escaped in chunks (FZ-16) */
+// CONTRACT §1: at most max_bytes of record text per call; a chunk ends on a character boundary (the end moves back while the next
+// byte is a UTF-8 continuation byte); runs of '<' and of '>' carry over from chunk to chunk (three in a row is the fence); each chunk
+// must be UTF-8 and hold no control character but \n and \t. Returns {ok, calls, escaped} or {ok:false, err, calls}.
+export function prepareChunks(text, maxBytes) {
+  text = b(text);
+  let cur = 0, lt = 0, gt = 0, calls = 0; const out = [];
+  for (;;) {
+    let end = Math.min(cur + maxBytes, text.length);
+    while (end < text.length && end > cur && (text[end] & 0xc0) === 0x80) end--;
+    const chunk = text.subarray(cur, end);
+    calls++;
+    if (utf8Points(chunk) === null) return { ok: false, err: 'BadText', calls };
+    for (const c of chunk) {
+      if (c < 0x20 || c === 0x7f) { if (c !== 0x0a && c !== 0x09) return { ok: false, err: 'BadText', calls }; lt = 0; gt = 0; }
+      else if (c === 0x3c) { lt++; gt = 0; if (lt >= 3) return { ok: false, err: 'BadText', calls }; }
+      else if (c === 0x3e) { gt++; lt = 0; if (gt >= 3) return { ok: false, err: 'BadText', calls }; }
+      else { lt = 0; gt = 0; }
+    }
+    out.push(jsonEscape(chunk));
+    if (end === text.length) return { ok: true, calls, escaped: Buffer.concat(out) };
+    if (end === cur) return { ok: false, err: 'NoProgress', calls }; // max_bytes below one character
+    cur = end;
+  }
+}

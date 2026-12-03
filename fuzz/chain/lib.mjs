@@ -17,6 +17,7 @@ if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(RPC)) throw Error('local validator only'
 const require = createRequire(path.join(REPO, 'program/package.json'));
 export const anchor = require('@coral-xyz/anchor');
 export const web3 = anchor.web3;
+export const spl = require('@solana/spl-token');
 export const BN = anchor.BN;
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram, SystemProgram, Ed25519Program } = web3;
 export { Keypair, PublicKey, SystemProgram };
@@ -144,7 +145,9 @@ const node = (l, r) => sha256(Buffer.from([1]), l, r);
 const split = n => { let k = 1; while (k * 2 < n) k *= 2; return k; };
 export function mth(leaves) { if (leaves.length === 1) return leaves[0]; const k = split(leaves.length); return node(mth(leaves.slice(0, k)), mth(leaves.slice(k))); }
 export function proof(i, leaves) { if (leaves.length <= 1) return []; const k = split(leaves.length); return i < k ? [...proof(i, leaves.slice(0, k)), mth(leaves.slice(k))] : [...proof(i - k, leaves.slice(k)), mth(leaves.slice(0, k))]; }
-const LAB_PARAMS = { maxMergeSlots: 600, cosignWindow: 15, epochBatches: 2, notaryDelay: 2, measurementDelay: 2, batchSlots: 1, closeDelay: 10, vouchAge: 0 };
+const LAB_PARAMS = { maxMergeSlots: 600, cosignWindow: 45, epochBatches: 2, notaryDelay: 2, measurementDelay: 2, batchSlots: 1, closeDelay: 10, vouchAge: 0 };
+export const RING_QUICK = 16;
+export const batchLeaf = b => sha256(Buffer.from([0]), 'APOSTILLE-BATCH-2', u64(b.seq), u32(b.size), b.root, u64(b.postedSlot), u8(b.cosigns), b.signersHash);
 const LOG_SPACE_QUICK = 8 + 64 + 16 * 96 + 8 * 120;
 
 export async function apostilleLab(h) {
@@ -160,7 +163,7 @@ export async function apostilleLab(h) {
   const params = { ...cfg.params }; for (const [k, v] of Object.entries(LAB_PARAMS)) { if (!(k in params)) throw Error('apostille param ' + k); params[k] = typeof cfg.params[k] === 'number' ? v : new BN(v); }
   await must('set_params', [await A.methods.setParams(params).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG }).instruction()]);
   // witnesses, the genesis witness, a measurement
-  const wit = [Keypair.generate(), Keypair.generate()];
+  const wit = [Keypair.generate(), Keypair.generate(), Keypair.generate()]; // witness_quorum is 3
   const NEEDS_OWNER = h.aidl.instructions.find(i => i.name === 'register_witness').accounts.some(a => a.name === 'owner_account');
   for (const w of wit) { await h.fund(w, 2); await must('register_witness', [await A.methods.registerWitness(authority.publicKey, new BN(100_000_000)).accountsPartial({ key: w.publicKey, ...(NEEDS_OWNER ? { ownerAccount: authority.publicKey } : {}), config: K.A_CONFIG, witness: apda('witness', w.publicKey), systemProgram: SystemProgram.programId }).instruction()], [w]); }
   await must('set_genesis_witness', [await A.methods.setGenesisWitness().accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, witness: apda('witness', wit[0].publicKey) }).instruction()]);
@@ -168,22 +171,24 @@ export async function apostilleLab(h) {
   const meas = apda('measurement', digest);
   await must('propose_measurement', [await A.methods.proposeMeasurement([...digest], 1, [...Buffer.alloc(20, 7)], [...sha256('image')]).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, measurement: meas, systemProgram: SystemProgram.programId }).instruction()]);
   const notaries = {};
-  for (const [name, grade, file] of [['B', 0, 'fuzz-notary'], ['A', 1, 'fuzz-notary-a']]) {
+  // B and A seal the walk's receipts; F (Grade B) seals one scripted case and is then faulted by its own equivocation
+  for (const [name, grade, file] of [['B', 0, 'fuzz-notary'], ['A', 1, 'fuzz-notary-a'], ['F', 0, 'fuzz-notary-f']]) {
     const nk = notaryKey(file), log = Keypair.generate();
     const lamports = await conn.getMinimumBalanceForRentExemption(LOG_SPACE_QUICK);
     await must('propose_notary ' + name, [
       SystemProgram.createAccount({ fromPubkey: authority.publicKey, newAccountPubkey: log.publicKey, lamports, space: LOG_SPACE_QUICK, programId: h.AID }),
       await A.methods.proposeNotary(nk.pub, grade, [...(grade ? digest : Buffer.alloc(32))], [...sha256('quote ' + name)], authority.publicKey).accountsPartial({ admin: authority.publicKey, config: K.A_CONFIG, notary: K.notary(nk.pub), batchLog: log.publicKey, measurement: grade ? meas : null, systemProgram: SystemProgram.programId }).instruction(),
     ], [authority, log]);
-    notaries[name] = { name, grade, key: nk, notary: K.notary(nk.pub), batchLog: log.publicKey, lastPosted: 0n };
+    notaries[name] = { name, grade, key: nk, notary: K.notary(nk.pub), batchLog: log.publicKey, lastPosted: 0n, batches: new Map() };
   }
   await h.waitSlot((await h.slot()) + 4n);
   await must('activate_measurement', [await A.methods.activateMeasurement().accountsPartial({ measurement: meas }).instruction()]);
   for (const w of wit) await must('vouch_notary', [await A.methods.vouchNotary().accountsPartial({ key: w.publicKey, config: K.A_CONFIG, witness: apda('witness', w.publicKey), notary: notaries.A.notary }).instruction()], [w]);
-  await must('activate_notary B', [await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: notaries.B.notary, measurement: null }).instruction()]);
+  for (const g of ['B', 'F']) await must('activate_notary ' + g, [await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: notaries[g].notary, measurement: null }).instruction()]);
   await must('activate_notary A', [await A.methods.activateNotary().accountsPartial({ config: K.A_CONFIG, notary: notaries.A.notary, measurement: meas }).instruction()]);
   for (const n of Object.values(notaries)) { const acc = await A.account.notary.fetch(n.notary); if (acc.status !== 1 || acc.grade !== n.grade) throw Error(`notary ${n.name} not active at grade ${n.grade}`); }
-  const lab = { domain, notaries };
+  const acfg = await A.account.config.fetch(K.A_CONFIG);
+  const lab = { domain, notaries, wit, cosignDelay: big(acfg.params.cosignDelay), epochBatches: acfg.params.epochBatches };
   /** seal receipts into the next batch of notary `g` ('A' | 'B') and post its head; returns [{receipt, leaf, proof, seq, index, notary, batchLog, grade}] */
   lab.seal = async (receipts, g = 'B') => {
     const N = notaries[g], nk = N.key;
@@ -212,7 +217,49 @@ export async function apostilleLab(h) {
       await A.methods.postBatch(new BN(seq.toString()), [...root], leaves.length, new BN(first.toString()), new BN(last.toString())).accountsPartial({ payer: authority.publicKey, config: K.A_CONFIG, notary: N.notary, batchLog: N.batchLog, instructions: IXS_SYSVAR }).instruction(),
     ]);
     N.lastPosted = BigInt(r.slot);
-    return bytes.map((b, i) => ({ receipt: b, leaf: leaves[i], proof: proof(i, leaves), seq, index: i, notary: N.notary, batchLog: N.batchLog, grade: N.grade }));
+    N.batches.set(seq, { seq, size: leaves.length, root, postedSlot: BigInt(r.slot), cosigns: 0, signersHash: Buffer.alloc(32), bytes, leaves, first, last });
+    return bytes.map((b, i) => ({ receipt: b, leaf: leaves[i], proof: proof(i, leaves), seq, index: i, notary: N.notary, batchLog: N.batchLog, grade: N.grade, g }));
+  };
+  const noise = async () => ({ provider_id: 1, endpoint_id: 1, model_requested: 'noise', model_reported: 'noise', request_commit: crypto.randomBytes(32), response_commit: crypto.randomBytes(32), after_slot: await h.slot() });
+  /** every witness cosigns batch `seq` of notary g: each shows the receipt at its sample index (seed = the SlotHashes hash of the oldest slot ≥ posted + cosign_delay) */
+  lab.cosign = async (g, seq) => {
+    const N = notaries[g], b = N.batches.get(seq);
+    await h.waitSlot(b.postedSlot + lab.cosignDelay + 2n);
+    for (const w of wit) {
+      const sh = (await conn.getAccountInfo(SLOT_HASHES, 'confirmed')).data, cnt = Number(sh.readBigUInt64LE(0));
+      let best = null;
+      for (let i = 0; i < cnt; i++) { const sl = sh.readBigUInt64LE(8 + i * 40); if (sl >= b.postedSlot + lab.cosignDelay && (best === null || sl < best.slot)) best = { slot: sl, hash: Buffer.from(sh.subarray(16 + i * 40, 48 + i * 40)) }; }
+      if (!best) throw Error('cosign: no seed in SlotHashes');
+      const idx = sha256('APOSTILLE-COSIGN-2', best.hash, b.root, w.publicKey.toBuffer()).readUInt32LE(0) % b.size;
+      await must('cosign', [await A.methods.cosign(new BN(seq.toString()), b.bytes[idx], proof(idx, b.leaves).map(x => [...x])).accountsPartial({ key: w.publicKey, config: K.A_CONFIG, witness: apda('witness', w.publicKey), notary: N.notary, batchLog: N.batchLog, witnessPool: K.apool(1), slotHashes: SLOT_HASHES }).instruction()], [w]);
+      b.cosigns++; b.signersHash = sha256(b.signersHash, w.publicKey.toBuffer());
+    }
+  };
+  /** post batches until the ring of notary g no longer holds `seq` and its epoch is folded */
+  lab.evict = async (g, seq) => {
+    const N = notaries[g], E = BigInt(lab.epochBatches);
+    for (;;) {
+      const nn = await A.account.notary.fetch(N.notary);
+      if (big(nn.nextSeq) > seq + BigInt(RING_QUICK) && big(nn.epochsFolded) > seq / E) return;
+      await lab.seal([await noise(), await noise()], g);
+    }
+  };
+  /** the epoch proof of batch `seq` for the answer payload: u8 1 ‖ u32 size ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash ‖ u8 n ‖ path */
+  lab.epochProof = (g, seq) => {
+    const N = notaries[g], E = BigInt(lab.epochBatches), n = seq / E, b = N.batches.get(seq);
+    const leaves = []; for (let q = n * E; q < (n + 1n) * E; q++) leaves.push(batchLeaf(N.batches.get(q)));
+    const path = proof(Number(seq - n * E), leaves);
+    return { account: K.epoch(N.key.pub, n), bytes: Buffer.concat([u8(1), u32(b.size), u64(b.postedSlot), u8(b.cosigns), b.signersHash, u8(path.length), ...path]) };
+  };
+  /** the notary equivocates: a second signed head for an already posted seq with another root; anyone proves it, the notary is faulted from that seq */
+  lab.fault = async (g, seq) => {
+    const N = notaries[g], b = N.batches.get(seq), nk = N.key, root2 = sha256('another root', u64(seq));
+    const msg = Buffer.concat([Buffer.from('APOSTILLE-HEAD-2'), h.AID.toBuffer(), domain, nk.pub.toBuffer(), u64(seq), u32(b.size), root2, u64(b.first), u64(b.last)]);
+    await must('prove_equivocation', [
+      Ed25519Program.createInstructionWithPublicKey({ publicKey: nk.pub.toBytes(), message: msg, signature: nk.sign(msg) }),
+      await A.methods.proveEquivocation(new BN(seq.toString()), { size: b.size, root: [...root2], firstAfterSlot: new BN(b.first.toString()), lastAfterSlot: new BN(b.last.toString()) }, null, null).accountsPartial({ prover: authority.publicKey, recipient: authority.publicKey, config: K.A_CONFIG, notary: N.notary, batchLog: N.batchLog, fidelity: K.apool(2), instructions: IXS_SYSVAR, epoch: null }).instruction(),
+    ]);
+    N.faulted = seq;
   };
   return lab;
 }
@@ -225,4 +272,4 @@ export function encodeReceipt(r) {
     u64(r.after_slot), u64(0), u64(1), Buffer.alloc(32), u16(r.flags ?? 2)]);
 }
 /** the answer buffer payload: u16 receipt_len ‖ receipt ‖ u8 n ‖ proof ‖ u8 has_epoch 0 ‖ u32 resp_len ‖ resp */
-export const answerPayload = (sealed, resp) => Buffer.concat([u16(sealed.receipt.length), sealed.receipt, u8(sealed.proof.length), ...sealed.proof, u8(0), u32(resp.length), resp]);
+export const answerPayload = (sealed, resp, epoch = null) => Buffer.concat([u16(sealed.receipt.length), sealed.receipt, u8(sealed.proof.length), ...sealed.proof, epoch ?? u8(0), u32(resp.length), resp]);

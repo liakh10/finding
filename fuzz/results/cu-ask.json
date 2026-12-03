@@ -1,224 +1,247 @@
 {
- "snapshot": "e2436f6 (e2436f6)",
+ "snapshot": "50a54b2 (50a54b2)",
  "budget": 1400000,
- "note": "simulated ask (bench 1, no review window, question 14 B, 3 options) by record size and content; quick build, same code path as launch",
+ "note": "prepare_record in 4,096-byte chunks (largest call) and a simulated ask (bench 1, no review window), by record size and content; whole_record_at_max = question 1,024 B and six labels of 32 B too; quick build, same code path as launch. Before FZ-16 (e2436f6) one ask did all of it: 1,379,749 CU for 8,192 B of ASCII, out of CU for any multibyte or escaping record of that size",
  "rows": [
   {
    "kind": "ascii",
+   "whole_record_at_max": false,
    "record_bytes": 1000,
    "escaped_prompt_bytes": 1586,
-   "ok": true,
-   "cu": 262944
+   "prepare_calls": 1,
+   "prepare_cu_max": 71762,
+   "ask_ok": true,
+   "ask_cu": 76482
   },
   {
    "kind": "ascii",
-   "record_bytes": 2000,
-   "escaped_prompt_bytes": 2586,
-   "ok": true,
-   "cu": 418136
-  },
-  {
-   "kind": "ascii",
+   "whole_record_at_max": false,
    "record_bytes": 4000,
-   "escaped_prompt_bytes": 4586,
-   "ok": true,
-   "cu": 729669
+   "escaped_prompt_bytes": 4585,
+   "prepare_calls": 1,
+   "prepare_cu_max": 164570,
+   "ask_ok": true,
+   "ask_cu": 80982
   },
   {
    "kind": "ascii",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 6586,
-   "ok": true,
-   "cu": 1041400
-  },
-  {
-   "kind": "ascii",
+   "whole_record_at_max": false,
    "record_bytes": 8192,
    "escaped_prompt_bytes": 8778,
-   "ok": true,
-   "cu": 1379749
+   "prepare_calls": 2,
+   "prepare_cu_max": 159750,
+   "ask_ok": true,
+   "ask_cu": 86982
   },
   {
-   "kind": "quotes",
-   "record_bytes": 1000,
-   "escaped_prompt_bytes": 2586,
-   "ok": true,
-   "cu": 419944
-  },
-  {
-   "kind": "quotes",
-   "record_bytes": 2000,
-   "escaped_prompt_bytes": 4585,
-   "ok": true,
-   "cu": 703275
-  },
-  {
-   "kind": "quotes",
-   "record_bytes": 4000,
-   "escaped_prompt_bytes": 8585,
-   "ok": true,
-   "cu": 1307900
-  },
-  {
-   "kind": "quotes",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 12586,
-   "ok": false,
-   "cu": 1399876,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
-  },
-  {
-   "kind": "quotes",
+   "kind": "ascii",
+   "whole_record_at_max": true,
    "record_bytes": 8192,
-   "escaped_prompt_bytes": 16970,
-   "ok": false,
-   "cu": 1399862,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
+   "escaped_prompt_bytes": 9960,
+   "prepare_calls": 2,
+   "prepare_cu_max": 196077,
+   "ask_ok": true,
+   "ask_cu": 73572
   },
   {
-   "kind": "newlines",
+   "kind": "quotes",
+   "whole_record_at_max": false,
    "record_bytes": 1000,
    "escaped_prompt_bytes": 2586,
-   "ok": true,
-   "cu": 406374
+   "prepare_calls": 1,
+   "prepare_cu_max": 210748,
+   "ask_ok": true,
+   "ask_cu": 73482
   },
   {
-   "kind": "newlines",
-   "record_bytes": 2000,
-   "escaped_prompt_bytes": 4586,
-   "ok": true,
-   "cu": 706608
-  },
-  {
-   "kind": "newlines",
+   "kind": "quotes",
+   "whole_record_at_max": false,
    "record_bytes": 4000,
    "escaped_prompt_bytes": 8586,
-   "ok": true,
-   "cu": 1303775
+   "prepare_calls": 1,
+   "prepare_cu_max": 732827,
+   "ask_ok": true,
+   "ask_cu": 74982
   },
   {
-   "kind": "newlines",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 12585,
-   "ok": false,
-   "cu": 1399835,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
-  },
-  {
-   "kind": "newlines",
+   "kind": "quotes",
+   "whole_record_at_max": false,
    "record_bytes": 8192,
    "escaped_prompt_bytes": 16970,
-   "ok": false,
-   "cu": 1399821,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
+   "prepare_calls": 2,
+   "prepare_cu_max": 738460,
+   "ask_ok": true,
+   "ask_cu": 76482
   },
   {
-   "kind": "two-byte",
-   "record_bytes": 1000,
-   "escaped_prompt_bytes": 1586,
-   "ok": true,
-   "cu": 283880
-  },
-  {
-   "kind": "two-byte",
-   "record_bytes": 2000,
-   "escaped_prompt_bytes": 2586,
-   "ok": true,
-   "cu": 444880
-  },
-  {
-   "kind": "two-byte",
-   "record_bytes": 4000,
-   "escaped_prompt_bytes": 4586,
-   "ok": true,
-   "cu": 781704
-  },
-  {
-   "kind": "two-byte",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 6586,
-   "ok": true,
-   "cu": 1121894
-  },
-  {
-   "kind": "two-byte",
+   "kind": "quotes",
+   "whole_record_at_max": true,
    "record_bytes": 8192,
-   "escaped_prompt_bytes": 8777,
-   "ok": false,
-   "cu": 1399782,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
+   "escaped_prompt_bytes": 19368,
+   "prepare_calls": 2,
+   "prepare_cu_max": 954847,
+   "ask_ok": true,
+   "ask_cu": 78072
   },
   {
-   "kind": "three-byte",
-   "record_bytes": 999,
-   "escaped_prompt_bytes": 1585,
-   "ok": true,
-   "cu": 282225
+   "kind": "newlines",
+   "whole_record_at_max": false,
+   "record_bytes": 1000,
+   "escaped_prompt_bytes": 2586,
+   "prepare_calls": 1,
+   "prepare_cu_max": 212220,
+   "ask_ok": true,
+   "ask_cu": 76482
   },
   {
-   "kind": "three-byte",
-   "record_bytes": 1998,
-   "escaped_prompt_bytes": 2584,
-   "ok": true,
-   "cu": 448945
+   "kind": "newlines",
+   "whole_record_at_max": false,
+   "record_bytes": 4000,
+   "escaped_prompt_bytes": 8586,
+   "prepare_calls": 1,
+   "prepare_cu_max": 732841,
+   "ask_ok": true,
+   "ask_cu": 74982
   },
   {
-   "kind": "three-byte",
-   "record_bytes": 3999,
-   "escaped_prompt_bytes": 4585,
-   "ok": true,
-   "cu": 786216
+   "kind": "newlines",
+   "whole_record_at_max": false,
+   "record_bytes": 8192,
+   "escaped_prompt_bytes": 16970,
+   "prepare_calls": 2,
+   "prepare_cu_max": 740002,
+   "ask_ok": true,
+   "ask_cu": 79482
   },
   {
-   "kind": "three-byte",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 6586,
-   "ok": true,
-   "cu": 1120170
+   "kind": "newlines",
+   "whole_record_at_max": true,
+   "record_bytes": 8192,
+   "escaped_prompt_bytes": 19176,
+   "prepare_calls": 2,
+   "prepare_cu_max": 926055,
+   "ask_ok": true,
+   "ask_cu": 76572
   },
   {
-   "kind": "three-byte",
-   "record_bytes": 8190,
-   "escaped_prompt_bytes": 8776,
-   "ok": false,
-   "cu": 1399743,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
-  },
-  {
-   "kind": "four-byte",
+   "kind": "two-byte",
+   "whole_record_at_max": false,
    "record_bytes": 1000,
    "escaped_prompt_bytes": 1586,
-   "ok": true,
-   "cu": 278490
+   "prepare_calls": 1,
+   "prepare_cu_max": 82048,
+   "ask_ok": true,
+   "ask_cu": 74982
   },
   {
-   "kind": "four-byte",
-   "record_bytes": 2000,
-   "escaped_prompt_bytes": 2586,
-   "ok": true,
-   "cu": 444880
-  },
-  {
-   "kind": "four-byte",
+   "kind": "two-byte",
+   "whole_record_at_max": false,
    "record_bytes": 4000,
    "escaped_prompt_bytes": 4586,
-   "ok": true,
-   "cu": 775788
+   "prepare_calls": 1,
+   "prepare_cu_max": 218652,
+   "ask_ok": true,
+   "ask_cu": 73482
   },
   {
-   "kind": "four-byte",
-   "record_bytes": 6000,
-   "escaped_prompt_bytes": 6586,
-   "ok": true,
-   "cu": 1109908
-  },
-  {
-   "kind": "four-byte",
+   "kind": "two-byte",
+   "whole_record_at_max": false,
    "record_bytes": 8192,
    "escaped_prompt_bytes": 8778,
-   "ok": false,
-   "cu": 1399704,
-   "err": "Panic:exceeded CUs meter at BPF instruction"
+   "prepare_calls": 2,
+   "prepare_cu_max": 217719,
+   "ask_ok": true,
+   "ask_cu": 79482
+  },
+  {
+   "kind": "two-byte",
+   "whole_record_at_max": true,
+   "record_bytes": 8192,
+   "escaped_prompt_bytes": 9960,
+   "prepare_calls": 2,
+   "prepare_cu_max": 267717,
+   "ask_ok": true,
+   "ask_cu": 76572
+  },
+  {
+   "kind": "three-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 999,
+   "escaped_prompt_bytes": 1585,
+   "prepare_calls": 1,
+   "prepare_cu_max": 83348,
+   "ask_ok": true,
+   "ask_cu": 79482
+  },
+  {
+   "kind": "three-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 3999,
+   "escaped_prompt_bytes": 4585,
+   "prepare_calls": 1,
+   "prepare_cu_max": 218493,
+   "ask_ok": true,
+   "ask_cu": 74982
+  },
+  {
+   "kind": "three-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 8190,
+   "escaped_prompt_bytes": 8776,
+   "prepare_calls": 2,
+   "prepare_cu_max": 211683,
+   "ask_ok": true,
+   "ask_cu": 74982
+  },
+  {
+   "kind": "three-byte",
+   "whole_record_at_max": true,
+   "record_bytes": 8190,
+   "escaped_prompt_bytes": 9945,
+   "prepare_calls": 2,
+   "prepare_cu_max": 267208,
+   "ask_ok": true,
+   "ask_cu": 76572
+  },
+  {
+   "kind": "four-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 1000,
+   "escaped_prompt_bytes": 1586,
+   "prepare_calls": 1,
+   "prepare_cu_max": 84368,
+   "ask_ok": true,
+   "ask_cu": 80982
+  },
+  {
+   "kind": "four-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 4000,
+   "escaped_prompt_bytes": 4586,
+   "prepare_calls": 1,
+   "prepare_cu_max": 209428,
+   "ask_ok": true,
+   "ask_cu": 73482
+  },
+  {
+   "kind": "four-byte",
+   "whole_record_at_max": false,
+   "record_bytes": 8192,
+   "escaped_prompt_bytes": 8778,
+   "prepare_calls": 2,
+   "prepare_cu_max": 203947,
+   "ask_ok": true,
+   "ask_cu": 77982
+  },
+  {
+   "kind": "four-byte",
+   "whole_record_at_max": true,
+   "record_bytes": 8192,
+   "escaped_prompt_bytes": 9960,
+   "prepare_calls": 2,
+   "prepare_cu_max": 255877,
+   "ask_ok": true,
+   "ask_cu": 75072
   }
  ]
 }

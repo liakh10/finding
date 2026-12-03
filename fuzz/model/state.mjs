@@ -145,6 +145,13 @@ export class World {
       c.status = 'gone'; c.bond = 0n; c.earned = 0n;
     });
   }
+  /** FZ-17 (program 50a54b2): an active clerk adds to its bond */
+  topUpBond(owner, key, amount) {
+    return this.tx(() => {
+      const c = this.clerks.get(key); need(c && c.owner === owner, 'NotOwner'); need(c.status === 'active' && amount > 0n, 'ClerkState');
+      this.mv('w:' + owner, 'clerk:' + key, amount); c.bond += amount;
+    });
+  }
   claimClerk(owner, key) {
     return this.tx(() => {
       const c = this.clerks.get(key); need(c && c.owner === owner, 'NotOwner'); need(c.status !== 'gone', 'Gone'); need(c.earned > 0n, 'NothingToClaim');
@@ -480,6 +487,8 @@ export class World {
   closeCase(cranker, id) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && !c.closed, 'NoCase'); need(this.isFinal(c), 'NotFinal');
+      // FZ-05 (program 50a54b2): the case stays open, and its seats provable, for exit_slots after the finding is final
+      need(this.slot >= c.finalAfter + this.params.exit_slots, 'NotFinal');
       this.payCrank(c, cranker);
       for (const s of c.panel.seats) if (s.status === 'answered') this.paySeat(s, 'case:' + id);
       if (c.review) this.close('review:' + id, c.review.reviewer);
