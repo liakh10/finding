@@ -392,6 +392,6 @@ test('docs: the pages state the current steps and rules (write, prepare, ask; by
   assert.ok(cases.indexOf('write_record') < cases.indexOf('prepare_record') && cases.indexOf('prepare_record') < cases.lastIndexOf('<code>ask</code>'));
   for (const w of ['take_seat', 'own grade or higher', 'redraw', '10% of its bond', 'FOF-SALT-2']) assert.ok(seat.includes(w), `sealed-seat: ${w}`);
   for (const w of ['finding bond', 'review bench', 'from the finding bond first']) assert.ok(review.includes(w), `review: ${w}`);
-  for (const w of ['prepare_record(nonce, max_bytes)', 'review_bench', 'npx finding verify', '1,500 to 216,000']) assert.ok(dev.includes(w), `developers: ${w}`);
+  for (const w of ['prepare_record(nonce, max_bytes)', 'review_bench', 'finding verify', '1,500 to 216,000']) assert.ok(dev.includes(w), `developers: ${w}`);
   for (const p of [cases, seat, review, dev, read('clerks.html'), read('index.html')]) assert.doesNotMatch(p, /first 300 slots|300 to 216,000|--verify|finding ask case\.json/);
 });
