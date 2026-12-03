@@ -55,7 +55,7 @@ idl=${FOF_APOSTILLE_IDL:-}
 [[ -z $idl ]] && idl=$ap/program/idl/apostille.json
 rm -rf $run/data $run/ledger $run/lab.json $run/relay.json
 mkdir -p $run/data
-cp $so $run/apostille.so; cp $idl $run/apostille.json
+[[ $so -ef $run/apostille.so ]] || cp $so $run/apostille.so; [[ $idl -ef $run/apostille.json ]] || cp $idl $run/apostille.json
 echo "apostille.so sha256 $(shasum -a 256 $run/apostille.so | cut -c1-16)… from $so" > $run/pins.txt
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
 apid=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$run/apostille.json','utf8')).address)")
@@ -69,7 +69,7 @@ if [[ -f $fso ]]; then
   fid=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$fidl','utf8')).address)}catch{}")
   [[ -z $fid && -f $repo/program/target/deploy/finding-keypair.json ]] && fid=$(solana-keygen pubkey $repo/program/target/deploy/finding-keypair.json)
   if [[ -n $fid ]]; then
-    cp $fso $run/finding.so; [[ -f $fidl ]] && cp $fidl $run/finding.json
+    [[ $fso -ef $run/finding.so ]] || cp $fso $run/finding.so; [[ -f $fidl && ! $fidl -ef $run/finding.json ]] && cp $fidl $run/finding.json
     progs+=(--upgradeable-program $fid $run/finding.so $run/authority.json)
     echo "finding.so sha256 $(shasum -a 256 $run/finding.so | cut -c1-16)… id $fid" >> $run/pins.txt
     # the example consumer, when built

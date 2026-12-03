@@ -20,8 +20,8 @@ typeset -A rc
 step() { # name, command...
   local name=$1; shift
   zsh $clerk/test/stack/stack.sh start > $base/stack-$name.log 2>&1 || { rc[$name]=99; echo "$name: the stack did not start"; tail -3 $base/stack-$name.log; return; }
-  source $base/run/env
-  (cd $clerk && "$@" > $base/run/$name.log 2>&1); rc[$name]=$?
+  # the stack's env only inside this script's subshell: the next stack start must see the caller's FOF_* (the build-head pins)
+  (source $base/run/env && cd $clerk && "$@" > $base/run/$name.log 2>&1); rc[$name]=$?
   cp $base/run/$name.log $base/$name.last.log 2>/dev/null || true
   for f in $base/run/*-report.json; do [[ -f $f ]] && cp $f $base/reports/${${f:t}%.json}-$stamp.json; done
   cp $base/run/pins.txt $base/pins.last.txt

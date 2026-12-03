@@ -46,7 +46,7 @@ try {
   for (const k of await court.roll(1)) if (k !== cheat.publicKey.toBase58()) step('note: another clerk on the roll', { clerk: k });
 
   const asker = court.key('asker'), cranker = court.key('cranker'), prover = court.key(`prover-${Date.now()}`);
-  await court.fund(prover, 5);
+  await court.fund(prover, 5); await court.fund(asker); await court.fund(cranker); // a fresh chain per script: nothing is funded yet
   const rec = { question: 'Is 91 a prime number?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Worked note: 91 = 7 x 13.' };
   let a, asg, ev;
   for (let attempt = 0; attempt < 20; attempt++) { // the draw may name an earlier lab clerk; ask again until both seats are this clerk's
