@@ -370,6 +370,8 @@ Rate limits (per IP, token bucket): reads 120/min burst 40; `POST` 10/min burst 
 - **State a case (SDK):** `stateCaseInstructions` → groups [create_record (+ grow_record while the account is under REC_HEAD 156 +
   Record bytes + escaped prompt), write_record chunks of 900 bytes, ComputeBudget 1,000,000 + ask]; `stateCaseTxs` adds the quote and
   unsigned legacy transactions (fee payer = payer); `submitStatedCase` is the x402 check (exact instructions, payer signatures,
-  maxAmount, simulation, then in order).
+  maxAmount, simulation, then in order). FZ-16 guard (until the program splits the prompt work): `estimateAskCU = 20,000 + 156 ×
+  escaped prompt bytes + 12 × non-ASCII record bytes`; above `ASK_CU_LIMIT` 1,395,000 the SDK, API (422 `cannot_prepare`), CLI and MCP
+  refuse before any Record is written; the ask transaction requests 1,400,000 CU.
 2026-12-02 · devx · first draft. Later 12-02: bundle on vectors v2 (salt v2, close, chain-form receipts), docket cursor = ask slot, local MCP HTTP on 127.0.0.1:5957.
 2026-12-03 · devx · on the committed IDL: finding-cpi, the state-a-case groups, x402 payload `{transactions, nonce}` (the quote's `extra.nonce`).

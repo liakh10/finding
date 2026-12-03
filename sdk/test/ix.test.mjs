@@ -31,7 +31,7 @@ t("PDA helpers agree with the IDL seeds", async () => {
 });
 
 t("state-a-case groups: create (+grow), record chunks, ask; every group fits a legacy transaction", async () => {
-  for (const record of ["", "x".repeat(8192), "\"\\\n".repeat(2000)]) {
+  for (const record of ["", "x".repeat(8192), "\"\\\n".repeat(600)]) {
     const text = { question: "Did it happen?", options: ["Yes", "No", "Undeterminable from the record"], record };
     const b = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 0 });
     const withReview = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000, review_bench_id: 8 });
@@ -63,4 +63,16 @@ t("every instruction of the IDL builds from placeholder accounts and zero args",
     n++;
   }
   assert.equal(n, idl.instructions.length);
+});
+
+t("FZ-16: a record too costly for one ask is refused before anything is written", async () => {
+  const q = { question: "Q?", options: ["Yes", "No"] };
+  const ok = await sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record: "x".repeat(8192) }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 });
+  assert.ok(ok.ask_cu_estimate < sdk.ASK_CU_LIMIT);
+  for (const record of ['"'.repeat(6000), "\n".repeat(6000), "\u00e9".repeat(4096)])
+    await assert.rejects(sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 }), /too long for one ask/);
+  // the measured table (fuzz/results/cu-ask.json, program e2436f6): the estimate never undercounts a case that ran out
+  assert.ok(sdk.estimateAskCU(16970, q) > 1_400_000);
+  assert.ok(sdk.estimateAskCU(8777, { ...q, record: "\u00e9".repeat(4096) }) > 1_400_000);
+  assert.ok(sdk.estimateAskCU(8778, { ...q, record: "x".repeat(8192) }) <= sdk.ASK_CU_LIMIT);
 });

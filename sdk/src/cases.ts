@@ -17,7 +17,19 @@ export const REC_HEAD = 156;
 export const MAX_ACCOUNT_GROWTH = 10_240;
 /** bytes of record data per write_record transaction (fits the 1,232-byte packet with one signer) */
 export const RECORD_CHUNK = 900;
-export const ASK_COMPUTE_UNITS = 1_000_000;
+export const ASK_COMPUTE_UNITS = 1_400_000;
+/**
+ * FZ-16 (measured on chain, program e2436f6): `ask` writes and hashes the escaped prompt inside one instruction; its cost is about
+ * 20k + 156 CU per escaped prompt byte + 12 per non-ASCII record byte. Until the program splits that work, a case whose estimate is
+ * above ASK_CU_LIMIT cannot be asked, so the SDK refuses to write its Record (the rent would wait for close_record).
+ */
+export const ASK_CU_LIMIT = 1_395_000;
+export function estimateAskCU(escapedPromptLen: number, text: CaseText): number {
+  const raw = utf8(text.record ?? "");
+  let nonAscii = 0;
+  for (const b of raw) if (b >= 0x80) nonAscii++;
+  return 20_000 + 156 * escapedPromptLen + 12 * nonAscii;
+}
 
 export const poolAddress = (kind: 1 | 2, p?: AddressLike) => findProgramAddress([utf8("pool"), Uint8Array.of(kind)], p ? toAddress(p) : idlProgramId());
 export const POOL_REVIEW_FUND = 1 as const;
@@ -39,6 +51,8 @@ export interface StateCaseInput {
   fee_token_account?: AddressLike | null;
   /** the bench's review bench id (Bench.review_bench); required when review_slots > 0 (FF-32). stateCaseTxs reads it. */
   review_bench_id?: number | null;
+  /** build even when the ask compute estimate is over ASK_CU_LIMIT (tests only) */
+  allow_over_budget?: boolean;
   programId?: AddressLike;
 }
 
@@ -55,6 +69,9 @@ export async function stateCaseInstructions(a: StateCaseInput & { nonce: bigint 
   const [finding] = await findingAddress(c, programId);
   const raw = encodeRecord(a.text);
   const promptLen = jsonEscape(assemblePrompt(c, a.text)).length;
+  const askCu = estimateAskCU(promptLen, a.text);
+  if (askCu > ASK_CU_LIMIT && !a.allow_over_budget)
+    throw new Error(`this record is too long for one ask today (about ${askCu.toLocaleString("en")} compute units of ${ASK_CU_LIMIT.toLocaleString("en")}): shorten it, or use fewer newlines, quotes and non-ASCII characters (each counts more)`);
   const full = REC_HEAD + raw.length + promptLen;
   const groups: Instruction[][] = [];
   const first: Instruction[] = [await buildIx("create_record", { programId, accounts: { payer, asker, record }, args: { nonce, raw_len: raw.length, prompt_len: promptLen } })];
@@ -74,7 +91,7 @@ export async function stateCaseInstructions(a: StateCaseInput & { nonce: bigint 
     args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: reviewSlots, callback },
   });
   groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
-  return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, groups };
+  return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, ask_cu_estimate: askCu, groups };
 }
 
 /** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
@@ -121,6 +138,7 @@ export async function stateCaseTxs(a: StateCaseInput & { rpc: Rpc }) {
     payer: built.payer,
     asker: built.asker,
     nonce: built.nonce.toString(),
+    ask_cu_estimate: built.ask_cu_estimate,
     quote: {
       seat_fees: q.fees.seat_fees.toString(),
       court_fee: q.fees.court_fee.toString(),
