@@ -1,0 +1,29 @@
+[package]
+name = "example-referee"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Finding of Fact example (referee, native): acts only on a final finding, read with finding-cpi"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "example_referee"
+
+[features]
+no-entrypoint = []
+
+[dependencies]
+finding-cpi = { path = "../../../cpi" }
+solana-account-info = "3.2"
+solana-program-entrypoint = "3.1"
+solana-program-error = "3"
+solana-pubkey = "3"
+solana-cpi = "3.1"
+solana-instruction = "3.5"
+solana-sysvar = "3.1"
+solana-system-interface = { version = "3.3", features = ["bincode"] }
+solana-msg = "3"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

@@ -125,7 +125,7 @@ export async function setup(rpc) {
  * State a case on the attested bench with the SDK (as a wallet would: prepared transactions, signed, sent), assign, have both clerks
  * commit and reveal `votes[seat]` (an option index, or null to leave the seat), settle, tally. Returns the Finding.
  */
-export async function runCase(rpc, ctx, { text, votes = [0, 0, 0], standard = "clear", asker = ctx.asker, callback = null, payerSigner = null } = {}) {
+export async function runCase(rpc, ctx, { text, votes = [0, 0, 0], standard = "clear", asker = ctx.asker, callback = null, payerSigner = null, onAsked = null } = {}) {
   const payer = payerSigner ?? asker;
   const prepared = await sdk.stateCaseTxs({ rpc, payer: payer.publicKey, asker: asker.publicKey, text, bench: BENCH_ATTESTED, standard, answer_slots: 40, review_slots: 0, callback });
   for (const b64 of prepared.transactions) {
@@ -135,6 +135,7 @@ export async function runCase(rpc, ctx, { text, votes = [0, 0, 0], standard = "c
     await sdk.sendAndConfirm(rpc, sdk.serializeTransaction(p.message, sigs));
   }
   const c = prepared.case;
+  if (onAsked) await onAsked(c);
   const cs = await sdk.readAs(rpc, "Case", c);
   await waitSlot(rpc, Number(cs.ask_slot) + 3);
   const assign = await sdk.buildIx("assign", { accounts: { cranker: ctx.cranker.publicKey, case: c, review: null, slot_hashes: sdk.SYSVAR_SLOT_HASHES }, data: { case: cs } });
