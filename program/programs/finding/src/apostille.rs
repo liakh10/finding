@@ -12,6 +12,9 @@ use crate::state::*;
 /// sha256("global:verify")[..8], as the vendored IDL lists it
 pub const VERIFY_DISC: [u8; 8] = [133, 161, 141, 48, 120, 198, 88, 150];
 pub const FLAG_STREAMED: u16 = 1;
+/// Apostille's `Notary` account: discriminator, status at 43 (3 = faulted), fault_seq u64 at 305 (vendored IDL layout)
+pub const NOTARY_DISC: [u8; 8] = [111, 38, 1, 164, 168, 121, 0, 25];
+pub const NOTARY_FAULTED: u8 = 3;
 pub const FLAG_UPSTREAM_ERROR: u16 = 1 << 5;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, Debug)]

@@ -138,6 +138,7 @@ const fees = {
   upheld_3_clerks: str(F.upheldSplit({ stake: 50_000_001, upheld_clerk_bps: 5000, clerks: 3 })),
   cheat_small_bond: str(F.cheatSlash({ bond: 100_000_000, cheat_bps: 5000, cheat_cap: 1_000_000_000 })),
   cheat_capped: str(F.cheatSlash({ bond: 5_000_000_000, cheat_bps: 5000, cheat_cap: 1_000_000_000 })),
+  cheat_after_claim: str(F.cheatSlash({ bond: 100_000_000, cheat_bps: 5000, cheat_cap: 1_000_000_000, fee: 8_000_000, unclaimed: 3_000_000 })),
   miss: str({ bond: 500_000_000, slash: F.missSlash({ bond: 500_000_000, miss_bps: 1000 }) }),
   case_no_review_window: str(F.caseFees({ seat_fees: benchFees, court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: false, callback: false, review_slots: 0 })),
   overturn_paid_by_bond: str(F.overturnPay({ court_fees_spent: 38_000_000, reward: 36_000_000, finding_bond: 18_000_000, case_to_fund: 1_080_000 })),

@@ -243,10 +243,15 @@ export function upheldSplit({ stake, upheld_clerk_bps, clerks }) {
   const each = clerks > 0 ? toClerks / BigInt(clerks) : 0n;
   return { each, to_clerks: each * BigInt(clerks), to_fund: BigInt(stake) - each * BigInt(clerks) };
 }
-export function cheatSlash({ bond, cheat_bps, cheat_cap }) {
-  const slash = bps(bond, cheat_bps);
-  const toProver = min(slash, BigInt(cheat_cap));
-  return { slash, to_prover: toProver, to_fund: slash - toProver };
+/** FF-26: the prover takes at most half the slash (capped); FF-29: the fee comes back first (from unclaimed, then from the bond), the
+    slash is taken from the bond that is left */
+export function cheatSlash({ bond, cheat_bps, cheat_cap, fee = 0, unclaimed = 0 }) {
+  const fromUnclaimed = min(BigInt(fee), BigInt(unclaimed));
+  const fromBond = min(BigInt(fee) - fromUnclaimed, BigInt(bond));
+  const left = BigInt(bond) - fromBond;
+  const slash = bps(left, cheat_bps);
+  const toProver = min(slash / 2n, BigInt(cheat_cap));
+  return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: toProver, to_fund: slash - toProver };
 }
 /** FF-03/FF-04: an earlier (or later) receipt under a counted seat's request commit proves a cherry pick only when it is a valid answer
     with a different letter (bit5 upstream_error clear, its response bytes hash to its response commit and readAnswer reads a letter

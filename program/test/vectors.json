@@ -916,14 +916,25 @@
    "to_fund": "25000002"
   },
   "cheat_small_bond": {
+   "refund": "0",
+   "from_bond": "0",
    "slash": "50000000",
-   "to_prover": "50000000",
-   "to_fund": "0"
+   "to_prover": "25000000",
+   "to_fund": "25000000"
   },
   "cheat_capped": {
+   "refund": "0",
+   "from_bond": "0",
    "slash": "2500000000",
    "to_prover": "1000000000",
    "to_fund": "1500000000"
+  },
+  "cheat_after_claim": {
+   "refund": "8000000",
+   "from_bond": "5000000",
+   "slash": "47500000",
+   "to_prover": "23750000",
+   "to_fund": "23750000"
   },
   "miss": {
    "bond": 500000000,

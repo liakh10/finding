@@ -2317,10 +2317,12 @@ export type Finding = {
     {
       "name": "proveCherryPick",
       "docs": [
-        "Anyone, with a receipt under a counted seat's request commit that proves a cherry pick (FF-03/FF-04): bit5 clear, and either",
-        "streamed, or its response bytes (in the prover's buffer) read a different letter. The seat is void, the clerk's seat fee goes",
-        "back to the payer from its unclaimed earnings, cheat_bps of its bond is slashed (the prover takes up to cheat_cap, the rest goes",
-        "to the Review Fund) and the clerk can answer no more. A provisional finding is re-tallied; a final one stands."
+        "Anyone, with a second sealed answer under a counted seat's request commit (another leaf and response commit, bit5 clear, its",
+        "call started evidence_gap before the post, FF-23): the seat's vote is void and the clerk's seat fee goes back to the payer from",
+        "its unclaimed earnings. When the evidence is Grade A or better (FF-24) and streamed, or its response bytes (in the prover's",
+        "buffer) read another letter (FF-03), it is a cherry pick: cheat_bps of the bond is slashed (the prover takes half, up to cheat_cap,",
+        "the rest goes to the Review Fund) and the clerk answers no more. Otherwise it is a redraw: no slash. A provisional finding is",
+        "re-tallied; a final one stands."
       ],
       "discriminator": [
         213,
@@ -3711,6 +3713,128 @@ export type Finding = {
       "args": []
     },
     {
+      "name": "voidFaultedSeat",
+      "docs": [
+        "Anyone (FF-13): a counted sealed seat whose Apostille notary was later faulted at or before its batch loses its vote before the",
+        "finding is final (the clerk keeps its fee: the fault is the notary's). Pass Apostille's Notary account of that seat."
+      ],
+      "discriminator": [
+        63,
+        200,
+        208,
+        189,
+        193,
+        90,
+        11,
+        146
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "review",
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "finding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  105,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "notary"
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "withdrawTreasury",
       "discriminator": [
         40,
@@ -4412,6 +4536,19 @@ export type Finding = {
         182,
         225,
         198
+      ]
+    },
+    {
+      "name": "seatVoided",
+      "discriminator": [
+        4,
+        28,
+        158,
+        177,
+        151,
+        88,
+        66,
+        139
       ]
     },
     {
@@ -5557,6 +5694,13 @@ export type Finding = {
           {
             "name": "earlierLeafIndex",
             "type": "u32"
+          },
+          {
+            "name": "slashed",
+            "docs": [
+              "true: a cherry pick (Grade A evidence, streamed or another letter): slashed; false: a redraw: the vote void, no slash"
+            ],
+            "type": "bool"
           },
           {
             "name": "toProver",
@@ -7026,6 +7170,34 @@ export type Finding = {
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "seatVoided",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "notary",
+            "type": "pubkey"
+          },
+          {
+            "name": "faultSeq",
+            "type": "u64"
           }
         ]
       }

@@ -115,7 +115,7 @@ pub mod floors {
     pub const REVEAL: u64 = 2;
     pub const ASSIGN_DELAY: u64 = 2;
     pub const TAKE_GAP: u64 = 2;
-    pub const POST_GAP: u64 = 4;
+    pub const POST_GAP: u64 = 16;
     pub const EVIDENCE_GAP: u64 = 2;
 }
 

@@ -206,9 +206,19 @@ pub struct CherryPickProven {
     pub earlier_notary: Pubkey,
     pub earlier_batch_seq: u64,
     pub earlier_leaf_index: u32,
+    /// true: a cherry pick (Grade A evidence, streamed or another letter): slashed; false: a redraw: the vote void, no slash
+    pub slashed: bool,
     pub to_prover: u64,
     pub to_fund: u64,
     pub refunded: u64,
+}
+#[event]
+pub struct SeatVoided {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub notary: Pubkey,
+    pub fault_seq: u64,
 }
 #[event]
 pub struct SeatPaid {

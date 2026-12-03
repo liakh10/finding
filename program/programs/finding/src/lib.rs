@@ -59,15 +59,23 @@ fn designated_sealed(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case
     Ok(Some(ext::roll_at(pages, provider, i)?))
 }
 /// The attested pair of phase p (k = 64 + 2(p mod 32), 65 + 2(p mod 32); the second moves on while equal), or the third (k = 192 + p mod 64).
-fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool) -> Result<[Option<Pubkey>; 2]> {
+fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool, exclude: &[Pubkey]) -> Result<[Option<Pubkey>; 2]> {
     let total = ext::roll_total(pages, provider)?;
     if total == 0 {
         return Ok([None, None]);
     }
     let c = case.to_bytes();
     if third {
-        let i = draw(seed, &c, code, 192 + (phase % 64) as u8, total);
-        return Ok([Some(ext::roll_at(pages, provider, i)?), None]);
+        // the third moves on past the clerks that already committed on this seat
+        let mut i = draw(seed, &c, code, 192 + (phase % 64) as u8, total);
+        for _ in 0..total {
+            let k = ext::roll_at(pages, provider, i)?;
+            if !exclude.contains(&k) {
+                return Ok([Some(k), None]);
+            }
+            i = (i + 1) % total;
+        }
+        return Ok([None, None]);
     }
     let k = 64 + 2 * (phase % 32) as u8;
     let a = draw(seed, &c, code, k, total);
@@ -638,7 +646,7 @@ pub mod finding {
             let code = if is_court { COURT + i as u8 } else { i as u8 };
             s.drawn_slot = slot;
             if mode == MODE_ATTESTED && !is_court {
-                let [a, b] = designated_attested(pages, s.provider, &seed, &case_key, code, 0, false)?;
+                let [a, b] = designated_attested(pages, s.provider, &seed, &case_key, code, 0, false, &[])?;
                 s.drawn[0] = a.unwrap_or_default();
                 s.drawn[1] = b.unwrap_or_default();
             } else {
@@ -919,7 +927,7 @@ pub mod finding {
         require!(s.n_commits < s.needed, E::Committed);
         require!(!s.committers[..s.n_commits as usize].contains(&k.key), E::Committed);
         let phase = (slot - s.drawn_slot) / p.designated_slots.max(1);
-        let pair = designated_attested(ctx.remaining_accounts, s.provider, &seed, &case_key, seat, phase, third)?;
+        let pair = designated_attested(ctx.remaining_accounts, s.provider, &seed, &case_key, seat, phase, third, &s.committers[..s.n_commits as usize])?;
         require!(pair.contains(&Some(k.key)), E::NotDesignated);
         let j = s.n_commits as usize;
         s.commits[j] = commit;
@@ -1230,8 +1238,9 @@ pub mod finding {
             let pay = (spent + reward).min(c.finding_bond + c.to_fund);
             from_bond = pay.min(c.finding_bond);
             from_fund = (pay - from_bond).min(fund_free);
+            let bond_rest = c.finding_bond - from_bond;
             ext::shift(&case_info, &reviewer, from_bond)?;
-            ext::shift(&case_info, &fund_info, c.finding_bond - from_bond)?;
+            ext::shift(&case_info, &fund_info, bond_rest)?;
             ext::shift(&fund_info, &reviewer, from_fund)?;
             c.escrow -= c.finding_bond;
             c.finding_bond = 0;
@@ -1243,7 +1252,7 @@ pub mod finding {
             f.grade = t.lowest;
             f.status = F_OVERTURNED;
             ctx.accounts.review_fund.outflow += from_fund;
-            ctx.accounts.review_fund.inflow += c.finding_bond;
+            ctx.accounts.review_fund.inflow += bond_rest;
             let cn = &mut ctx.accounts.config.counters;
             cn.overturned += 1;
             cn.review_fund_paid += from_bond + from_fund;
@@ -1303,10 +1312,12 @@ pub mod finding {
         Ok(())
     }
 
-    /// Anyone, with a receipt under a counted seat's request commit that proves a cherry pick (FF-03/FF-04): bit5 clear, and either
-    /// streamed, or its response bytes (in the prover's buffer) read a different letter. The seat is void, the clerk's seat fee goes
-    /// back to the payer from its unclaimed earnings, cheat_bps of its bond is slashed (the prover takes up to cheat_cap, the rest goes
-    /// to the Review Fund) and the clerk can answer no more. A provisional finding is re-tallied; a final one stands.
+    /// Anyone, with a second sealed answer under a counted seat's request commit (another leaf and response commit, bit5 clear, its
+    /// call started evidence_gap before the post, FF-23): the seat's vote is void and the clerk's seat fee goes back to the payer from
+    /// its unclaimed earnings. When the evidence is Grade A or better (FF-24) and streamed, or its response bytes (in the prover's
+    /// buffer) read another letter (FF-03), it is a cherry pick: cheat_bps of the bond is slashed (the prover takes half, up to cheat_cap,
+    /// the rest goes to the Review Fund) and the clerk answers no more. Otherwise it is a redraw: no slash. A provisional finding is
+    /// re-tallied; a final one stands.
     pub fn prove_cherry_pick<'info>(ctx: Context<'info, ProveCherryPick<'info>>, seat: u8) -> Result<()> {
         let slot = now()?;
         let p = ctx.accounts.config.params;
@@ -1325,22 +1336,23 @@ pub mod finding {
         let b = &ctx.accounts.buffer;
         let blen = buffer_head(b, &case_key, seat, &prover)?;
         require!(b.data_len() == ANS_HEAD + blen, E::BadBuffer);
-        let vr = {
+        let (vr, slashable) = {
             let d = b.try_borrow_data()?;
             let pl = apostille::split_payload(&d[ANS_HEAD..])?;
             let vr = apostille::verify(&ctx.accounts.config.apostille_program, &ctx.accounts.apostille_program, &ctx.accounts.apostille_config, &ctx.accounts.notary, &ctx.accounts.batch_log, ctx.accounts.epoch.as_ref().map(|e| e.as_ref()), &pl)?;
-            require!(vr.request_commit == counted.request_commit && vr.leaf != counted.leaf, E::NotACherryPick);
+            require!(vr.request_commit == counted.request_commit && vr.leaf != counted.leaf && vr.response_commit != counted.response_commit, E::NotACherryPick);
             require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::NotACherryPick);
-            require!(vr.flags & apostille::FLAG_UPSTREAM_ERROR == 0, E::NotACherryPick);
-            // FF-23: the evidence call started before the salt was public; FF-24: only Grade A (or better) evidence slashes
+            require!(vr.flags & apostille::FLAG_UPSTREAM_ERROR == 0 && !vr.notary_faulted, E::NotACherryPick);
+            // FF-23: the evidence call started before the salt was public
             require!(vr.after_slot + floors::EVIDENCE_GAP < counted.posted_slot, E::NotACherryPick);
-            require!(vr.grade >= 1 && !vr.notary_faulted, E::NotACherryPick);
-            if vr.flags & apostille::FLAG_STREAMED == 0 {
-                require!(sha256(&[TAG_RESP, &counted.salt, pl.resp]) == vr.response_commit, E::NotACherryPick);
-                let a = read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options).map_err(|_| error!(E::NotACherryPick))?;
-                require!(a.option != counted.option, E::NotACherryPick);
-            }
-            vr
+            // a slash needs Grade A evidence (FF-24) that is streamed or whose bytes read another letter (FF-03); any other sealed
+            // second answer under the seat's commit is a redraw: it voids the vote, no slash (the hunter sees receipts, not bytes)
+            let other_letter = vr.flags & apostille::FLAG_STREAMED == 0
+                && !pl.resp.is_empty()
+                && sha256(&[TAG_RESP, &counted.salt, pl.resp]) == vr.response_commit
+                && matches!(read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options), Ok(a) if a.option != counted.option);
+            let slashable = vr.grade >= 1 && (vr.flags & apostille::FLAG_STREAMED != 0 || other_letter);
+            (vr, slashable)
         };
         // the seat is void
         {
@@ -1350,20 +1362,29 @@ pub mod finding {
             s.option = NONE;
         }
         // money: the fee back to the payer from the clerk's unclaimed, the slash to the prover and the fund
+        // FF-28: a Full Court seat's fee goes back to the reviewer who paid it, a bench seat's to the case's payer
+        let refund_to = if court(seat) { ctx.accounts.review.as_ref().ok_or(E::BadSeat)?.reviewer } else { ctx.accounts.case.payer };
+        require_keys_eq!(ctx.accounts.payer.key(), refund_to, E::WrongRecipient);
         let k = &mut ctx.accounts.clerk;
         let clerk_info = k.to_account_info();
-        let refund = counted.fee.min(k.unclaimed);
+        // FF-29: the fee comes back whole: from the unclaimed earnings first, then from the bond
+        let from_unclaimed = counted.fee.min(k.unclaimed);
+        let from_bond = (counted.fee - from_unclaimed).min(k.bond);
+        let refund = from_unclaimed + from_bond;
         ext::shift(&clerk_info, &ctx.accounts.payer.to_account_info(), refund)?;
-        k.unclaimed -= refund;
-        let slash = mul_bps(k.bond, p.cheat_bps as u64);
-        let to_prover = slash.min(p.cheat_cap);
+        k.unclaimed -= from_unclaimed;
+        k.bond -= from_bond;
+        let slash = if slashable { mul_bps(k.bond, p.cheat_bps as u64) } else { 0 };
+        // FF-26: the prover takes at most half the slash (a clerk proving its own spare draw still loses half)
+        let to_prover = (slash / 2).min(p.cheat_cap);
         let to_fund = slash - to_prover;
         ext::shift(&clerk_info, &ctx.accounts.prover.to_account_info(), to_prover)?;
         ext::shift(&clerk_info, &ctx.accounts.review_fund.to_account_info(), to_fund)?;
         k.bond -= slash;
-        k.cheats += 1;
+        if slashable {
+            k.cheats += 1;
+        }
         ctx.accounts.review_fund.inflow += to_fund;
-        require_keys_eq!(ctx.accounts.payer.key(), ctx.accounts.case.payer, E::WrongRecipient);
         // a provisional finding is re-tallied
         if !court(seat) && ctx.accounts.case.status == C_TALLIED {
             let f = &mut ctx.accounts.finding;
@@ -1373,7 +1394,9 @@ pub mod finding {
             }
         }
         let cn = &mut ctx.accounts.config.counters;
-        cn.cheats += 1;
+        if slashable {
+            cn.cheats += 1;
+        }
         cn.seats_void += 1;
         cn.buffers -= 1;
         cn.refunded += refund;
@@ -1389,10 +1412,43 @@ pub mod finding {
             earlier_notary: vr.notary,
             earlier_batch_seq: vr.batch_seq,
             earlier_leaf_index: vr.leaf_index,
+            slashed: slashable,
             to_prover,
             to_fund,
             refunded: refund,
         });
+        Ok(())
+    }
+
+    /// Anyone (FF-13): a counted sealed seat whose Apostille notary was later faulted at or before its batch loses its vote before the
+    /// finding is final (the clerk keeps its fee: the fault is the notary's). Pass Apostille's Notary account of that seat.
+    pub fn void_faulted_seat(ctx: Context<VoidFaultedSeat>, seat: u8) -> Result<()> {
+        let slot = now()?;
+        let n = &ctx.accounts.notary;
+        require_keys_eq!(*n.owner, ctx.accounts.config.apostille_program, E::WrongAccount);
+        let (key, status, fault_seq) = {
+            let d = n.try_borrow_data()?;
+            require!(d.len() >= 313 && d[..8] == apostille::NOTARY_DISC, E::WrongAccount);
+            (Pubkey::new_from_array(d[8..40].try_into().unwrap()), d[43], u64::from_le_bytes(d[305..313].try_into().unwrap()))
+        };
+        require!(!ctx.accounts.finding.is_final(slot), E::NotFinal);
+        {
+            let review = ctx.accounts.review.as_mut().map(|r| &mut ***r);
+            let s = seat_mut(&mut ctx.accounts.case, review, seat)?;
+            require!(s.status == S_SEALED && s.notary == key, E::SeatState);
+            require!(status == apostille::NOTARY_FAULTED && fault_seq <= s.batch_seq, E::Policy);
+            s.status = S_VOID;
+            s.option = NONE;
+        }
+        if !court(seat) && ctx.accounts.case.status == C_TALLIED {
+            let f = &mut ctx.accounts.finding;
+            if f.status != F_OVERTURNED {
+                let t2 = write_tally(&ctx.accounts.case, f);
+                f.status = if t2.met { F_PROVISIONAL } else { F_NO_FINDING };
+            }
+        }
+        ctx.accounts.config.counters.seats_void += 1;
+        emit!(SeatVoided { case: ctx.accounts.case.key(), seat, court: court(seat), notary: key, fault_seq });
         Ok(())
     }
 
@@ -2100,7 +2156,7 @@ pub struct ProveCherryPick<'info> {
     pub template: Box<Account<'info, Template>>,
     #[account(mut, seeds = [CLERK_SEED, clerk.key.as_ref()], bump = clerk.bump)]
     pub clerk: Box<Account<'info, Clerk>>,
-    /// CHECK: the case's payer (the clawed-back fee)
+    /// CHECK: the case's payer (a bench seat) or the reviewer (a Full Court seat): the clawed-back fee
     #[account(mut)]
     pub payer: UncheckedAccount<'info>,
     #[account(mut, seeds = [POOL_SEED, &[POOL_REVIEW_FUND]], bump = review_fund.bump)]
@@ -2118,6 +2174,20 @@ pub struct ProveCherryPick<'info> {
     pub batch_log: UncheckedAccount<'info>,
     /// CHECK: checked by apostille::verify
     pub epoch: Option<UncheckedAccount<'info>>,
+}
+
+#[derive(Accounts)]
+pub struct VoidFaultedSeat<'info> {
+    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [CASE_SEED, case.asker.as_ref(), &case.nonce.to_le_bytes()], bump = case.bump)]
+    pub case: Box<Account<'info, Case>>,
+    #[account(mut, seeds = [REVIEW_SEED, case.key().as_ref()], bump = review.bump)]
+    pub review: Option<Box<Account<'info, Review>>>,
+    #[account(mut, seeds = [FINDING_SEED, case.key().as_ref()], bump = finding.bump)]
+    pub finding: Box<Account<'info, Finding>>,
+    /// CHECK: Apostille's Notary account (owner = Config.apostille_program, read by hand)
+    pub notary: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

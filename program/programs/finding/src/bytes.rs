@@ -547,6 +547,9 @@ mod tests {
         let each = mul_bps(50_000_001, 5000) / 3;
         assert_eq!(each, s(&u["each"]));
         let ch = &f["cheat_capped"];
-        assert_eq!(mul_bps(5_000_000_000, 5000).min(1_000_000_000), s(&ch["to_prover"]));
+        assert_eq!((mul_bps(5_000_000_000, 5000) / 2).min(1_000_000_000), s(&ch["to_prover"]));
+        let ca = &f["cheat_after_claim"];
+        assert_eq!(s(&ca["refund"]), 8_000_000);
+        assert_eq!(mul_bps(100_000_000 - 5_000_000, 5000), s(&ca["slash"]));
     }
 }
