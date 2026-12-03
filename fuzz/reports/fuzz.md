@@ -16,15 +16,26 @@ CU_PROBE=1 SEED=cu node fuzz/chain/drive.mjs     # ask compute units by record s
 Targets the suites cross-check (each loads if present, else a note in the result): Apostille's gateway canonicaliser (read-only),
 `program/lib/bytes.mjs`, `program/test/vectors.json`, `clerk/lib/{case,template}.mjs`, `templates/*.json` + `templates/vectors.json`.
 
-## Results (2026-12-03, program 50a54b2 with Apostille bb32e86)
+## Results (2026-12-03, program 5fe084d = audit2 893ac1b + FF-35, Apostille bc4a570)
 | check | run 1 | run 2 |
 |---|---|---|
-| `vectors-check.mjs` vs program/test/vectors.json | 212 comparisons, 0 mismatches | same file, 0 mismatches |
-| `props.mjs` (68,002 cases: escape 15k, recompute 10k, record 5k, prepare chunks 4k, locator 12k, tally 10k, walks 4k ending in a wind-down, self-dealing 3k, cherry-pick 3k, attested 2k) | seed 1: 492,353 checks, 0 new failures | seed 2: 492,820 checks, 0 new failures |
-| known, reported not counted: H1 on the superseded §5 draft (public salt, response-commit evidence) | 578 | 598 |
-| `chain/drive.mjs`: 150 random steps + 8 scripted chains + wind-down, quick build of program 50a54b2 (snapshot hashes in results/snapshot.json), lab notaries Grade A, Grade B and one to fault, three witnesses | seed 1: 5,631 checks, **0 unexpected**; 32 cases (4 by the consumer over CPI), 110 prepare_record calls, 49 sealed seats, 15 tallies, 6 reviews (overturned, no court finding), 7 voids (cherry picks slashed, redraws, a Grade B forgery on a Grade B seat, a faulted notary before and after the tally), witnessed posts, an epoch-path post, holder exemption, entry / exit / prune; 233 hostile probes of 28 kinds refused; wind-down 5.81 SOL returned, 0 accounts left | seed 2: 6,062 checks, **0 unexpected**; 35 cases (8 by the consumer), 126 prepare calls, 36 sealed seats, 20 tallies, 4 reviews, 6 voids, the same chains; 215 probes of 29 kinds refused; wind-down 6.57 SOL returned, 0 accounts left |
-| seed 3 (25 steps + the chains, bond top-up added) | 1,232 checks, 0 unexpected; wind-down 6.01 SOL returned, 0 accounts left | — |
-| `CU_PROBE` (results/cu-ask.json) | prepare_record ≤ 954,847 CU (a 4,096-byte chunk of quotes with the question and labels at their limits; 68 % of 1.4M), ASCII ≤ 196,077; ask ≤ 86,982 | — |
+| `vectors-check.mjs` vs program/test/vectors.json (draws included) | 221 comparisons, 0 mismatches | same file, 0 mismatches |
+| `props.mjs` (71,002 cases: + commitments 3k: takes, no-shows, redesignation, self-proofs) | seed 1: 530,389 checks, 0 new failures | seed 2: 530,862 checks, 0 new failures |
+| known, reported not counted: H1 on the superseded §5 draft | 578 | 598 |
+| `chain/drive.mjs`: 150 random steps + 18 scripted chains + wind-down, quick build of program 5fe084d | seed 1: 6,466 checks, **0 unexpected**; 33 cases, 48 sealed seats, 6 redesignations, 2 no-show takers charged, 8 voids, a self-proof; 265 hostile probes of 39 kinds refused; wind-down 9.78 SOL returned, 0 accounts left | seed 2 (rerun after the draw check learnt the late seed): 8,745 checks, **0 unexpected**; 45 sealed seats, 8 redesignations, 276 probes of 41 kinds refused; wind-down 10.73 SOL returned, 0 accounts left |
+
+Audit2 paths on chain, all green: the stored designation = our own draw from SlotHashes after the roll's last change, or the late seed
+when the target fell out (D1, 93 checks); sybils joining right before assign push the draw after their change and roll changes after
+assign never move a designation (D3); a set_cap within CAP_GAP refused; redesignation phase by phase and the third attested clerk after
+a split (D2, D4, D5); a no-show taker pays exactly miss_bps at redesignate, refused inside the phase, inside its honest window (FF-35)
+and without its Clerk account (C1); close_take refused before close_case (A2-18); a commit locks the clerk, exit refused (E5);
+register_clerk refused with a program, a sysvar, a program-owned account, the system program or a mismatched owner_account (A2-17);
+callback signed by ["callback", case] (A2-09); upheld review with a voter left out: its share to the fund (A2-05); no court finding:
+half the stake to the fund (A2-07); redraw prover half (A2-03); self-proofs: the Review Fund never falls, the clerk never gains (S4, S5).
+
+Note: program 6daea6d (R2 round: append-only rolls, release_seat, silent-taker charge at tally, owner signs register_clerk, answer floor
+2,600) landed while these runs went; it is not covered here. Re-run: `SNAP_REF=6daea6d zsh fuzz/chain/build.sh && zsh fuzz/chain/run.sh 150 1 2`
+after the driver follows its IDL.
 
 What the runs show, all green: json_escape = JCS in four implementations (C1–C5); prefix ‖ json_escape(prompt) ‖ suffix = Apostille's
 JCS and request commit on 10k random prompts at max lengths (R1–R6); chunked prepare = the whole-text rule and json_escape (Q1–Q4);

@@ -98,6 +98,8 @@ if (V.fees) for (const [k, want] of Object.entries(feesV1(V.fees))) for (const [
 // §5 cherry-pick evidence rule
 for (const x of V.cherry_pick || []) cmp(`cherry-pick evidence: ${x.label}`, B.cherryEvidence({ flags: x.flags, letter: x.letter }, x.counted), x.proves);
 
+// §1 draws (A2-01): index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod total
+if (V.draw) for (const d of V.draw.draws) cmp(`draw seat ${d.seat} k ${d.k}`, Number(sha256(Buffer.from(V.draw.slot_hash, 'hex'), Buffer.from(V.draw.case, 'hex'), Buffer.from([d.seat]), Buffer.from([d.k])).readBigUInt64LE(0) % BigInt(d.len)), d.index);
 res.ok = res.mismatches.length === 0;
 fs.mkdirSync(path.join(FUZZ, 'results'), { recursive: true });
 fs.writeFileSync(path.join(FUZZ, 'results', 'vectors-check.json'), JSON.stringify(res, null, 1));

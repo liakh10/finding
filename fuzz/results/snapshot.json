@@ -1,32 +1,32 @@
 {
- "built": "2026-12-03T16:28:12.504Z",
- "ref": "50a54b2 (50a54b2)",
+ "built": "2026-12-03T18:43:21.551Z",
+ "ref": "5fe084d (5fe084d)",
  "feature": "quick (finding), default (consumer)",
  "sources": {
   "Cargo.lock": "71dfd4579b0d4751c6f28520eaf4b3ad068249bbd6ba70b963bc4e50f6d97344",
   "programs/finding-consumer/Cargo.toml": "f97504161936c3ffeb2cbf701b0de931a851869da0475d0f7f54f6f7308c5d8f",
-  "programs/finding-consumer/src/lib.rs": "956e19dc2b5885819850281ba783252e365351b8c06d7e6e90d33404f8d3e6e0",
+  "programs/finding-consumer/src/lib.rs": "73b527d4813a6f6f5069f1a39a03c939c6fd0886ee97ed42e0e1f7bd0a8ea6ba",
   "programs/finding/Cargo.toml": "a9408e21bd51505b3b02dd8dd0ed78f5faeb2c70a2219a159aacb317ec45f4cd",
   "programs/finding/src/apostille.rs": "c76c483ba8b48823c266d07f6671740fdaaae4ac86e6335a7f6cd1b70046ebef",
   "programs/finding/src/bytes.rs": "992b4e81f01788db4b12796420616ee8fa4b01c2a094521abe7fa4177e3ba451",
   "programs/finding/src/errors.rs": "7e3bbd2441f9117ea9636d7adb81fb7dca9340fc19409f18332e6c6dea4943ce",
-  "programs/finding/src/events.rs": "1d3b6f50974d24739c8d5d716466e4a32642bd9bf501b63e026324d64c1074e4",
-  "programs/finding/src/ext.rs": "817c989274dda0d69e336d54ffef0b7aaf7f7e47d6ab2f6ad4644f355be94d96",
-  "programs/finding/src/lib.rs": "93a273b5d5ff0138c388251898f0747a0938836952e7e75115df62e732bfd02b",
-  "programs/finding/src/state.rs": "40459ef52b1d2bbdd1ddbb1cb40256f5423e8e04a189460a59609ae7c9c347bb"
+  "programs/finding/src/events.rs": "8a4a34ce12bf28a795bd053ef9e43ed012d0f0a4e6a58b4b4f1b19c52dc48662",
+  "programs/finding/src/ext.rs": "d15972cb988f8e63471ed7311bdbfaed0f87daf7d09f1ba08f42704202de533f",
+  "programs/finding/src/lib.rs": "1b772a1e539de2919e97bb7a94f4ef005830174e9af815f82557bfe75abdb182",
+  "programs/finding/src/state.rs": "c7c6db2497da2bdebf06159b605abaeea1523547d4622abfd83384940cba99c9"
  },
  "binaries": {
   "finding.so": {
-   "sha256": "2a19b47a11ee9a9003a828dd325ed02414ddc941b61282913197a8692c909f2d",
-   "bytes": 839224
+   "sha256": "664fff30758e94d2550737c6d645ecb8a2d4f4984e7038f1f7ecf73016bae9c8",
+   "bytes": 865536
   },
   "finding_consumer.so": {
-   "sha256": "ca8bb322c3208750984d4e87f008a685172f188f04d05a96ab366926132c0363",
-   "bytes": 207032
+   "sha256": "fd5cc6e17ff807a1b82ee4be57415b5b71f90804a082f835572e9266c8a4fff7",
+   "bytes": 208480
   }
  },
  "apostille": {
-  "apostille-quick.so": "35f1911d28ae6a73447fe0840aa3f4379aa059211fd76e6f2d9f0991e62737f5",
-  "apostille.json": "1f0096d2301f4252f2b0dbf83c95f0f586f7aea77f110fae3d3ca9666a40cd74"
+  "apostille-quick.so": "9b9e19e1ea23306abcafeac22acb0cb742b151780f8ecae3136cb256bc5a9f1b",
+  "apostille.json": "327ff26b4106865d24ebf7cefa2cb72fb408404e844d9ccddc1c1b013b882183"
  }
 }

@@ -223,6 +223,43 @@ export class World {
   }
   isBenchClerkSameModel() { return false; }
 
+  /** A2-02: the designated clerk takes a seat (its commitment); the model records the taker and its slot */
+  takeSeat(owner, id, court, seat, clerk) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel && panel.assigned, 'NotAssigned');
+      const s = panel.seats[seat]; need(s && s.status === 'open', 'SeatClosed');
+      const k = this.clerks.get(clerk); need(k && k.owner === owner && k.status === 'active', 'ClerkNotActive');
+      need(s.designated === clerk && this.slot < (s.drawnSlot ?? panel.designatedUntil - this.params.designated_slots) + this.params.designated_slots, 'NotDesignated');
+      need(this.slot + LATE_TAKE <= panel.answerEnd, 'WindowOver');
+      need(!(s.takers || []).includes(clerk), 'AlreadyTaken');
+      (s.takers ||= []).push(clerk); s.taker = clerk; s.takenSlot = this.slot;
+      k.lastPost = maxb(k.lastPost, this.slot); // a take locks the bond like an answer
+    });
+  }
+  /** A2-01/A2-02/FF-35: once a phase ended with the seat open, anyone moves it to a newly drawn clerk; the phase's taker that posted
+   *  nothing pays miss_bps of its bond to the fund, but only after take + LATE_TAKE (the honest window a post needs) */
+  redesignate(cranker, id, court, seat, nextClerk) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel && panel.assigned, 'NotAssigned');
+      const s = panel.seats[seat]; need(s && s.status === 'open', 'SeatClosed');
+      need(this.slot <= panel.answerEnd, 'WindowOver');
+      const drawn = s.drawnSlot ?? panel.designatedUntil - this.params.designated_slots;
+      need(this.slot >= drawn + this.params.designated_slots, 'TooEarly');
+      const takenNow = s.taker && s.takenSlot >= drawn;
+      need(!takenNow || this.slot >= s.takenSlot + LATE_TAKE, 'TooEarly');
+      let toFund = 0n;
+      if (takenNow) {
+        const k = this.clerks.get(s.taker);
+        if (k && k.status !== 'gone') { toFund = (k.bond * this.params.miss_bps) / 10_000n; this.mv('clerk:' + s.taker, 'fund', toFund); k.bond -= toFund; this.stats.fundIn += toFund; if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1; }
+        s.taker = null;
+      }
+      s.designated = nextClerk ?? null; s.drawnSlot = this.slot; s.phase = (s.phase || 0) + 1;
+      return { toFund };
+    });
+  }
+
   /* ---------------------------------------------------------------- Apostille (model): calls, receipts, the public log */
   /** the request commit of (case, seat, clerk) as the world can compute it; null while the salt is secret (rules.salt 'committed') */
   publicRequestCommit(id, court, seat, clerk) {
@@ -318,12 +355,13 @@ export class World {
       // FF-23: the evidence call started before the post made the salt public (honest notaries date their receipts)
       need(x.afterSlot < s.postSlot, 'NotEarlier');
       // FF-30 (program c2c8f8f): a redraw costs miss_bps of the clerk's bond, all to the Review Fund
+      // A2-03 (program 893ac1b): the prover takes half of it, so hunting redraws pays for its fees; the rest to the fund
       const k = this.clerks.get(s.clerk);
-      const m = (k.bond * this.params.miss_bps) / 10_000n;
-      this.mv('clerk:' + s.clerk, 'fund', m); k.bond -= m; this.stats.fundIn += m;
+      const m = (k.bond * this.params.miss_bps) / 10_000n, toProver = m / 2n;
+      this.mv('clerk:' + s.clerk, 'w:' + prover, toProver); this.mv('clerk:' + s.clerk, 'fund', m - toProver); k.bond -= m; this.stats.fundIn += m - toProver;
       if (k.honest) this.stats.honestRedrawn = (this.stats.honestRedrawn || 0) + 1;
       s.status = 'void'; s.redrawn = true; k.pending--; this.stats.redrawn = (this.stats.redrawn || 0) + 1;
-      return { toFund: m };
+      return { toFund: m - toProver, toProver, slash: m };
     });
   }
 
@@ -432,7 +470,7 @@ export class World {
       c.status = 'in_review';
     });
   }
-  tallyReview(cranker, id) {
+  tallyReview(cranker, id, o = {}) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && c.review && c.review.status === 'open', 'NoOpenReview');
       const R = c.review, panel = R.panel; need(this.panelDone(panel), 'WindowOpen');
@@ -460,12 +498,20 @@ export class World {
         this.mv('review:' + id, 'w:' + R.reviewer, R.stake);
         c.finding = { ...t, overturnedFrom: c.finding.option }; c.status = 'final'; c.overturned = true; this.stats.overturned++;
         reward = o.pay;
+      } else if (!t.met) {
+        // A2-07 (program 893ac1b): a Full Court without a finding is no overturn, but half the stake goes to the Review Fund
+        toFund = R.stake / 2n;
+        this.mv('review:' + id, 'fund', toFund); this.stats.fundIn += toFund;
+        this.mv('review:' + id, 'w:' + R.reviewer, R.stake - toFund);
+        c.status = 'final'; this.stats.noCourtFinding = (this.stats.noCourtFinding || 0) + 1;
       } else {
+        // upheld: upheld_clerk_bps of the stake split over the bench's voting clerks; A2-05: a clerk that is gone (or whose account the
+        // crank did not pass) leaves its share to the fund
         const bench = c.panel.seats.filter(s => s.status === 'answered' || s.status === 'paid');
         const pool = (R.stake * this.params.upheld_clerk_bps) / 10_000n;
         if (bench.length) {
           const per = pool / BigInt(bench.length);
-          for (const s of bench) { const ks = [].concat(s.clerk); const parts = split(per, ks.length); ks.forEach((k, j) => { this.mv('review:' + id, 'clerk:' + k, parts[j]); this.clerks.get(k).earned += parts[j]; toClerks += parts[j]; }); }
+          for (const s of bench) { const ks = [].concat(s.clerk); const parts = split(per, ks.length); ks.forEach((k, j) => { const cl = this.clerks.get(k); if (!cl || cl.status === 'gone' || (o.missing || []).includes(k)) return; this.mv('review:' + id, 'clerk:' + k, parts[j]); cl.earned += parts[j]; toClerks += parts[j]; }); }
         }
         toFund = R.stake - toClerks;
         this.mv('review:' + id, 'fund', toFund); this.stats.fundIn += toFund; this.stats.toClerks += toClerks;
@@ -589,6 +635,7 @@ function restoreMap(live, snap) {
   for (const [k, v] of snap) { const cur = live.get(k); if (isPlain(cur) && isPlain(v)) deepAssign(cur, v); else live.set(k, v); }
 }
 export const REVEAL_SLOTS = 300n;
+export const LATE_TAKE = 792n; // CONTRACT §1: take gap 64 + max merge 600 + post gap 128
 const seatEnd = (panel, s) => s.att?.end ?? panel.answerEnd;
 export const attCommit = (id, seat, clerk, letter, nonce) => `cm:${id}|${seat}|${clerk}|${letter}|${nonce}`;
 export function standardHolds(t, standard) {

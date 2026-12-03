@@ -1,5 +1,5 @@
 {
- "comparisons": 212,
+ "comparisons": 221,
  "mismatches": [],
  "notes": [
   "template hash layout = v2 = v1 + close",
@@ -8,7 +8,7 @@
  ],
  "source": {
   "file": "program/test/vectors.json",
-  "sha256": "d07428e872e4dbd9bfdc0169fd812096c349b0279db4e6e20e9a94eec9cd33b7"
+  "sha256": "dfdd1aa31da3e49645b17bf630efe01b12bea23b1aadcbf9899975e5def550ca"
  },
  "ok": true
 }

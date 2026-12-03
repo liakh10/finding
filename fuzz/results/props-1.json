@@ -1,7 +1,7 @@
 {
  "seed": "1",
  "scale": 1,
- "started": "2026-12-03T16:33:57.844Z",
+ "started": "2026-12-03T18:43:26.367Z",
  "plan": {
   "static": {
    "cases": 1,
@@ -9,51 +9,55 @@
   },
   "vectors": {
    "cases": 1,
-   "ms": 14
+   "ms": 15
   },
   "escape": {
    "cases": 15000,
-   "ms": 1734
+   "ms": 1763
   },
   "recompute": {
    "cases": 10000,
-   "ms": 12421
+   "ms": 12885
   },
   "record": {
    "cases": 5000,
-   "ms": 4497
+   "ms": 4781
   },
   "prepare": {
    "cases": 4000,
-   "ms": 746
+   "ms": 748
   },
   "locator": {
    "cases": 12000,
-   "ms": 1044
+   "ms": 1091
   },
   "tally": {
    "cases": 10000,
-   "ms": 118
+   "ms": 122
   },
   "walk": {
    "cases": 4000,
-   "ms": 14818
+   "ms": 16490
   },
   "selfdeal": {
    "cases": 3000,
-   "ms": 4044
+   "ms": 5379
   },
   "cherry": {
    "cases": 3000,
-   "ms": 588
+   "ms": 764
+  },
+  "commit": {
+   "cases": 3000,
+   "ms": 1351
   },
   "attested": {
    "cases": 2000,
-   "ms": 1874
+   "ms": 2789
   }
  },
- "cases": 68002,
- "checks": 492353,
+ "cases": 71002,
+ "checks": 530389,
  "byInv": {
   "K1 tags prefix-free": {
    "checks": 42,
@@ -340,19 +344,19 @@
    "failed": 578
   },
   "W1 wind-down owes exactly the lamports the program holds": {
-   "checks": 6000,
+   "checks": 9000,
    "failed": 0
   },
   "W2 wind-down leaves no account": {
-   "checks": 6000,
+   "checks": 9000,
    "failed": 0
   },
   "W3 every wallet gets exactly what it is owed": {
-   "checks": 65875,
+   "checks": 86875,
    "failed": 0
   },
   "L1 lamports conserved after wind-down": {
-   "checks": 6000,
+   "checks": 9000,
    "failed": 0
   },
   "L4 hostile call refused: register with a small bond": {
@@ -423,7 +427,7 @@
    "checks": 35,
    "failed": 0
   },
-  "P2 a redraw costs exactly miss_bps of the bond, to the fund (FF-30)": {
+  "P2 a redraw costs exactly miss_bps of the bond: half to the prover, the rest to the fund (FF-30, A2-03)": {
    "checks": 35,
    "failed": 0
   },
@@ -465,6 +469,50 @@
   },
   "H2 a cherry-pick with visible evidence is provable by anyone": {
    "checks": 332,
+   "failed": 0
+  },
+  "C0 the designated clerk takes its seat": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C0 the honest post is accepted": {
+   "checks": 750,
+   "failed": 0
+  },
+  "H6 an honest clerk that posted is never charged at redesignate": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C1 no charge before take + LATE_TAKE (FF-35: the honest window a post needs)": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C1 a no-show pays exactly miss_bps of its bond to the fund, once": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C1 the next phase without a take charges nobody": {
+   "checks": 750,
+   "failed": 0
+  },
+  "S4 the Review Fund never falls on a self-proof": {
+   "checks": 643,
+   "failed": 0
+  },
+  "S5 a clerk proving its own spare never gains": {
+   "checks": 643,
+   "failed": 0
+  },
+  "C2 a take by a clerk that is not designated is refused": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C2 a second take of the same seat by the same clerk is refused": {
+   "checks": 750,
+   "failed": 0
+  },
+  "C2 no take within LATE_TAKE of the window end (A2-11)": {
+   "checks": 750,
    "failed": 0
   },
   "A0 a drawn clerk commits once": {
@@ -572,6 +620,6 @@
    "what": "slashed 500000000"
   }
  ],
- "ms": 41907,
+ "ms": 48193,
  "newFailures": 0
 }

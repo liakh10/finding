@@ -12,13 +12,13 @@ import { rng, sha256 } from './lib/rng.mjs';
 import * as G from './lib/gen.mjs';
 import * as B from './model/bytes.mjs';
 import { tally, STANDARD, GRADE, NONE } from './model/tally.mjs';
-import { World, SOL, RENT, REVEAL_SLOTS, attCommit, standardHolds, DEFAULT_PARAMS } from './model/state.mjs';
+import { World, SOL, RENT, REVEAL_SLOTS, LATE_TAKE, attCommit, standardHolds, DEFAULT_PARAMS } from './model/state.mjs';
 import { loadTargets, FUZZ } from './lib/targets.mjs';
 
 const SEED = process.env.SEED || '1';
 const SCALE = Number(process.env.SCALE || 1);
 const [ONLY_SUITE, ONLY_CASE] = (process.env.ONLY || '').split(':');
-const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, prepare: 4000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, attested: 2000 };
+const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, prepare: 4000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, commit: 3000, attested: 2000 };
 const T = await loadTargets();
 const out = { seed: SEED, scale: SCALE, started: new Date().toISOString(), plan: {}, cases: 0, checks: 0, byInv: {}, failures: [], known: {}, observations: {}, targets: { gateway: !!T.gateway, clerk: !!T.clerk, templates: !!T.templates, programBytes: !!T.programBytes, programVectors: !!T.programVectors, notes: T.notes } };
 let cur = '';
@@ -478,7 +478,7 @@ function stepWalk(R, w, ctx) {
     const k = w.clerks.get(s.clerk); const bondBefore = k.bond;
     if (w.rules.redraw && R.bool(0.5)) {
       const r = w.voidRedraw(R.pick(['prover', 'grief']), c.id, si, x.id);
-      if (r.ok) { check('P2 a redraw void needs another 200 receipt under the counted commit, sealed before the post', x.rq === counted.rq && !x.error && !x.streamed && x.resp !== counted.resp && x.afterSlot < s.postSlot); check('P2 a redraw costs exactly miss_bps of the bond, to the fund (FF-30)', w.clerks.get(s.clerk).bond === bondBefore - (bondBefore * w.params.miss_bps) / 10_000n && r.toFund === (bondBefore * w.params.miss_bps) / 10_000n); observe(`walk: seat voided as redrawn (${k.honest ? 'honest clerk' : 'cheater'})`); }
+      if (r.ok) { check('P2 a redraw void needs another 200 receipt under the counted commit, sealed before the post', x.rq === counted.rq && !x.error && !x.streamed && x.resp !== counted.resp && x.afterSlot < s.postSlot); const m = (bondBefore * w.params.miss_bps) / 10_000n; check('P2 a redraw costs exactly miss_bps of the bond: half to the prover, the rest to the fund (FF-30, A2-03)', w.clerks.get(s.clerk).bond === bondBefore - m && r.toProver === m / 2n && r.toFund === m - m / 2n); observe(`walk: seat voided as redrawn (${k.honest ? 'honest clerk' : 'cheater'})`); }
       return;
     }
     const r = w.proveCherryPick(R.pick(['prover', 'grief']), c.id, si, x.id);
@@ -740,6 +740,61 @@ function sCherry(R, i) {
   const bad = w.check(); for (const b of bad) check(b.split(' ')[0] + ' model books', false, b);
 }
 
+/* ================================================================== commitments: takes, no-shows, redesignation, self-proofs (audit2) */
+function sCommit(R, i) {
+  const kind = i % 4;
+  const w = new World({ rules: { salt: 'committed', cheat: 'letter', redraw: true } });
+  for (const o of ['H', 'C', 'S', 'A', 'G']) w.fund(o, 100n * SOL);
+  w.registerClerk('H', 'h', SOL / 10n + BigInt(R.int(5)) * SOL / 10n, ['anthropic', 'openai', 'google'], { honest: true });
+  w.registerClerk('C', 'c', SOL / 2n, ['anthropic', 'openai', 'google']);
+  w.registerClerk('S', 's', SOL / 10n, ['anthropic', 'openai', 'google']);
+  const id = w.ask('A', 'A', 1, 1, 0, 3, { answerSlots: 6000, reviewSlots: 9000 }).id;
+  const c = w.cases.get(id); w.advance(2); w.assign('A', id, false, 0);
+  const s = c.panel.seats[0];
+  const take = clerk => { s.designated = clerk; s.drawnSlot = w.slot; w.commitSalt(w.clerks.get(clerk).owner, id, false, 0, clerk, 'k' + clerk + w.slot); return w.takeSeat(w.clerks.get(clerk).owner, id, false, 0, clerk); };
+  if (kind === 0) { // an honest clerk takes, calls, posts inside the honest window: never charged; redesignate then refused (seat closed)
+    check('C0 the designated clerk takes its seat', take('h').ok);
+    const r = w.call('h', 'N1', w.ownRequestCommit(id, false, 0, 'h'), 0, { delay: R.range(1, 20) });
+    w.advance(Number(r.beforeSlot - w.slot) + R.range(0, 30));
+    check('C0 the honest post is accepted', w.post('H', id, 0, 'h', r.id).ok);
+    w.advance(Number(w.params.designated_slots + LATE_TAKE));
+    check('H6 an honest clerk that posted is never charged at redesignate', !w.redesignate('G', id, false, 0, 's').ok && w.clerks.get('h').bond >= SOL / 10n);
+  } else if (kind === 1) { // a no-show: charged exactly miss_bps once, only after the phase and the honest window
+    const b0 = (take('c'), w.clerks.get('c').bond);
+    w.advance(Number(w.params.designated_slots) + 1);
+    const early = w.redesignate('G', id, false, 0, 's');
+    const wait = s.takenSlot + LATE_TAKE > w.slot;
+    if (wait) check('C1 no charge before take + LATE_TAKE (FF-35: the honest window a post needs)', !early.ok && early.err === 'TooEarly' && w.clerks.get('c').bond === b0);
+    w.advance(Number(LATE_TAKE));
+    const fund0 = w.bal('fund');
+    const r = w.redesignate('G', id, false, 0, 's');
+    check('C1 a no-show pays exactly miss_bps of its bond to the fund, once', r.ok && w.clerks.get('c').bond === b0 - (b0 * w.params.miss_bps) / 10_000n && w.bal('fund') - fund0 === r.toFund);
+    w.advance(Number(w.params.designated_slots) + Number(LATE_TAKE));
+    const again = w.redesignate('G', id, false, 0, 'h');
+    check('C1 the next phase without a take charges nobody', again.ok && again.toFund === 0n && w.clerks.get('c').bond === b0 - (b0 * w.params.miss_bps) / 10_000n);
+  } else if (kind === 2) { // self-proof: the cheater proves its own spare draw; the fund never falls, the cheater never gains
+    take('c');
+    const rq = w.ownRequestCommit(id, false, 0, 'c');
+    const spare = w.call('c', 'N1', rq, 1, { delay: 1, streamed: R.bool(0.3) }), counted = w.call('c', 'N1', rq, 0, { delay: 2 });
+    w.advance(5); w.post('C', id, 0, 'c', counted.id);
+    const fund0 = w.bal('fund'), mine0 = w.wallets.get('C') + w.bal('clerk:c');
+    const r = R.bool(0.5) ? w.proveCherryPick('C', id, 0, spare.id) : w.voidRedraw('C', id, 0, spare.id);
+    if (r.ok) {
+      check('S4 the Review Fund never falls on a self-proof', w.bal('fund') >= fund0);
+      check('S5 a clerk proving its own spare never gains', w.wallets.get('C') + w.bal('clerk:c') <= mine0);
+    }
+  } else { // a second take by the same clerk, a take by a non-designated clerk, a take within LATE_TAKE of the window end: refused
+    check('C2 a take by a clerk that is not designated is refused', (() => { s.designated = 'h'; s.drawnSlot = w.slot; return !w.takeSeat('S', id, false, 0, 's').ok; })());
+    take('h');
+    check('C2 a second take of the same seat by the same clerk is refused', !w.takeSeat('H', id, false, 0, 'h').ok);
+    w.advance(Number(c.panel.answerEnd - w.slot - LATE_TAKE + 1n));
+    s.designated = 's'; s.drawnSlot = w.slot;
+    check('C2 no take within LATE_TAKE of the window end (A2-11)', !w.takeSeat('S', id, false, 0, 's').ok);
+  }
+  const bad = w.check(); for (const b of bad) check(b.split(' ')[0] + ' model books', false, b);
+  finishWithWindDown(w);
+}
+
 /* ================================================================== attested scenarios */
 function sAttested(R, i) {
   const w = new World({});
@@ -781,7 +836,7 @@ function sAttested(R, i) {
 }
 
 /* ================================================================== run */
-const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, prepare: sPrepare, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, attested: sAttested };
+const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, prepare: sPrepare, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, commit: sCommit, attested: sAttested };
 const t0 = Date.now();
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY_SUITE && ONLY_SUITE !== name) continue;

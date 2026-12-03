@@ -25,7 +25,7 @@ export function cheat(P, bond, { fee = 0n, unclaimed = 0n } = {}) {
 export function redraw(P, bond, { fee = 0n, unclaimed = 0n } = {}) {
   const fromUnclaimed = minb(bi(fee), bi(unclaimed)), fromBond = minb(bi(fee) - fromUnclaimed, bi(bond));
   const slash = ((bi(bond) - fromBond) * bi(P.miss_bps)) / 10_000n;
-  return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: 0n, to_fund: slash };
+  return { refund: fromUnclaimed + fromBond, from_bond: fromBond, slash, to_prover: slash / 2n, to_fund: slash - slash / 2n }; // A2-03
 }
 export const miss = (P, bond) => ({ bond: Number(bond), slash: (bi(bond) * bi(P.miss_bps)) / 10_000n });
 export function upheld(P, stake, nClerks) { const pool = (bi(stake) * bi(P.upheld_clerk_bps)) / 10_000n; const each = pool / bi(nClerks); return { each, to_clerks: each * bi(nClerks), to_fund: bi(stake) - each * bi(nClerks) }; }

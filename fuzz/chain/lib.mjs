@@ -120,7 +120,7 @@ export function harness() {
   const info = a => conn.getAccountInfo(new PublicKey(a), 'confirmed');
   async function fetchAcc(kind, addr) { try { return await P.account[kind].fetch(addr, 'confirmed'); } catch { return null; } }
   const lam = async a => BigInt((await info(a))?.lamports ?? 0);
-  return { conn, authority, idl, aidl, P, C, A, PID, AID, K, send, sim, slot, waitSlot, rent, fund, info, fetchAcc, lam, reason, getTx };
+  return { conn, authority, idl, aidl, P, C, A, PID, AID, K, pda, send, sim, slot, waitSlot, rent, fund, info, fetchAcc, lam, reason, getTx };
 }
 
 /* ------------------------------------------------------------------ Apostille: the fuzz lab notaries, receipts, batches */

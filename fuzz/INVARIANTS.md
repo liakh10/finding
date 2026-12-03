@@ -1,7 +1,7 @@
 # Finding of Fact invariants (fuzz)
 
 Three checkers, one list of ids:
-- `fuzz/props.mjs`: 68,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
+- `fuzz/props.mjs`: 71,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
   fix bytes, never from code), each also run differentially through the other implementations it can load: Apostille's gateway
   canonicaliser (`apostille/gateway/src`, read-only), `program/lib/bytes.mjs`, `clerk/lib`, the clerk's `templates/`. Replay one case:
   `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
@@ -81,6 +81,12 @@ new failure, and its fixed form is asserted.
 - **S1 funds never decrease on self-dealing**: one owner as asker, payer, reviewer and every clerk: Review Fund + treasury after ≥
   before, whatever the bench and the Full Court answer. **S2** that owner never profits. **S3** an asker who reviews a manufactured
   disagreement against third-party Full Court clerks never profits.
+- **C0–C2 commitments (audit2 A2-02/A2-11, FF-35)**: a take is a commitment: an honest taker that posts is never charged; a no-show pays
+  exactly miss_bps once, at `redesignate`, never before take + LATE_TAKE (the honest window a post needs); a phase without a take
+  charges nobody; no second take by the same clerk, no take by a clerk that is not designated, no take within LATE_TAKE of the window
+  end. **H6** honest takers are never charged. **S4** the Review Fund never falls on a self-proof (cherry pick or redraw) and **S5** a
+  clerk proving its own spare never gains (prover half of a redraw too, A2-03). A Full Court without a finding sends half the stake to
+  the fund (A2-07); an upheld review gives a missing clerk's share to the fund (A2-05).
 - **A0–A6 attested**: commits once per drawn clerk; a reveal that does not open its commit is refused (A2); no vote without two matched
   reveals (A1); a miss costs exactly miss_bps once (A3); drawn clerks distinct (A4); a second commit refused (A5); a split draws a third
   once (A6).
@@ -107,6 +113,15 @@ new failure, and its fixed form is asserted.
 - **L4** hostile calls refused (simulated): second take, wrong secret, wrong reveal, second review, second callback, foreign claim,
   early exit, params above a cap / below a floor / by a stranger, treasury over-withdraw, force close while running, tally while
   open, close before final, close_config while running, a weight-0 bench (FZ-09), Grade B cherry-pick evidence (FF-24).
+- **Audit2 on chain**: **D1** the stored phase-0 designation = the draw from the SlotHashes hash of the first slot after
+  max(target, the roll's last change) (A2-01); **D2** `redesignate` moves a seat to the next phase; **D3** roll changes after assign
+  never move a stored designation, and sybils joining right before assign push the draw after their change; **D4/D5** phases by
+  redesignation, the third attested clerk drawn by redesignate after a split and never one of the pair; **C1** a no-show taker pays
+  exactly miss_bps at redesignate, refused inside the phase, inside the honest window and without the taker's account; **E5** a commit
+  locks the clerk past its reveal, settle and review windows; `close_take` refused before the case is closed (A2-18); `register_clerk`
+  refused with a program, a sysvar, a program-owned account, the system program or a mismatched owner_account as owner (A2-17); the
+  callback signed by the per-case authority ["callback", case] (A2-09); upheld with a missing clerk (A2-05); no court finding keeps half
+  the stake (A2-07); redraw prover half (A2-03); self-proofs (S4, S5).
 - **Scripted chains at the end of every run**: a bench finds A and the Full Court finds B with one court seat voided as a redraw
   (the overturn's pay, FZ-14); a clerk enters, asks to leave, is refused before exit_after_slot and leaves after it (E2, E3); a locked
   clerk cannot leave. `prune_clerk` removes only a clerk that can no longer answer.
