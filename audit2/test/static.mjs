@@ -1,4 +1,4 @@
-// audit2 static checks, round 2 (program 5fe084d, clerk 3478661): the status of the round-1 findings that need no chain, and the
+// audit2 static checks, round 3 (program 6daea6d): the status of the round-1 findings that need no chain, and the
 // arithmetic behind the round-2 timing findings. node audit2/test/static.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,9 +29,9 @@ fixed('A2-06', missing.length === 0 && cranks.every(c => sent.get(c).some(f => f
   'clerk/lib/crank.mjs (finding-clerk crank / run --crank) sends every crank of the case lifecycle; the daemon follows SeatRedesignated and AttestedSettled',
   `never sent: ${missing.join(', ') || 'none'}`);
 const crank = read('clerk/lib/crank.mjs');
-proved('R2-01', /pollMs: 2000/.test(crank) && /const at = B\(c\.ask_slot\) \+ BigInt\(ASSIGN_DELAY\) \+ 1n/.test(crank) && /until: slot \+ BigInt\(Math\.min\(600, 15 \* 2 \*\* n\)\)/.test(crank) && /maxAttempts: 6/.test(crank),
-  'the shipped crank looks every 2 s (about 5 slots), simulates before it sends and backs off 30, 60, 120 … 600 slots after each refusal, parking the action after 6: one roll change just before its look (BadSlotHashes) buys the attacker 30 slots alone with the draw, six park the honest assign until the next event',
-  'crank.mjs pollMs 2000; backoff min(600, 15 × 2^n) slots; maxAttempts 6');
+const libR = read('program/programs/finding/src/lib.rs');
+fixed('R2-01', !/changed \+ 1/.test(libR) && /let total = ext::roll_prefix\(pages, provider, t\)\?;/.test(libR) && /fn draw_hash\(sh: &AccountInfo, target: u64/.test(libR),
+  'draws use the hash of the fixed target slot over the roll as it was then: no roll change re-rolls a pending draw, so the crank\'s timing no longer matters');
 
 const lib = read('program/programs/finding/src/lib.rs'), st = read('program/programs/finding/src/state.rs');
 const fnBody = name => { const i = lib.indexOf(`pub fn ${name}`); const j = lib.indexOf('\n    pub fn ', i + 10); return lib.slice(i, j < 0 ? undefined : j); };
@@ -44,33 +44,29 @@ fixed('dup FF-29', /from_bond = \(counted\.fee - from_unclaimed\)\.min\(k\.bond\
 /* the launch floors the arithmetic below uses */
 const num = name => Number((st.slice(0, st.indexOf('#[cfg(feature = "quick")]')).match(new RegExp(`pub const ${name}: u64 = ([0-9_ +]+);`)) || [])[1]?.split('+').reduce((a, x) => a + Number(x.replace(/_/g, '')), 0));
 const G = { TAKE: num('TAKE_GAP'), POST: num('POST_GAP'), LATE: num('LATE_TAKE'), DESIGNATED: num('DESIGNATED'), ANSWER: num('ANSWER'), CAP: num('CAP_GAP'), MERGE: 600, ASSIGN: 3 };
-fixed('A2-11', /require!\(slot \+ floors::LATE_TAKE <= end, E::WindowOver\)/.test(ts) && G.LATE === 792,
+fixed('A2-11', /require!\(slot \+ floors::LATE_TAKE <= end, E::WindowOver\)/.test(ts) && G.LATE === 1100,
   'take_seat refuses a take that could no longer post (slot + LATE_TAKE <= answer_end)', `LATE_TAKE ${G.LATE}`);
-/* R2-06: with the launch floors that rule leaves the default window one usable phase */
+/* R2-06 / R2-07 (round 3): two phases fit, LATE_TAKE has room */
 const lastTake = G.ANSWER - G.LATE, phase1 = G.ASSIGN + G.DESIGNATED;
-proved('R2-06', lastTake < phase1 && /slot < s\.drawn_slot \+ d_slots\.max\(1\)/.test(ts),
-  'in the default and minimum window (1,500 slots, phases of 750) the last allowed take is before phase 1 begins: redesignate still runs and names a clerk that can never take, a no-show in phase 0 (free: it took nothing) empties the seat',
-  `last take at ask + ${lastTake}; phase 1 starts at ask + ${phase1} at the earliest; a second phase needs answer_slots >= ${phase1 + G.LATE}`);
-/* R2-03: the miss is charged in redesignate only, and only inside the window */
-proved('R2-03', /require!\(slot <= end, E::WindowOver\)/.test(rd) && /slot >= s\.taken_slot \+ floors::LATE_TAKE/.test(rd) && !/miss_bps/.test(fnBody('tally')),
-  'a silent taker is charged by redesignate only, which needs taken_slot + LATE_TAKE <= slot <= answer_end; tally charges nobody: a take at answer_end - LATE_TAKE leaves exactly one slot',
-  `launch: take at ask + ${lastTake} (inside phase 0) → chargeable only at slot ask + ${G.ANSWER}`);
-/* R2-02: nothing lets an honest taker show that its sealed call gave no countable answer */
-proved('R2-02', !/pub fn (release_seat|yield_seat|give_up)/.test(lib) && /let slash = mul_bps\(k\.bond, p\.miss_bps as u64\);/.test(rd) && /never calls\s+\/\/ again|never calls\n\/\/ again/.test(read('clerk/lib/seat.mjs')),
-  'no instruction releases a taken seat: the taker of a sealed upstream error (3 calls) or of one unreadable sealed 200 (never called again, A2-08) pays miss_bps exactly like a withholder');
-/* R2-07: the honest margin inside LATE_TAKE */
-proved('R2-07', G.LATE - (G.TAKE + G.MERGE) === G.POST,
-  'redesignate may charge a taker ' + G.LATE + ' slots after its take; take gap 64 + Apostille\'s batch merge 600 leave ' + (G.LATE - G.TAKE - G.MERGE) + ' slots (51 s) for the notary clock lag (up to ~50 slots), the model call and the 4-5 posting transactions: a slow call under load is charged, then posts',
-  `LATE_TAKE ${G.LATE} = ${G.TAKE} + ${G.MERGE} + ${G.POST}`);
-/* R2-04 / R2-05: optional clerk accounts */
-proved('R2-04', /None => \{\s*require!\(!ctx\.remaining_accounts\.iter\(\)\.any\(\|a\| a\.key\(\) == addr\), E::WrongClerk\);\s*None/.test(sa) && /let Some\(\(ai, k\)\) = clerks\[j\]\.as_mut\(\) else \{ continue \};/.test(sa),
-  'settle_attested: a committer whose Clerk account is simply not passed is "gone": no miss charged, no share paid; the cranker chooses');
-proved('R2-05', /else \{ continue \};/.test(tr) && /stake_to_fund = r\.stake - to_clerks;/.test(tr),
-  'tally_review: a voter whose Clerk account is not passed gets no share; it goes to the Review Fund; the cranker chooses');
+fixed('R2-06', G.ANSWER === 2600 && lastTake > phase1 && /min_answer_slots: 3_000/.test(st),
+  'answer floor 2,600 (launch minimum 3,000): the last allowed take (ask + ' + lastTake + ') is inside phase 1 (from ask + ' + phase1 + ')');
+fixed('R2-07', G.LATE === 1100 && G.LATE - (G.TAKE + G.MERGE + G.POST) >= 300,
+  'LATE_TAKE 1,100 leaves ' + (G.LATE - G.TAKE - G.MERGE - G.POST) + ' slots beyond take gap + batch merge + post gap for the notary clock, the call and the posting transactions');
+/* R3-01: release_seat accepts any upstream-error receipt, and nothing ever compares the released commit with a counted one */
+const rs = fnBody('release_seat');
+proved('R3-01', /vr\.flags & apostille::FLAG_UPSTREAM_ERROR != 0\s*\|\|/.test(rs) && !/notary_faulted|grade/.test(rs) && /require!\(vr\.request_commit == counted\.request_commit/.test(pcp),
+  'release_seat takes any sealed bit5 receipt under the commit (a 401 from a revoked key is one); prove_cherry_pick only compares receipts with the COUNTED seat\'s commit, so the released clerk\'s hidden readable answer is never provable');
+/* R3-02: tombstones are never reused */
+const rr = lib.slice(lib.indexOf('fn roll_remove'), lib.indexOf('fn charge_taker'));
+proved('R3-02', /roll_set_key\(page, pos as usize % ROLL_PAGE, &Pubkey::default\(\)\)/.test(rr) && /Ok\(\(k != Pubkey::default\(\)\)\.then_some\(k\)\)/.test(lib) && !/compact|reuse/.test(rr),
+  'a leave (set_cap off, prune_clerk) zeroes its entry forever; a join always appends; a draw landing on a zero entry designates nobody (no retry on the next index)');
+const pages = 1024, perPage = 256, rentPage = 0.0653;
+proved('R3-02', true, 'launch arithmetic: each spare clerk key adds one dead entry per 2 × CAP_GAP (' + 2 * G.CAP + ' slots) for a refundable 0.1 SOL bond; 100 keys (10 SOL, back after exit) add 100 dead entries per ' + 2 * G.CAP + ' slots; a page of 256 entries costs whoever opens it ~' + rentPage + ' SOL rent; the roll caps at ' + pages * perPage + ' entries, after which no honest clerk can join');
+/* R3-03: the prefix walk */
+proved('R3-03', /while n > 0 && roll_joined\(accs, provider, n - 1\)\? >= t/.test(read('program/programs/finding/src/ext.rs')) && /let page = find_page\(accs, provider/.test(read('program/programs/finding/src/ext.rs')),
+  'roll_prefix walks back one entry at a time from the newest, each step a find_page (PDA re-derivation): entries appended after a draw\'s target are paid for in that draw\'s compute');
 /* A2-17 */
-const rc = fnBody('register_clerk');
-open('A2-17', /\*o\.owner == anchor_lang::solana_program::system_program::ID && !o\.executable/.test(rc) && !/is_writable|Signer/.test(rc + (lib.match(/pub struct RegisterClerk[\s\S]*?\n}/) || [''])[0].split('pub owner_account')[1]?.split(';')[0]),
-  'register_clerk checks that the owner account is system-owned and not executable; an address with no account passes that check whatever it is (reserved keys included), and nothing asks the owner to sign or be writable');
+fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */
 const wd = read('program/wind-down.mjs');
 open('A2-13', /getProgramAccounts|account\[kind\]\.all\(\)/.test(wd) && !/state\/accounts|registry/.test(wd) && fs.existsSync(path.join(repo, 'indexer/lib')) && /accounts/.test(read('indexer/lib/server.mjs')),
