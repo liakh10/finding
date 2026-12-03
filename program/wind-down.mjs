@@ -14,7 +14,9 @@
 
      node program/wind-down.mjs --keypair ~/keys/finding-dev.json
      node program/wind-down.mjs --dry --as <dev pubkey>       what it would do, nothing sent
-     --url http://127.0.0.1:<port> [--keys-dir <dir>] for a local chain */
+     --url http://127.0.0.1:<port> [--keys-dir <dir>] for a local chain
+     --accounts <file>  the indexer's account registry (node indexer/bin/accounts.mjs > file): every account is then read by address,
+                        no getProgramAccounts (A2-13; an RPC without account scans) */
 import fs from 'node:fs';
 import path from 'node:path';
 import { web3, flag, has, home, sol, t, guard, pickUrl, isLocal, connOf, loadKey, makeFof, makeSender, solOps, authorityOf, bs58 } from './ops.mjs';
@@ -36,9 +38,30 @@ const start = DRY ? 0 : await conn.getBalance(dev, 'confirmed');
 const send = makeSender(conn, dev, { local: LOCAL, dry: DRY, signer, quiet: false });
 console.log(`\n  closing · program ${PID.toBase58()}\n  dev ${dev.toBase58()} (${sol(start)} SOL)${DRY ? ' (simulation)' : ''}${LOCAL ? ' · local' : ''}`);
 const run = async (ixs, label, units = 400_000) => { try { return await send(ixs, label, { units }); } catch (e) { console.log('  ' + e.message.split('\n')[0]); if (!DRY) process.exit(1); return null; } };
-// an operator script, not product code: it lists the program's accounts (getProgramAccounts) to close each one
-const all = async kind => { try { return await fof.program.account[kind].all(); } catch (e) { console.log(`  could not list ${kind} accounts (${String(e.message).slice(0, 80)}): run again with an RPC that serves getProgramAccounts`); process.exit(1); } };
+// an operator script, not product code: it lists the program's accounts to close each one, from the indexer's registry when given
+// (read by address), else with getProgramAccounts
+const REG = flag('accounts', '');
+let registry = null;
+if (REG) {
+  const rows = JSON.parse(fs.readFileSync(home(REG), 'utf8'));
+  const addrs = [...new Set(rows.map(r => r.address))].map(a => new PublicKey(a));
+  registry = [];
+  for (let i = 0; i < addrs.length; i += 100) {
+    const chunk = addrs.slice(i, i + 100), infos = await conn.getMultipleAccountsInfo(chunk, 'confirmed');
+    infos.forEach((info, j) => { if (info && info.owner.equals(PID)) registry.push({ pubkey: chunk[j], account: info }); });
+  }
+  console.log(`  registry: ${rows.length} rows, ${registry.length} live accounts read by address`);
+}
+const all = async kind => {
+  if (registry) {
+    const name = kind[0].toUpperCase() + kind.slice(1);
+    const disc = Buffer.from(fof.idl.accounts.find(a => a.name === name).discriminator);
+    return registry.filter(x => x.account.data.subarray(0, 8).equals(disc)).map(x => ({ publicKey: x.pubkey, account: fof.program.coder.accounts.decode(name, x.account.data) }));
+  }
+  try { return await fof.program.account[kind].all(); } catch (e) { console.log(`  could not list ${kind} accounts (${String(e.message).slice(0, 80)}): pass --accounts <registry> or an RPC that serves getProgramAccounts`); process.exit(1); }
+};
 const raw = async magic => {
+  if (registry) return registry.filter(x => x.account.data.subarray(0, 8).equals(Buffer.from(magic)));
   try { return (await conn.getProgramAccounts(PID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(Buffer.from(magic)) } }] })); }
   catch (e) { console.log(`  could not list hand-laid accounts (${String(e.message).slice(0, 80)})`); process.exit(1); }
 };
@@ -90,7 +113,7 @@ else {
   }
 }
 if (!DRY) {
-  const left = await conn.getProgramAccounts(PID, { dataSlice: { offset: 0, length: 0 } }).catch(() => null);
+  const left = registry ? (await Promise.all(registry.map(x => conn.getAccountInfo(x.pubkey, 'confirmed')))).filter(i => i && i.owner.equals(PID)) : await conn.getProgramAccounts(PID, { dataSlice: { offset: 0, length: 0 } }).catch(() => null);
   console.log(left === null ? '  (this RPC does not list program accounts: the counters in the config were zero at close_config)' : left.length ? `  WARNING: the program still owns ${left.length} account(s)` : '  the program owns no account');
 }
 
