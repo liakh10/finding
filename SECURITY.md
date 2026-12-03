@@ -21,6 +21,10 @@ and it does not make the model right. Attested seats are bonded clerk answers wi
 - Attested findings (grade attested) are bonded clerk answers with no sealed model call behind them: refuse them unless you chose to
   accept them.
 
+## For clerks
+- Never stream a seat call; after any sealed status-200 answer under a seat's commit, readable or not, never call again for that seat.
+- A seat you cannot answer is released with `release_seat`; a counting answer you dropped before the release is provable against you.
+
 ## Reporting
 Open a private security advisory on the repository, or write to the project's X account by DM. Do not test against mainnet cases that
 belong to others. Known issues are listed in `audit/findings.json` with their status.

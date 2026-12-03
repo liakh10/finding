@@ -259,7 +259,7 @@ export async function world() {
     if (!(await fc.readClerk(k.publicKey))) {
       await W.fund(k, 5);
       await W.send([fc.ix('register_clerk', { owner: k.publicKey, bond: BigInt(BOND), region: 0 }, { key: k.publicKey, owner_account: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
-      await W.send([withRem(fc.ix('set_cap', { provider: p, on: true }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(fc.rollPda(p, 0))])], [k]);
+      await W.send([withRem(fc.ix('set_cap', { provider: p, on: true, reuse: 0xffffffff }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(fc.rollPda(p, 0))])], [k]);
     }
     return k;
   };
@@ -285,6 +285,23 @@ export async function world() {
       }
     }
   };
+  W.rollLayout = () => {
+    const src = fs.readFileSync('/Users/artem/Desktop/sol/scratchpad/finding-audit/build/src/program/programs/finding/src/state.rs', 'utf8');
+    const page = Number(src.match(/pub const ROLL_PAGE: usize = (\d+);/)[1]);
+    return { page, keys: 32, created: 32 + 32 * page, joined: 32 + 36 * page, left: 32 + 40 * page };
+  };
+  /** the number of roll entries created before slot t (the program checks it: R3-03) */
+  W.rollBound = async (roll, t) => {
+    const L = W.rollLayout();
+    const d = Buffer.from((await fc.info(roll)).data);
+    const total = d.readUInt32LE(16);
+    let n = 0;
+    while (n < total && BigInt(d.readUInt32LE(L.created + 4 * n)) < BigInt(t)) n++;
+    return n;
+  };
+  W.rollKey = async (roll, i) => { const L = W.rollLayout(); const d = Buffer.from((await fc.info(roll)).data); return new PublicKey(d.subarray(L.keys + 32 * i, L.keys + 32 * i + 32)); };
+  W.setCap = (k, provider, on) => W.try([withRem(fc.ix('set_cap', { provider, on, reuse: 0xffffffff }, { key: k.publicKey, config: fc.config, clerk: fc.clerkPda(k.publicKey) }), [rw(fc.rollPda(provider, 0))])], [k]);
+  W.bounds = async (roll, t, n) => { const b = await W.rollBound(roll, t); return Array(n).fill(b); };
   W.topUp = (k, amount) => W.send([fc.ix('top_up_bond', { amount: BigInt(amount) }, { key: k.publicKey, clerk: fc.clerkPda(k.publicKey), system_program: SystemProgram.programId })], [k]);
 
   const REC = { question: 'Did the record show the invoice was paid?', options: ['Yes', 'No', 'Undeterminable from the record'], record: 'Invoice 17 marked paid on the ledger page.' };
@@ -310,7 +327,7 @@ export async function world() {
     const c = await fc.readCase(caseKey);
     await W.waitSlot(BigInt(c.ask_slot) + 4n);
     if (!assign) return C;
-    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES }), [ro(lane.roll)])], [admin]);
+    await W.send([withRem(fc.ix('assign', { bounds: await W.bounds(lane.roll, BigInt(c.ask_slot) + 2n, c.seats.length) }, { cranker: admin.publicKey, config: fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES }), [ro(lane.roll)])], [admin]);
     return C;
   };
   W.requestReview = async (C, reviewer) => {
@@ -318,7 +335,7 @@ export async function world() {
     await W.send([fc.ix('request_review', {}, { reviewer: reviewer.publicKey, config: fc.config, case: C.key, finding: C.finding, court_bench: C.lane.court, review, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [reviewer]);
     const r = await fc.readReview(review);
     await W.waitSlot(BigInt(r.request_slot) + 4n);
-    await W.send([withRem(fc.ix('assign', {}, { cranker: admin.publicKey, config: fc.config, case: C.key, review, slot_hashes: SLOT_HASHES }), [ro(C.lane.roll)])], [admin]);
+    await W.send([withRem(fc.ix('assign', { bounds: await W.bounds(C.lane.roll, BigInt(r.request_slot) + 2n, r.seats.length) }, { cranker: admin.publicKey, config: fc.config, case: C.key, review, slot_hashes: SLOT_HASHES }), [ro(C.lane.roll)])], [admin]);
     C.review = review;
     return review;
   };
@@ -358,10 +375,12 @@ export async function world() {
     const refundTo = seat >= 16 ? new PublicKey((await fc.readReview(C.review)).reviewer) : new PublicKey(c.payer);
     return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: C.lane.template, clerk: fc.clerkPda(clerkKey), payer: refundTo, review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
   };
-  /** release_seat(seat, secret) with the clerk's own sealed answer in its buffer */
-  W.release = async (C, seat, clerk, secret, sealed, response) => {
-    const buf = await buffer(C, seat, clerk, sealed, response);
-    return W.try([fc.ix('release_seat', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: C.lane.template, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey), buffer: buf, ...apAccounts(sealed) })], [clerk], { cu: 1_400_000 });
+  /** release_seat(seat, secret): since 0110dd2 no receipt (R3-04); the salt is revealed and kept in the Take */
+  W.release = async (C, seat, clerk, secret) => W.try([fc.ix('release_seat', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey) })], [clerk]);
+  /** prove_released: a sealed answer under a released Take's salt (prover's buffer) */
+  W.proveReleased = async (C, seat, prover, clerkKey, sealed, response) => {
+    const buf = await buffer(C, seat, prover, sealed, response);
+    return W.try([fc.ix('prove_released', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, record: C.record, template: C.lane.template, take: fc.pda('take', C.key, Buffer.from([seat]), new PublicKey(clerkKey)), clerk: fc.clerkPda(clerkKey), review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
   };
   W.tally = async C => {
     const c = await fc.readCase(C.key);

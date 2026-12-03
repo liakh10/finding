@@ -1,19 +1,19 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 9,
+ "round": 10,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 38,
+  "total": 39,
   "open_by_severity": {
    "Medium": 1,
    "Low": 2,
-   "High": 2
+   "High": 1
   },
-  "runs": "chain proofs on 6daea6d (quick build b2f0b5ea): 25 tests, 23 green in both runs; red: FF-37, FF-38 (new, open). Before: 22/23 x2 on 5fe084d; 21/22 x2 on 893ac1b; 21/21 on 50a54b2.",
-  "note": "A second independent audit (audit2/, A2-NN and R2-NN) runs beside this one; its findings are tracked there."
+  "runs": "chain proofs on 0110dd2 (quick build of 71fbc79, sha 5904b42b): 26 tests, 25 green in both runs; red: FF-39 (new, open). Offline r0: 18 pass, 2 expected fails (FF-10, FF-25).",
+  "note": "A second independent audit (audit2/) runs beside this one; its findings are tracked there."
  },
  "findings": [
   {
@@ -406,7 +406,7 @@
    "severity": "Medium",
    "title": "A roll change between the seed slot and assign re-rolls the draw: an operator with spare clerk keys vetoes draws it dislikes",
    "owner": "program",
-   "status": "fixed in Rust (6daea6d: append-only rolls, draws over the roll as of the seed slot); chain proof green x2 on 6daea6d; side effect FF-38",
+   "status": "fixed in Rust (6daea6d, kept in 4de1c79: draws over the entries created before the seed slot, departed entries retried); chain proof green x2 on 0110dd2",
    "where": "draw_hash (893ac1b): the draw uses the SlotHashes entry of max(target, the roll's last change + 1); set_cap is open to any clerk once per CAP_GAP",
    "issue": "The rule stops anyone predicting a draw from a roll change, but not vetoing one: when the hash of ask_slot + 2 appears, the operator computes the draw (assign is not cranked yet, or its set_cap wins the slot by priority fee), flips one of its clerks on or off the roll, and the draw moves to a fresh, later hash. Each spare clerk key gives one re-roll per CAP_GAP, so the chance of being designated rises from f to 1 - (1 - f)^(k + 1). The same works for redesignate and the Full Court draw. With FF-05 a designated sealed clerk can only weaken a finding; for attested seats this is capture of the pair.",
    "proof": "audit/chain/proofs.test.mjs FF-36.",
@@ -417,7 +417,7 @@
    "severity": "High",
    "title": "release_seat accepts a streamed draw the clerk cut after reading the letter: a free, unprovable re-roll of a seat's model answer",
    "owner": "program (+ clerk policy)",
-   "status": "open",
+   "status": "fixed in Rust (b00a02c: a streamed receipt under a released Take is proof, cheat_bps); chain proof green x2 on 0110dd2",
    "where": "release_seat (6daea6d, R2-02): 'unusable' = bit5 set, or a 2xx the answer check cannot read; bit0 (streamed) is not checked",
    "issue": "The designated clerk takes the seat, calls the notary with stream: true, reads the opening {\"finding\":\"B\" and drops the connection. The gateway seals the cut stream as incomplete (bit0 + bit5). release_seat accepts it: no miss, the Take is released, and the seat waits for the next phase, whose clerk asks the model again. The seat was never counted, so prove_cherry_pick (which needs a counted seat) cannot touch the streamed receipt. A clerk thus re-rolls any answer it dislikes for the price of one model call; with a sybil in the next phase it picks the letter. An honest clerk never streams (CONTRACT §5, clerk policy).",
    "proof": "audit/chain/proofs.test.mjs FF-37 (red in both runs on 6daea6d).",
@@ -428,11 +428,22 @@
    "severity": "High",
    "title": "Append-only rolls fill up: one clerk key adds a new entry every on/off cycle, so ~262 keys fill a provider's roll in about a week with refundable bonds (RollFull for every honest clerk; tombstones dilute every draw)",
    "owner": "program",
-   "status": "open",
+   "status": "fixed in Rust (4de1c79: one roll entry per clerk for life, rejoin reuses it; exited entries reusable); chain proof green x2 on 0110dd2",
    "where": "set_cap (6daea6d, FF-36 fix): on = append a new entry; off = tombstone; CAP_GAP 750 per clerk and provider; ROLL_PAGES 1,024 x 256 = 262,144 entries",
    "issue": "Each on/off cycle of one key adds one permanent entry (one per 1,500 slots at launch). 262,144 entries / (1,500,000 slots a week / 1,500) is about 262 keys: about 26 SOL of fully refundable bonds plus about 2.6 SOL of transaction fees bricks a provider's roll for good (every later join is RollFull; FF-09 regressed). Long before that, tombstones dilute the draws: a phase that draws a tombstone names nobody, so seats go empty (liveness; FF-05 turns that into no finding).",
    "proof": "audit/chain/proofs.test.mjs FF-38 (one key: 4 entries in 4 cycles; red in both runs).",
    "fix": "One roll entry per clerk key per provider for life (a rejoin reuses the key's own entry index, keeping its joined slot as the rejoin slot so roll_prefix stays valid: rejoining entries are excluded from draws seeded before the rejoin), or compaction of tombstones older than every open case's seed slot; raise ROLL_PAGES to u16::MAX in any case."
+  },
+  {
+   "id": "FF-39",
+   "severity": "High",
+   "title": "prove_released has no evidence gap: after an honest release reveals the salt, a receipt minted right after it, stamped within the notary's slot staleness, slashes the clerk (cheat_bps) and bans it",
+   "owner": "program",
+   "status": "open",
+   "where": "prove_released (b00a02c): require vr.after_slot < take.released_slot; the salt is public from release_seat (SeatReleased + Take.salt)",
+   "issue": "FF-23's rule for posts (evidence must start EVIDENCE_GAP before the reveal) was not carried over to releases. A clerk whose call failed releases honestly; the salt is public at once; a griefer calls a Grade A notary under it, and the notary's after_slot (its lowest RPC reading, up to ~20 s / 50 slots old) lands below released_slot. A readable answer under the salt then proves a 'dropped answer': the honest clerk loses cheat_bps (50%) of its bond, half to the griefer, and can never answer again. Cost: one model call.",
+   "proof": "audit/chain/proofs.test.mjs FF-39 (stamped 1 slot before the release: the clerk lost 50,000,000 lamports; red in both runs on 0110dd2).",
+   "fix": "require vr.after_slot + EVIDENCE_GAP < take.released_slot (64 at launch, as for posts), and refuse release_seat until slot >= take.slot + TAKE_GAP + EVIDENCE_GAP so an honest clerk's own early calls stay provable."
   }
  ]
 }

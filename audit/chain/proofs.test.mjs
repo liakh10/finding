@@ -23,6 +23,9 @@ async function solo() {
 }
 /** a fresh provider lane (2..7) with n fresh clerks on its own roll: for tests that mark a clerk a cheat or need a roll they control */
 let nextLane = 2;
+const laneKeys = {};
+/** the clerk among `keys` that a seat's stored designation names */
+const designee = async (C, seat, keys) => { const d = new W.web3.PublicKey((await seatOf(C, seat)).drawn[0]); const k = keys.find(x => x.publicKey.equals(d)); assert.ok(k, `seat ${seat} designates ${d.toBase58()}, none of this lane's clerks`); return k; };
 async function lane(name, n = 1) {
   const p = nextLane++;
   assert.ok(p <= 7, 'out of provider lanes');
@@ -293,12 +296,13 @@ test('FF-06: assign fixes the seed to the SlotHashes entry of the first slot >= 
   for (let i = 0; i < n; i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < BigInt(c.ask_slot) + 2n) break; want = sh.subarray(16 + 40 * i, 48 + 40 * i); }
   assert.ok(want, 'the entry left SlotHashes before this test read it');
   assert.ok(Buffer.from(c.seed).equals(want), 'the seed is not the hash of ask_slot + 2');
-  const again = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0)])], [W.admin]);
+  const again = await W.try([W.withRem(fc.ix('assign', { bounds: await W.bounds(C.lane.roll, BigInt((await caseOf(C)).ask_slot) + 2n, 3) }, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0)])], [W.admin]);
   assert.equal(again.ok, false, 'assign ran twice (a second draw)');
 });
 
 test('FF-07: with two clerks on the roll exactly one may take a seat in a phase (no open phase, one commit per clerk)', async () => {
   const { ks: [a, b], p } = await lane('ff07', 2);
+  laneKeys.ff07 = { p, ks: [a, b] };
   const C = await W.ask({ provider: p });
   const res = [];
   for (const k of [a, b]) {
@@ -418,7 +422,7 @@ test('FF-35: an honest clerk that took its seat in its phase and posts as fast a
   const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
   await W.waitSlot(phaseEnd + 1n);
   // anyone cranks redesignate the moment the phase ends; the clerk cannot have posted yet (post needs after_slot + POST_GAP)
-  const rd = await W.try([W.withRem(fc.ix('redesignate', { seat: 0 }, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, review_fund: fc.pool(1), slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0), W.rw(fc.clerkPda(H.publicKey))])], [W.admin]);
+  const rd = await W.try([W.withRem(fc.ix('redesignate', { seat: 0, bound: await W.rollBound(C.lane.roll, BigInt((await seatOf(C, 0)).drawn_slot) + BigInt((await caseOf(C)).designated_slots)) }, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, review_fund: fc.pool(1), slot_hashes: W.SLOT_HASHES }), [W.ro(W.roll0), W.rw(fc.clerkPda(H.publicKey))])], [W.admin]);
   const post = await W.post(C, 0, H, secret, counted.sealed, counted.response);
   const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
   assert.ok(lost === 0n, `redesignate (accepted: ${rd.ok}) took ${lost} lamports of the bond of a clerk whose answer the program then accepted (post ok: ${post.ok}): a take late in a phase is a certain miss`);
@@ -435,37 +439,45 @@ test('FF-36: a roll change made after the seed slot is hashed cannot re-roll the
   for (let i = 0; i < Number(sh.readBigUInt64LE(0)); i++) { const slot = sh.readBigUInt64LE(8 + 40 * i); if (slot < target) break; hash = Buffer.from(sh.subarray(16 + 40 * i, 48 + 40 * i)); }
   assert.ok(hash, 'the entry left SlotHashes before this test read it');
   const before = Buffer.from((await fc.info(C.lane.roll)).data);
-  const keyAt = i => new W.web3.PublicKey(before.subarray(32 + 32 * i, 64 + 32 * i));
-  const expected = keyAt(fof.draw(hash, C.key.toBuffer(), 0, 0, 2));
+  const keyAt = i => new W.web3.PublicKey(before.subarray(W.rollLayout().keys + 32 * i, W.rollLayout().keys + 32 * i + 32));
+  const expected = keyAt(fof.drawTry ? fof.drawTry(hash, C.key.toBuffer(), 0, 0, 0, 2) : fof.draw(hash, C.key.toBuffer(), 0, 0, 2));
   // the operator flips the key the draw did not name, and a third key joins: neither may move the draw
   const other = expected.equals(a.publicKey) ? b : a;
-  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: p, on: false }, { key: other.publicKey, config: fc.config, clerk: fc.clerkPda(other.publicKey) }), [W.rw(C.lane.roll)])], [other]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
-  await W.clerk(`ff36c-${RUN}`, p);
+  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: p, on: false, reuse: 0xffffffff }, { key: other.publicKey, config: fc.config, clerk: fc.clerkPda(other.publicKey) }), [W.rw(C.lane.roll)])], [other]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  const c3 = await W.clerk(`ff36c-${RUN}`, p);
+  laneKeys.ff36 = { p, ks: [a, b, c3] };
   await W.waitSlot((await W.slot()) + 3n);
-  const as = await W.try([W.withRem(fc.ix('assign', {}, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(C.lane.roll)])], [W.admin]);
+  const as = await W.try([W.withRem(fc.ix('assign', { bounds: await W.bounds(C.lane.roll, BigInt((await caseOf(C)).ask_slot) + 2n, 3) }, { cranker: W.admin.publicKey, config: fc.config, case: C.key, review: null, slot_hashes: W.SLOT_HASHES }), [W.ro(C.lane.roll)])], [W.admin]);
   assert.ok(as.ok, as.code);
   const s0 = await seatOf(C, 0);
   assert.ok(new W.web3.PublicKey(s0.drawn[0]).equals(expected), `roll changes after the seed slot moved the draw from ${expected.toBase58()} to ${new W.web3.PublicKey(s0.drawn[0]).toBase58()}`);
 });
 
-test('FF-37: a streamed draw the clerk cut after reading the letter cannot release the seat for free (no peek-and-release re-roll)', async () => {
-  const H = await solo();
-  const C = await W.ask();
+test('FF-37: a streamed draw the clerk cut after reading the letter makes its release provable (no free peek-and-release re-roll)', async () => {
+  const L = laneKeys.ff36;
+  const prover = await W.newKey(3);
+  const C = await W.ask({ provider: L.p });
+  const H = await designee(C, 0, L.ks);
   const secret = crypto.randomBytes(32);
   const tk = await W.take(C, 0, H, secret);
   const after = tk.slot + QUICK.TAKE_GAP + 1n;
   await W.waitSlot(after + 1n);
-  // a streamed call the clerk aborted after the opening `{"finding":"B"`: the notary seals it incomplete (bit0 streamed + bit5)
+  // a streamed call cut by the client after `{"finding":"B"`: sealed incomplete (bit0 streamed + bit5)
   const cut = await sealAs(C, tk.salt, 'B', after, { flags: 1 | (1 << 5) });
-  const r = await W.release(C, 0, H, secret, cut.sealed, cut.response);
-  assert.equal(r.ok, false, 'release_seat accepted a streamed, cut draw: the clerk saw the letter, gave the seat back without a penalty and the next phase draws the model again');
+  await W.waitSlot(after + 3n);
+  const rel = await W.release(C, 0, H, secret);
+  assert.ok(rel.ok, rel.code);
+  const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
+  const pr = await W.proveReleased(C, 0, prover, H.publicKey, cut.sealed, cut.response);
+  const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
+  assert.ok(pr.ok && lost * 4n >= bond0, `the cut stream before the release was not provable (${pr.code}); the clerk lost ${lost}`);
 });
 
 test('FF-14: a clerk with a counted seat cannot leave before the seat is final', async () => {
   const H = await solo('ff14');
   const C = await W.ask({ answerSlots: 400n, reviewSlots: 400n });
   assert.ok((await W.sealedSeat(C, 0, H, 'A')).ok);
-  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on: false }, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) }), [W.rw(W.roll0)])], [H]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+  for (let t = 0; t < 20; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on: false, reuse: 0xffffffff }, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) }), [W.rw(W.roll0)])], [H]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
   await W.send([fc.ix('request_exit', {}, { key: H.publicKey, config: fc.config, clerk: fc.clerkPda(H.publicKey) })], [H]);
   const k = await fc.readClerk(H.publicKey);
   const c = await caseOf(C);
@@ -481,8 +493,31 @@ test('FF-38: one clerk key adds at most one entry to a provider\'s roll (on/off 
   const total = async () => Buffer.from((await fc.info(W.roll0)).data).readUInt32LE(16);
   const t0 = await total();
   for (let i = 0; i < 4; i++) for (const on of [false, true]) {
-    for (let t = 0; t < 30; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on }, { key: X.publicKey, config: fc.config, clerk: fc.clerkPda(X.publicKey) }), [W.rw(W.roll0)])], [X]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
+    for (let t = 0; t < 30; t++) { const r = await W.try([W.withRem(fc.ix('set_cap', { provider: 1, on, reuse: 0xffffffff }, { key: X.publicKey, config: fc.config, clerk: fc.clerkPda(X.publicKey) }), [W.rw(W.roll0)])], [X]); if (r.ok) break; await new Promise(r => setTimeout(r, 300)); }
   }
   const grew = (await total()) - t0;
   assert.ok(grew <= 1, `one key added ${grew} entries in 4 on/off cycles: ${Math.ceil(262144 / grew)} cycles fill a provider's whole roll (RollFull for every honest clerk), and the tombstones dilute every draw`);
+});
+
+test('FF-39: after a release reveals the salt, nobody can mint evidence that slashes the clerk (release needs the same gap as a post)', async () => {
+  const L = laneKeys.ff07;
+  const griefer = await W.newKey(3);
+  const C = await W.ask({ provider: L.p });
+  const H = await designee(C, 0, L.ks);
+  const secret = crypto.randomBytes(32);
+  const tk = await W.take(C, 0, H, secret);
+  await W.waitSlot(tk.slot + QUICK.TAKE_GAP + 4n);
+  // the clerk's call failed (no sealed answer it could use); it releases honestly
+  const rel = await W.release(C, 0, H, secret);
+  assert.ok(rel.ok, rel.code);
+  const take = await fc.decoded('Take', fc.pda('take', C.key, Buffer.from([0]), H.publicKey));
+  const releasedAt = BigInt(take.released_slot);
+  // the salt is public from here: a griefer calls a Grade A notary under it right away; the notary's after_slot is its lowest RPC
+  // reading, up to ~20 s (50 slots) stale, so it can sit below the release slot (here 1 slot: the smallest staleness that works)
+  const salt = Buffer.from(take.salt);
+  const g = await sealAs(C, salt, 'B', releasedAt - 1n);
+  const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
+  const pr = await W.proveReleased(C, 0, griefer, H.publicKey, g.sealed, g.response);
+  const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
+  assert.ok(!pr.ok && lost === 0n, `a receipt sealed after the release (stamped 1 slot early) slashed the honest clerk ${lost} lamports and banned it`);
 });
