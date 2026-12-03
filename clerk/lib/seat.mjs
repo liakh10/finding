@@ -37,9 +37,12 @@ export async function runSealedSeat(s, ctx) {
     }
     // action 'call': the salt hash goes on chain first (take_seat, salt v2): one commit per (case, seat, clerk), set before any call
     if (ctx.take && !journal.read(s.caseKey, s.seat).some(e => e.kind === 'taken')) {
-      try { J({ kind: 'taken', sig: await ctx.take(saltHash(s.salt)), salt_hash: hex(saltHash(s.salt)) }); }
+      try { const t = await ctx.take(saltHash(s.salt)); J({ kind: 'taken', sig: t?.sig ?? t, slot: t?.slot !== undefined ? String(t.slot) : null, salt_hash: hex(saltHash(s.salt)) }); }
       catch (e) { J({ kind: 'gave_up', why: `take_seat refused: ${scrub(e.message).slice(0, 160)}` }); return { state: 'gave_up', why: 'take_seat' }; }
     }
+    // FF-22: the call's after_slot (the notary's clock reading) must be at least take_gap slots after the take
+    const taken = journal.read(s.caseKey, s.seat).find(e => e.kind === 'taken');
+    if (taken?.slot && ctx.waitNotaryClock) await ctx.waitNotaryClock(s.notary, BigInt(taken.slot) + BigInt(ctx.takeGap ?? 64) + 1n);
     if (next.attempts >= MAX_CALLS) { J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors or unreadable answers` }); return { state: 'gave_up' }; }
     const call = next.attempts + 1;
     J({ kind: 'call', call, notary: s.notary, template: s.template.id, request_commit: hex(rc) });
@@ -87,6 +90,8 @@ async function postEntry(s, ctx, entry) {
   const canon = Buffer.from(entry.response_b64, 'base64');
   const answer = readAnswer(s.template, canon, s.nOptions);
   const p = await waitPosted({ base: s.notary, id: entry.id, ap, notaryKey: entry.notary_key, timeoutMs: ctx.postTimeoutMs ?? 240_000 });
+  // FF-23: the post lands at least post_gap slots after the call's after_slot
+  if (ctx.waitSlot && p.view.receipt?.after_slot !== undefined) await ctx.waitSlot(BigInt(p.view.receipt.after_slot) + BigInt(ctx.postGap ?? 128) + 1n);
   const receipt = Buffer.from(p.view.receipt_hex, 'hex');
   const proof = p.view.proof.path.map(h => Buffer.from(h, 'hex'));
   const sig = await ctx.post({ receipt, proof, response: canon, answer, view: p.view, batchLog: p.batchLog, notaryKey: entry.notary_key });

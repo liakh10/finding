@@ -59,9 +59,9 @@ try {
     out(r);
   } else if (cmd === 'register') {
     const providers = (opt('providers', '') || '').split(',').filter(Boolean);
-    const caps = providers.reduce((m, p) => { if (!PROVIDER_IDS[p]) throw new Error(`unknown provider ${p}`); return m | (1 << PROVIDER_IDS[p]); }, 0);
+    const ids = providers.map(p => { if (!PROVIDER_IDS[p]) throw new Error(`unknown provider ${p}`); return PROVIDER_IDS[p]; });
     const c = clerk({ healthPort: 0 });
-    out({ sig: await tx.register(c, { bond: opt('bond'), caps, region: Number(opt('region', 0)) }), clerk: c.me.toBase58(), caps });
+    out({ sigs: await tx.register(c, { bond: opt('bond'), providers: ids, owner: opt('owner', c.me.toBase58()), region: Number(opt('region', 0)) }), clerk: c.me.toBase58(), providers: ids });
   } else if (cmd === 'claim') {
     out({ sig: await tx.claim(clerk({ healthPort: 0 })) });
   } else if (cmd === 'run') {

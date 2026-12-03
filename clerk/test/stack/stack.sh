@@ -44,7 +44,7 @@ if lsof -nP -iTCP:$gwport -sTCP:LISTEN >/dev/null 2>&1; then echo "port $gwport 
 
 # Apostille: the pinned quick build when vendored, else Apostille's own target/quick (read-only copy into the run dir)
 so=${FOF_APOSTILLE_SO:-}
-[[ -z $so && -f $repo/vendor/apostille/quick/apostille.so ]] && so=$repo/vendor/apostille/quick/apostille.so
+[[ -z $so && -f $repo/vendor/apostille/apostille-quick.so ]] && so=$repo/vendor/apostille/apostille-quick.so
 [[ -z $so ]] && so=$ap/program/target/quick/apostille.so
 [[ -f $so ]] || { echo "no Apostille quick build ($so)"; rm -rf $lock; exit 1; }
 idl=${FOF_APOSTILLE_IDL:-}

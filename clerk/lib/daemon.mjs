@@ -20,6 +20,16 @@ import * as tx from './txs.mjs';
 const { PublicKey } = web3;
 const S_OPEN = 0, S_COMMITTING = 5, MODE_ATTESTED = 2;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** waits until the notary's clock (GET /healthz clock.slot) reaches `slot` */
+export async function waitNotaryClock(base, slot, timeoutMs = 300_000) {
+  const t0 = Date.now();
+  for (;;) {
+    const h = await fetch(base.replace(/\/$/, '') + '/healthz', { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null);
+    if (h?.clock?.slot && BigInt(h.clock.slot) >= BigInt(slot)) return;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`the notary clock did not reach slot ${slot}`);
+    await sleep(500);
+  }
+}
 
 export class Clerk {
   /**
@@ -27,7 +37,7 @@ export class Clerk {
    *           answerOpen (false: only seats drawn for this clerk, FF-07), claimEvery (slots), pollMs}
    */
   constructor(o) {
-    this.o = { pollMs: 2000, claimEverySlots: 9000, answerOpen: false, ...o };
+    this.o = { pollMs: 2000, claimEverySlots: 9000, answerOpen: false, takeGap: 64, postGap: 128, ...o };
     this.conn = new web3.Connection(o.rpc, { commitment: 'confirmed', wsEndpoint: o.wsRpc });
     this.fc = new FindingChain({ conn: this.conn, ...(o.findingIdl ? { idl: o.findingIdl } : {}) });
     this.ap = new ApostilleChain({ conn: this.conn, ...(o.apostilleIdl ? { idl: o.apostilleIdl } : {}) });
@@ -48,6 +58,7 @@ export class Clerk {
     this.loop = this.pollLoop();
     this.ticker = this.tickLoop();
   }
+  async waitSlot(slot) { for (;;) { if (BigInt(await this.conn.getSlot('confirmed')) >= BigInt(slot)) return; await sleep(300); } }
   async stop() { this.running = false; if (this.sub !== undefined) await this.conn.removeOnLogsListener(this.sub).catch(() => {}); this.health?.close(); await Promise.allSettled([this.loop, this.ticker]); }
   status() { return { clerk: this.me.toBase58(), notary: this.o.notary, providers: this.o.vault.providers(), ...this.stats, jobs: [...this.jobs.entries()].map(([k, v]) => ({ seat: k, state: v.state })) }; }
   fail(e) { this.stats.errors++; this.stats.last_error = scrub(e.message).slice(0, 300); this.log(`error: ${this.stats.last_error}`); }
@@ -124,8 +135,10 @@ export class Clerk {
       s.salt = seatSalt({ domain: this.domain, programId: this.fc.program, caseKey, seat, clerk: this.me, secret });
       const r = await runSealedSeat(s, {
         journal: this.journal, vault: this.o.vault, ap: this.ap, log: this.log,
-        take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes }),
-        post: async x => tx.postSealed(this, { caseKey, seat, secret, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
+        take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes, provider: L.st.provider, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
+        takeGap: this.o.takeGap, postGap: this.o.postGap,
+        waitNotaryClock: (base, slot) => waitNotaryClock(base, slot), waitSlot: slot => this.waitSlot(slot),
+        post: async x => tx.postSealed(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
       });
       job.state = r.state; job.result = r;
       if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); } else this.stats.gave_up++;

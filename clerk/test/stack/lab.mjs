@@ -77,7 +77,11 @@ export function labNotaryFile() {
 }
 
 // quick-build lab params: windows of a few slots so notaries activate at once and epochs fold early (Apostille's drill values)
-const LAB_PARAMS = { max_merge_slots: 600n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 3n, close_delay: 10n };
+const LAB_PARAMS = { max_merge_slots: 600n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 3n, close_delay: 10n, vouch_age: 2n };
+// FOF_LAB_GRADE=A (default): the lab key is registered on THIS LOCAL chain as a Grade A notary (a lab measurement and two lab witnesses
+// vouch for it), while the gateway still runs in Grade B mode (its receipts claim B, verify returns the registered grade). Only so the
+// finding program's FF-24 rule (only Grade A evidence slashes) can be drilled locally; never a statement about any real notary.
+const LAB_GRADE = (process.env.FOF_LAB_GRADE || 'A').toUpperCase() === 'B' ? 0 : 1;
 const LOG_SPACE_QUICK = 8 + 64 + 16 * 96 + 8 * 120;
 
 async function setup() {
@@ -97,25 +101,47 @@ async function setup() {
   const lab = labNotaryFile();
   let n = await decoded('Notary', notaryPda(lab.pub));
   let batchLog = n ? new PublicKey(n.batch_log) : null;
+  let labMeasurement = null;
   if (!n) {
     const log = Keypair.generate();
     const rent = await conn.getMinimumBalanceForRentExemption(LOG_SPACE_QUICK);
+    let digest = new Uint8Array(32), measurement = null;
+    if (LAB_GRADE === 1) {
+      digest = crypto.createHash('sha256').update('FOF-LAB-MEASUREMENT-1' + lab.pub).digest();
+      measurement = pda('measurement', digest);
+      if (!(await decoded('Measurement', measurement))) {
+        await send([ix('propose_measurement', { digest, platform: 1, source_commit: new Uint8Array(20), build_hash: new Uint8Array(32) }, { admin: admin.publicKey, config: CONFIG, measurement, system_program: SystemProgram.programId })], [admin]);
+        const m = await decoded('Measurement', measurement);
+        for (;;) { if (BigInt(await conn.getSlot('confirmed')) >= BigInt(m.active_after_slot)) break; await sleep(200); }
+        await send([ix('activate_measurement', {}, { measurement })], [ops]);
+      }
+      for (const [i, w] of [runKey('w1'), runKey('w2')].entries()) {
+        await fund(w, 5);
+        if (!(await decoded('Witness', pda('witness', w.publicKey)))) {
+          await send([ix('register_witness', { owner: w.publicKey, bond: BigInt(LAMPORTS_PER_SOL / 5) }, { key: w.publicKey, owner_account: w.publicKey, config: CONFIG, witness: pda('witness', w.publicKey), system_program: SystemProgram.programId })], [w]);
+          if (i === 0) await send([ix('set_genesis_witness', {}, { admin: admin.publicKey, config: CONFIG, witness: pda('witness', w.publicKey) })], [admin]);
+        }
+      }
+      const s0 = BigInt(await conn.getSlot('confirmed')); while (BigInt(await conn.getSlot('confirmed')) < s0 + 3n) await sleep(150);
+    }
     await send([
       SystemProgram.createAccount({ fromPubkey: admin.publicKey, newAccountPubkey: log.publicKey, lamports: rent, space: LOG_SPACE_QUICK, programId: PROGRAM }),
-      ix('propose_notary', { key: new PublicKey(lab.pub), grade: 0, measurement: new Uint8Array(32), quote_hash: new Uint8Array(32), ops_payer: ops.publicKey },
-        { admin: admin.publicKey, config: CONFIG, notary: notaryPda(lab.pub), batch_log: log.publicKey, measurement: null, system_program: SystemProgram.programId }),
+      ix('propose_notary', { key: new PublicKey(lab.pub), grade: LAB_GRADE, measurement: digest, quote_hash: new Uint8Array(32), ops_payer: ops.publicKey },
+        { admin: admin.publicKey, config: CONFIG, notary: notaryPda(lab.pub), batch_log: log.publicKey, measurement, system_program: SystemProgram.programId }),
     ], [admin, log]);
+    if (LAB_GRADE === 1) for (const w of [runKey('w1'), runKey('w2')]) await send([ix('vouch_notary', {}, { key: w.publicKey, config: CONFIG, witness: pda('witness', w.publicKey), notary: notaryPda(lab.pub) })], [w]);
+    labMeasurement = measurement;
     batchLog = log.publicKey;
     n = await decoded('Notary', notaryPda(lab.pub));
   }
   while (n.status === 0) {
     for (;;) { if (BigInt(await conn.getSlot('confirmed')) >= BigInt(n.activate_after_slot)) break; await sleep(200); }
-    await send([ix('activate_notary', {}, { config: CONFIG, notary: notaryPda(lab.pub), measurement: null })], [ops]);
+    await send([ix('activate_notary', {}, { config: CONFIG, notary: notaryPda(lab.pub), measurement: n.grade ? pda('measurement', n.measurement) : null })], [ops]);
     n = await decoded('Notary', notaryPda(lab.pub));
   }
-  const out = { rpc: RPC, apostille_program: PROGRAM.toBase58(), domain: b58encode(cfg.domain), notary: lab.pub, notary_key_file: lab.file, batch_log: batchLog.toBase58(), grade: 'B', epoch_batches: n.epoch_batches };
+  const out = { rpc: RPC, apostille_program: PROGRAM.toBase58(), domain: b58encode(cfg.domain), notary: lab.pub, notary_key_file: lab.file, batch_log: batchLog.toBase58(), grade_on_chain: n.grade ? 'A (lab registration, gateway runs Grade B)' : 'B', gateway_mode: 'B', epoch_batches: n.epoch_batches };
   fs.writeFileSync(path.join(run, 'lab.json'), JSON.stringify(out, null, 1));
-  say(`lab notary ${lab.pub} active (grade B), batch log ${batchLog.toBase58()}`);
+  say(`lab notary ${lab.pub} active (on-chain grade ${n.grade ? 'A, lab registration' : 'B'}; gateway Grade B mode), batch log ${batchLog.toBase58()}`);
 }
 
 const headMsg = (domain, notary, h) => Buffer.concat([Buffer.from('APOSTILLE-HEAD-2'), PROGRAM.toBuffer(), Buffer.from(domain), new PublicKey(notary).toBuffer(), u64le(BigInt(h.seq)), (() => { const b = Buffer.alloc(4); b.writeUInt32LE(h.size); return b; })(), Buffer.from(h.root, 'hex'), u64le(BigInt(h.first_after_slot)), u64le(BigInt(h.last_after_slot))]);
