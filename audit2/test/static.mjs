@@ -28,10 +28,10 @@ proved('A2-06', missing.length === cranks.length,
   'no shipped component (clerk daemon, watch, indexer, SDK, CLI, MCP, API) sends any crank the case lifecycle needs',
   `sent: ${[...sent.keys()].sort().join(', ')}; never sent: ${missing.join(', ')}`);
 const daemon = read('clerk/lib/daemon.mjs');
-const reacts = [...daemon.matchAll(/name === '([A-Za-z]+)'/g)].map(m => m[1]);
-proved('A2-06', reacts.length > 0 && reacts.every(x => x === 'SeatsAssigned' || x === 'AttestedClerkDrawn') && !/designated_slots|phase/.test(daemon.replace(/\/\/.*$/gm, '')),
-  'the clerk daemon starts a seat only from SeatsAssigned (phase 0 of assign): later phases (FF-07), the third attested clerk and the sealed-or-attested fallback are never picked up',
-  `events handled: ${[...new Set(reacts)].join(', ')}`);
+const attestedSkipped = /\(holder\.mode \?\? c\.mode\) === MODE_ATTESTED/.test(daemon) && !/third|needed === 3|n_commits < st\.needed/.test(daemon) && !/SEALED_OR_ATTESTED|sealed_or_attested|fallback = /.test(daemon.replace(/\/\/.*$/gm, ''));
+proved('A2-06', attestedSkipped,
+  'the clerk daemon now follows later sealed phases (9b2c928), but never an attested seat after phase 0 (later pairs, the third clerk after a split) nor the sealed-or-attested fallback from half the window',
+  'daemon: later-phase watch skips MODE_ATTESTED; no code path commits on a sealed-or-attested seat');
 
 /* A2-11, A2-13, A2-14, A2-15, A2-16: code facts in the program (working tree) */
 const lib = read('program/programs/finding/src/lib.rs');
@@ -58,8 +58,8 @@ proved('A2-15', /if c\.review_slots == 0 \{ F_FINAL \}/.test(fnBody('tally')) &&
 const seeds = fnBody('assign');
 proved('A2-14', /FOF-SEED-LATE", &seed0, case_key/.test(seeds) && /newest_hash/.test(fnBody('ask')),
   'the late seed sha256("FOF-SEED-LATE" ‖ seed0 ‖ case) is fully known at ask (seed0 = SlotHashes[0] then): whoever delays assign past 512 slots draws a seed known in advance');
-proved('A2-14', !/roll_pos|set_cap|roll_set/.test(pcp) && /k\.cheats == 0/.test(fnBody('take_seat')),
-  'a proven cheat (cheats > 0) or a clerk slashed under its bond floor stays in every roll (only the clerk itself can set_cap off); its draws are dead phases');
+proved('A2-14', /pub fn prune_clerk/.test(lib) && /roll_remove\(k, provider/.test(fnBody('prune_clerk')) && !/Signer/.test((lib.match(/pub struct PruneClerk[\s\S]*?\n}/) || [''])[0]),
+  'cheats and under-bonded clerks can now be pruned (prune_clerk, permissionless): fixed for liveness, but each prune is one more roll-total change anyone can time after the seed is public (A2-01)');
 const cc = fnBody('close_case');
 proved('A2-16', /ext::close\(&ctx\.accounts\.record, &payer\)/.test(cc),
   'close_case sends the Record\'s rent to the case payer, not to the Record\'s own payer (REC_PAYER), when they differ');

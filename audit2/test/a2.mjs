@@ -58,7 +58,7 @@ await send(admin, [await ap.m.initConfig([...DOMAIN]).accountsPartial({ admin: a
   await send(admin, [await ap.m.setParams({ ...P, closeDelay: new BN(5), maxMergeSlots: new BN(8), cosignWindow: new BN(15), epochBatches: 4, measurementDelay: new BN(3), notaryDelay: new BN(3), unbondSlots: new BN(3), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 64, batchSlots: new BN(1) }).accountsPartial({ admin: admin.publicKey, config: AK.config }).instruction()], 'ap params');
 }
 const wit = [await fresh(5), await fresh(5)];
-for (const w of wit) await send(w, [await ap.m.registerWitness(admin.publicKey, new BN(SOL / 10)).accountsPartial({ key: w.publicKey, config: AK.config, witness: AK.witness(w.publicKey) }).instruction()], 'witness');
+for (const w of wit) await send(w, [await ap.m.registerWitness(admin.publicKey, new BN(SOL / 10)).accountsPartial({ key: w.publicKey, ownerAccount: admin.publicKey, config: AK.config, witness: AK.witness(w.publicKey) }).instruction()], 'witness');
 await send(admin, [await ap.m.setGenesisWitness().accountsPartial({ admin: admin.publicKey, config: AK.config, witness: AK.witness(wit[0].publicKey) }).instruction()], 'genesis');
 const digest = H('audit2 measurement');
 await send(admin, [await ap.m.proposeMeasurement([...digest], 1, [...Buffer.alloc(20, 7)], [...H('image')]).accountsPartial({ admin: admin.publicKey, config: AK.config, measurement: AK.measurement(digest) }).instruction()], 'measure');
@@ -144,7 +144,8 @@ async function newCase(asker, bench, o = {}) {
   await send(asker, [await m.createRecord(new BN(n), raw.length, promptLen).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.config, record: K.record(asker.publicKey, n) }).instruction()], 'record');
   for (let i = 0; i < 3; i++) await send(asker, [await m.growRecord(new BN(n)).accountsPartial({ payer: asker.publicKey, record: K.record(asker.publicKey, n) }).instruction()], 'grow');
   for (let off = 0; off < raw.length; off += 900) await send(asker, [await m.writeRecord(new BN(n), off, raw.subarray(off, off + 900)).accountsPartial({ asker: asker.publicKey, record: K.record(asker.publicKey, n) }).instruction()], 'write');
-  await send(asker, [await m.ask(new BN(n), bench, 0, new BN(o.answer ?? 200), new BN(o.review ?? 0), o.callback ?? null).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.config, bench: K.bench(bench), record: K.record(asker.publicKey, n), case: caseKey, finding: K.finding(caseKey), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: null, slotHashes: K.slotHashes }).instruction()], 'ask');
+  await fof.prepare((ixs, label) => send(asker, ixs, label), asker.publicKey, n);
+  await send(asker, [await m.ask(new BN(n), bench, 0, new BN(o.answer ?? 200), new BN(o.review ?? 0), o.callback ?? null).accountsPartial({ payer: asker.publicKey, asker: asker.publicKey, config: K.config, bench: K.bench(bench), reviewBench: o.review ? K.bench(9) : null, record: K.record(asker.publicKey, n), case: caseKey, finding: K.finding(caseKey), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: null, slotHashes: K.slotHashes }).instruction()], 'ask');
   if (o.assign !== false) { await waitSlots(3); await assign(caseKey); }
   return caseKey;
 }
@@ -177,7 +178,7 @@ async function writeBuffer(caseKey, code, owner, pl) {
   for (let off = 0; off < pl.length; off += 850) await send(owner, [await m.writeAnswer(code, off, pl.subarray(off, off + 850)).accountsPartial({ owner: owner.publicKey, case: caseKey, buffer: K.answer(caseKey, code, owner.publicKey) }).instruction()], 'write answer');
 }
 async function post(caseKey, x, it) {
-  await waitUntil(it.after + 6);
+  await waitUntil(it.after + 18); // quick POST_GAP is 16
   await writeBuffer(caseKey, x.code, x.clerk, fof.payload(it.receipt, it.proof, it.resp));
   const c = await fof.fetch('case', caseKey);
   return send(x.clerk, [heapFrame, await m.postSealedAnswer(x.code, [...x.secret]).accountsPartial({
@@ -218,7 +219,8 @@ const takeIx = async (caseKey, code, k, h = H('x')) => m.takeSeat(code, [...h]).
 
 const asker = await fresh(200);
 
-const guard = async (name, fn) => { try { await fn(); } catch (e) { results.push({ kind: 'error', name, err: errText(e).slice(0, 800) }); log(`  SECTION ERROR ${name}: ${errText(e).slice(0, 800)}`); } };
+const ONLY = (process.env.A2_ONLY || '').split(',').filter(Boolean);
+const guard = async (name, fn) => { if (ONLY.length && !ONLY.includes(name)) return; try { await fn(); } catch (e) { results.push({ kind: 'error', name, err: errText(e).slice(0, 800) }); log(`  SECTION ERROR ${name}: ${errText(e).slice(0, 800)}`); } };
 
 /* ================= A2-01 + A2-02: the draw is steered after the seed is public; withheld sealed answers re-drawn across clerks ================= */
 section('A2-01 / A2-02: roll steering and cross-clerk redraws');
@@ -272,8 +274,8 @@ await guard('A2-03', async () => {
   const cs = await fof.fetch('case', ck);
   const slashed = BigInt(k1.bond.toString()) < BigInt(k0.bond.toString());
   const gain = (await lam(prover.publicKey)) - pb;
-  proved('A2-03', !slashed && k1.cheats === 0 && gain <= 0n,
-    'the receipt a hunter can get (no plaintext) never slashes: HEAD refuses it; the working tree only voids the vote, pays the prover nothing and keeps the bond',
+  proved('A2-03', k1.cheats === 0 && gain <= 0n,
+    'the receipt a hunter can get (no plaintext) is never a cheat: since FF-30 it voids the vote and moves miss_bps of the bond to the Review Fund, but the prover gets nothing (net loss): nobody is paid to send it',
     `prove ${r.ok ? 'accepted' : 'refused ' + ((r.err.match(/Error Code: (\w+)/) || [])[1] || '')}; seat status ${cs.seats[0].status}; bond ${k0.bond}→${k1.bond}; prover net ${gain} lamports`);
 });
 
@@ -301,6 +303,7 @@ await guard('A2-04', async () => {
   const c = await fof.fetch('case', ck);
   const [a, b] = c.seats[0].drawn.slice(0, 2).map(p => byKey.get(p.toBase58()));
   ok(a && b, 'attested pair drawn');
+  for (const k of [a, b]) { const kk = await fof.fetch('clerk', K.clerk(k.publicKey)); if (BigInt(kk.bond.toString()) < BigInt(SOL / 2)) await send(k, [await m.topUpBond(new BN(SOL / 2)).accountsPartial({ key: k.publicKey, clerk: K.clerk(k.publicKey) }).instruction()], 'top up'); }
   const rh = H('reasons'), na = H('na'), nb = H('nb');
   const commitIx = async (k, n) => m.commitAttested(0, [...F.attestedCommit(ck, 0, k.publicKey, 0, rh, n)]).accountsPartial({ key: k.publicKey, config: K.config, case: ck, clerk: K.clerk(k.publicKey) }).remainingAccounts(pageRem).instruction();
   await send(a, [await commitIx(a, na)], 'commit a');
@@ -366,7 +369,7 @@ await guard('A2-05', async () => {
 /* ================= A2-18: close_take frees a Full Court seat's Take while the review is open: the same clerk re-takes with a new salt ================= */
 section('A2-18: Full Court seat re-take after close_take');
 await guard('A2-18', async () => {
-  const ck = await newCase(asker, 1, { answer: 30, review: 400 });
+  const ck = await newCase(asker, 1, { answer: 150, review: 400 });
   const d = await designatedNow(ck, 0);
   const sx = await seal(ck, 0, byKey.get(d.who), ['A']);
   await post(ck, sx, sx.items[0]);
