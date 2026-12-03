@@ -109,6 +109,7 @@ fn idl_matches() {
     let cases: Vec<(&str, Instruction)> = vec![
         ("create_record", ix::create_record(&k, &k, 1, 10, 20)),
         ("write_record", ix::write_record(&k, 1, 0, &[1, 2])),
+        ("prepare_record", ix::prepare_record(&k, 1, 4096)),
         ("ask", ix::ask(&ix::Ask { payer: k, asker: k, nonce: 1, bench_id: 7, standard: 1, answer_slots: 1500, review_slots: 0, callback: None, holder_token: None, review_bench_id: None })),
         ("cite", ix::cite(&k)),
         ("finding_of", ix::finding_of(&k)),

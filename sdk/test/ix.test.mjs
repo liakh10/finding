@@ -31,7 +31,7 @@ t("PDA helpers agree with the IDL seeds", async () => {
 });
 
 t("state-a-case groups: create (+grow), record chunks, ask; every group fits a legacy transaction", async () => {
-  for (const record of ["", "x".repeat(8192), "\"\\\n".repeat(600)]) {
+  for (const record of ["", "x".repeat(8192), "\"\\\n".repeat(2000)]) {
     const text = { question: "Did it happen?", options: ["Yes", "No", "Undeterminable from the record"], record };
     const b = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 0 });
     const withReview = await sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000, review_bench_id: 8 });
@@ -41,7 +41,7 @@ t("state-a-case groups: create (+grow), record chunks, ask; every group fits a l
     assert.equal(b.groups.at(-1).at(-1).keys[names.indexOf("review_bench")].pubkey, sdk.programId(), "no review window: absent");
     await assert.rejects(sdk.stateCaseInstructions({ payer: K(3), text, bench: 7, standard: "clear", nonce: 5n, review_slots: 9000 }), /review bench/);
     const raw = sdk.encodeRecord(text).length;
-    assert.equal(b.groups.length, 1 + Math.ceil(raw / sdk.RECORD_CHUNK) + 1);
+    assert.equal(b.groups.length, 1 + Math.ceil(raw / sdk.RECORD_CHUNK) + b.prepare_calls + 1);
     assert.equal(b.groups[0].filter((i) => i.data.length === 8 + 8).length, Math.ceil(b.record_size / sdk.MAX_ACCOUNT_GROWTH) - 1, "grow_record count");
     for (const g of b.groups) {
       const m = sdk.compileMessage({ payer: K(3), instructions: g, blockhash: K(1) });
@@ -65,14 +65,18 @@ t("every instruction of the IDL builds from placeholder accounts and zero args",
   assert.equal(n, idl.instructions.length);
 });
 
-t("FZ-16: a record too costly for one ask is refused before anything is written", async () => {
+t("FZ-16: prepare_record spans follow the program's chunk rule (character boundaries) and appear before ask", async () => {
+  assert.deepEqual(sdk.prepareSpans(""), [[0, 0]]);
+  assert.deepEqual(sdk.prepareSpans("x".repeat(4096)), [[0, 4096]]);
+  assert.deepEqual(sdk.prepareSpans("x".repeat(4097)), [[0, 4096], [4096, 4097]]);
+  const e = "x" + "\u00e9".repeat(3000); // 1 + 6000 bytes: 4096 falls inside a 2-byte character
+  assert.deepEqual(sdk.prepareSpans(e), [[0, 4095], [4095, 6001]]);
   const q = { question: "Q?", options: ["Yes", "No"] };
-  const ok = await sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record: "x".repeat(8192) }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 });
-  assert.ok(ok.ask_cu_estimate < sdk.ASK_CU_LIMIT);
-  for (const record of ['"'.repeat(6000), "\n".repeat(6000), "\u00e9".repeat(4096)])
-    await assert.rejects(sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 }), /too long for one ask/);
-  // the measured table (fuzz/results/cu-ask.json, program e2436f6): the estimate never undercounts a case that ran out
-  assert.ok(sdk.estimateAskCU(16970, q) > 1_400_000);
-  assert.ok(sdk.estimateAskCU(8777, { ...q, record: "\u00e9".repeat(4096) }) > 1_400_000);
-  assert.ok(sdk.estimateAskCU(8778, { ...q, record: "x".repeat(8192) }) <= sdk.ASK_CU_LIMIT);
+  for (const record of ["", '"'.repeat(8000), "\u20ac".repeat(2700)]) {
+    const b = await sdk.stateCaseInstructions({ payer: K(3), text: { ...q, record }, bench: 7, standard: "clear", nonce: 1n, review_slots: 0 });
+    const names = b.groups.map((g) => sdk.FINDING_IDL.instructions.find((d) => g.some((i) => i.programId === sdk.programId() && d.discriminator.every((x, j) => i.data[j] === x)))?.name);
+    assert.equal(names.at(-1), "ask");
+    assert.equal(names.filter((n) => n === "prepare_record").length, b.prepare_calls);
+    assert.equal(names.indexOf("prepare_record"), names.lastIndexOf("write_record") + 1);
+  }
 });

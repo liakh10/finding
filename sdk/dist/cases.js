@@ -11,24 +11,28 @@ import { utf8, toBase64, fromBase64 } from "./apostille/bytes.js";
 import { assemblePrompt, encodeRecord, jsonEscape, validateCaseText } from "./bytes.js";
 import { caseFees, reviewDeposit, STANDARD } from "./tally.js";
 import { compileMessage, serializeTransaction, latestBlockhash, parseTransaction, sameInstructions, setComputeUnitLimit, verifySignatures, sendAndConfirm, simulate } from "./tx.js";
-export const REC_HEAD = 156;
+export const REC_HEAD = 168; // Record layout v2 FOFREC02 (program 27868d7)
 export const MAX_ACCOUNT_GROWTH = 10_240;
 /** bytes of record data per write_record transaction (fits the 1,232-byte packet with one signer) */
 export const RECORD_CHUNK = 900;
-export const ASK_COMPUTE_UNITS = 1_400_000;
-/**
- * FZ-16 (measured on chain, program e2436f6): `ask` writes and hashes the escaped prompt inside one instruction; its cost is about
- * 20k + 156 CU per escaped prompt byte + 12 per non-ASCII record byte. Until the program splits that work, a case whose estimate is
- * above ASK_CU_LIMIT cannot be asked, so the SDK refuses to write its Record (the rent would wait for close_record).
- */
-export const ASK_CU_LIMIT = 1_395_000;
-export function estimateAskCU(escapedPromptLen, text) {
-    const raw = utf8(text.record ?? "");
-    let nonAscii = 0;
-    for (const b of raw)
-        if (b >= 0x80)
-            nonAscii++;
-    return 20_000 + 156 * escapedPromptLen + 12 * nonAscii;
+export const ASK_COMPUTE_UNITS = 400_000;
+/** record-text bytes escaped per `prepare_record` call (FZ-16: the prompt is written in chunks before `ask`) */
+export const PREPARE_CHUNK = 4096;
+export const PREPARE_COMPUTE_UNITS = 1_400_000;
+/** The record-text spans `prepare_record` walks: [cur, end) per call, `end` moved back to a UTF-8 character boundary (program rule). */
+export function prepareSpans(recordText, maxBytes = PREPARE_CHUNK) {
+    const t = utf8(recordText);
+    const out = [];
+    let cur = 0;
+    for (;;) {
+        let end = Math.min(cur + maxBytes, t.length);
+        while (end < t.length && end > cur && (t[end] & 0xc0) === 0x80)
+            end--;
+        out.push([cur, end]);
+        if (end === t.length)
+            return out;
+        cur = end;
+    }
 }
 export const poolAddress = (kind, p) => findProgramAddress([utf8("pool"), Uint8Array.of(kind)], p ? toAddress(p) : idlProgramId());
 export const POOL_REVIEW_FUND = 1;
@@ -47,9 +51,6 @@ export async function stateCaseInstructions(a) {
     const [finding] = await findingAddress(c, programId);
     const raw = encodeRecord(a.text);
     const promptLen = jsonEscape(assemblePrompt(c, a.text)).length;
-    const askCu = estimateAskCU(promptLen, a.text);
-    if (askCu > ASK_CU_LIMIT && !a.allow_over_budget)
-        throw new Error(`this record is too long for one ask today (about ${askCu.toLocaleString("en")} compute units of ${ASK_CU_LIMIT.toLocaleString("en")}): shorten it, or use fewer newlines, quotes and non-ASCII characters (each counts more)`);
     const full = REC_HEAD + raw.length + promptLen;
     const groups = [];
     const first = [await buildIx("create_record", { programId, accounts: { payer, asker, record }, args: { nonce, raw_len: raw.length, prompt_len: promptLen } })];
@@ -58,6 +59,10 @@ export async function stateCaseInstructions(a) {
     groups.push(first);
     for (let off = 0; off < raw.length; off += RECORD_CHUNK)
         groups.push([await buildIx("write_record", { programId, accounts: { asker, record }, args: { nonce, offset: off, bytes: raw.subarray(off, off + RECORD_CHUNK) } })]);
+    // FZ-16: the escaped prompt is written in chunks before ask (anyone may send these; the fee payer does here)
+    const spans = prepareSpans(a.text.record ?? "", PREPARE_CHUNK);
+    for (let i = 0; i < spans.length; i++)
+        groups.push([setComputeUnitLimit(PREPARE_COMPUTE_UNITS), await buildIx("prepare_record", { programId, accounts: { record }, args: { nonce, max_bytes: PREPARE_CHUNK } })]);
     const [reviewFund] = await poolAddress(POOL_REVIEW_FUND, programId);
     const [treasury] = await poolAddress(POOL_TREASURY, programId);
     const standard = typeof a.standard === "number" ? a.standard : STANDARD[a.standard];
@@ -72,7 +77,7 @@ export async function stateCaseInstructions(a) {
         args: { nonce, bench_id: a.bench, standard, answer_slots: BigInt(a.answer_slots ?? 1500), review_slots: reviewSlots, callback },
     });
     groups.push([setComputeUnitLimit(ASK_COMPUTE_UNITS), ask]);
-    return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, ask_cu_estimate: askCu, groups };
+    return { case: c, record, finding, asker, payer, nonce, raw_len: raw.length, prompt_len: promptLen, record_size: full, prepare_calls: spans.length, groups };
 }
 /** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
 export function newNonce() {
@@ -118,7 +123,7 @@ export async function stateCaseTxs(a) {
         payer: built.payer,
         asker: built.asker,
         nonce: built.nonce.toString(),
-        ask_cu_estimate: built.ask_cu_estimate,
+        prepare_calls: built.prepare_calls,
         quote: {
             seat_fees: q.fees.seat_fees.toString(),
             court_fee: q.fees.court_fee.toString(),

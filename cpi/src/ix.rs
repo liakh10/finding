@@ -1,4 +1,4 @@
-//! Instruction builders for the CPIs a consumer makes: `create_record`, `write_record`, `ask`, `cite`, `finding_of`. Discriminators
+//! Instruction builders for the CPIs a consumer makes: `create_record`, `write_record`, `prepare_record`, `ask`, `cite`, `finding_of`. Discriminators
 //! are Anchor's (`sha256("global:<name>")[0..8]`); account order and argument encoding follow the committed IDL
 //! (`program/idl/finding.json`), which `tests::idl_matches` checks byte for byte.
 
@@ -11,6 +11,7 @@ use crate::{case_address, finding_address, ID};
 
 pub const CREATE_RECORD: [u8; 8] = [116, 124, 63, 58, 126, 204, 178, 10];
 pub const WRITE_RECORD: [u8; 8] = [93, 157, 43, 93, 131, 228, 111, 131];
+pub const PREPARE_RECORD: [u8; 8] = [183, 88, 202, 27, 27, 175, 183, 173];
 pub const ASK: [u8; 8] = [97, 30, 35, 43, 106, 251, 150, 185];
 pub const CITE: [u8; 8] = [249, 73, 244, 3, 189, 107, 112, 146];
 pub const FINDING_OF: [u8; 8] = [147, 98, 14, 150, 188, 96, 73, 15];
@@ -68,6 +69,15 @@ pub fn write_record(asker: &Pubkey, nonce: u64, offset: u32, bytes: &[u8]) -> In
     a.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     a.extend_from_slice(bytes);
     raw(WRITE_RECORD, vec![AccountMeta::new_readonly(*asker, true), AccountMeta::new(record_address(asker, nonce).0, false)], &a)
+}
+
+/// `prepare_record(nonce, max_bytes)`: escapes up to `max_bytes` of record text into the prompt (FZ-16); anyone sends it, repeatedly,
+/// until the Record is prepared; then `ask`.
+pub fn prepare_record(asker: &Pubkey, nonce: u64, max_bytes: u32) -> Instruction {
+    let mut a = Vec::with_capacity(12);
+    a.extend_from_slice(&nonce.to_le_bytes());
+    a.extend_from_slice(&max_bytes.to_le_bytes());
+    raw(PREPARE_RECORD, vec![AccountMeta::new(record_address(asker, nonce).0, false)], &a)
 }
 
 /// A callback the finding program CPIs after the tally (signed by its `["callback"]` PDA).

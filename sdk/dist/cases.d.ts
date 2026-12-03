@@ -9,18 +9,16 @@ import { type AddressLike } from "./apostille/base58.js";
 import { type CaseText } from "./bytes.js";
 import { type Standard } from "./tally.js";
 import type { Rpc } from "./apostille/chain.js";
-export declare const REC_HEAD = 156;
+export declare const REC_HEAD = 168;
 export declare const MAX_ACCOUNT_GROWTH = 10240;
 /** bytes of record data per write_record transaction (fits the 1,232-byte packet with one signer) */
 export declare const RECORD_CHUNK = 900;
-export declare const ASK_COMPUTE_UNITS = 1400000;
-/**
- * FZ-16 (measured on chain, program e2436f6): `ask` writes and hashes the escaped prompt inside one instruction; its cost is about
- * 20k + 156 CU per escaped prompt byte + 12 per non-ASCII record byte. Until the program splits that work, a case whose estimate is
- * above ASK_CU_LIMIT cannot be asked, so the SDK refuses to write its Record (the rent would wait for close_record).
- */
-export declare const ASK_CU_LIMIT = 1395000;
-export declare function estimateAskCU(escapedPromptLen: number, text: CaseText): number;
+export declare const ASK_COMPUTE_UNITS = 400000;
+/** record-text bytes escaped per `prepare_record` call (FZ-16: the prompt is written in chunks before `ask`) */
+export declare const PREPARE_CHUNK = 4096;
+export declare const PREPARE_COMPUTE_UNITS = 1400000;
+/** The record-text spans `prepare_record` walks: [cur, end) per call, `end` moved back to a UTF-8 character boundary (program rule). */
+export declare function prepareSpans(recordText: string, maxBytes?: number): [number, number][];
 export declare const poolAddress: (kind: 1 | 2, p?: AddressLike) => Promise<[string, number]>;
 export declare const POOL_REVIEW_FUND: 1;
 export declare const POOL_TREASURY: 2;
@@ -44,8 +42,6 @@ export interface StateCaseInput {
     fee_token_account?: AddressLike | null;
     /** the bench's review bench id (Bench.review_bench); required when review_slots > 0 (FF-32). stateCaseTxs reads it. */
     review_bench_id?: number | null;
-    /** build even when the ask compute estimate is over ASK_CU_LIMIT (tests only) */
-    allow_over_budget?: boolean;
     programId?: AddressLike;
 }
 /** The Record and ask instructions, grouped per transaction, in order. Pure: no RPC. */
@@ -61,7 +57,7 @@ export declare function stateCaseInstructions(a: StateCaseInput & {
     raw_len: number;
     prompt_len: number;
     record_size: number;
-    ask_cu_estimate: number;
+    prepare_calls: number;
     groups: Instruction[][];
 }>;
 /** A fresh nonce: random 48 bits (cases are PDAs of (asker, nonce); a collision only fails `create_record`). */
@@ -98,7 +94,7 @@ export declare function stateCaseTxs(a: StateCaseInput & {
     payer: string;
     asker: string;
     nonce: string;
-    ask_cu_estimate: number;
+    prepare_calls: number;
     quote: {
         seat_fees: string;
         court_fee: string;

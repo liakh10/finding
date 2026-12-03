@@ -22,7 +22,7 @@ t("state_case prepares, or signs and sends with a local keypair", async () => {
   const call = async (b) => (await handlePayload({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "state_case", arguments: args } }, b)).result;
   const prep = await call(await localBackend(source, { wallet: k.publicKey }, { FINDING_RPC: RPC }));
   assert.equal(prep.isError, false, prep.content[0].text);
-  assert.match(prep.content[0].text, /prepared: sign and send 3 transaction/);
+  assert.match(prep.content[0].text, /prepared: sign and send 4 transaction/);
   const dir = process.env.FINDING_DEVX_SCRATCH || "/Users/artem/Desktop/sol/scratchpad/finding-devx";
   const file = path.join(dir, `mcp-asker-${process.pid}.json`);
   const seed = await sdk.sha256(new TextEncoder().encode("finding devx local key: mcp asker"));
@@ -31,7 +31,7 @@ t("state_case prepares, or signs and sends with a local keypair", async () => {
     const sent = await call(await localBackend(source, { wallet: k.publicKey, keypair: file, rpc: RPC }, { FINDING_RPC: RPC }));
     assert.equal(sent.isError, false, sent.content[0].text);
     assert.match(sent.content[0].text, /^Case stated: /);
-    assert.equal(sent.structuredContent.signatures.length, 3);
+    assert.equal(sent.structuredContent.signatures.length, 4);
     assert.ok(await sdk.readAs(rpc, "Case", sent.structuredContent.case));
     assert.ok(!sent.content[0].text.includes(String(seed[0]) + "," + String(seed[1])));
   } finally {

@@ -30,8 +30,6 @@ reads the option from the answer bytes, and writes the Finding.
 - One question that the record can settle. Options are short labels (at most 32 bytes each); the models answer with a letter.
 - Add an option such as "Undeterminable from the record" so a model is never forced to guess.
 - Put the evidence in the record: the text the models may use. No personal data: questions and records are public on chain.
-- Keep the record lean: newlines, quotes and non-ASCII characters cost more to state on chain, and a long record full of them may not
-  fit one `ask`. The tools refuse such a record before anything is written; shorten it and try again.
 - Standards: `balance` (more than half of the bench), `clear` (at least two thirds), `beyond` (every seat). A seat that does not answer
   counts against every option.
 - The payer pays the bench's seat fees plus a court fee (none for holders of 1,000,000 $FACT) and a finding bond that comes back unless
