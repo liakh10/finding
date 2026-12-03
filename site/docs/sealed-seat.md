@@ -44,6 +44,12 @@ where `json_escape` is the canonical JSON string escaping, byte for byte. Templa
 
 The escaped prompt is written into the Record by `prepare_record` before `ask` (see [Cases and standards](cases.md)), so every seat's request is rebuilt from bytes already on chain.
 
+## The draw, fixed on chain
+
+Nobody picks the clerk for a seat, and nobody can pick again. `assign` draws each seat's clerk from its provider's roll and **stores the designation in the case**. The draw uses the hash of a slot after `ask` and after the roll's last change, so joining or leaving a roll cannot steer a draw that is already due, and a clerk can change its rolls at most once every 750 slots.
+
+A draw holds for a phase of 750 slots. If the seat has no answer when the phase ends, anyone may call `redesignate`, which draws the next clerk the same way and stores it. The clerk software runs these steps (and the tally, the callback and the close) in its crank mode; whoever runs one is paid a small crank fee from the case.
+
 ## Take the seat, then call
 
 A seat's salt is known only to its clerk, and the clerk commits to it on chain before it calls the model:
@@ -54,7 +60,9 @@ take_seat(seat, sha256(salt))                      before any call; one take per
 request_commit = sha256("APOSTILLE-REQ-1" || salt || canonical_request)
 ```
 
-Nobody else can seal a receipt under that seat's request commit, and every call that clerk makes for the seat lands under the one commit in Apostille's public log. The call comes at least 64 slots after the take and is never streamed; the post comes at least 128 slots after the call.
+Nobody else can seal a receipt under that seat's request commit, and every call that clerk makes for the seat lands under the one commit in Apostille's public log. The call comes at least 64 slots after the take and is never streamed; the post comes at least 128 slots after the call. The clerk makes **one** call per seat: after a sealed answer, readable or not, it never calls again.
+
+**A take is a commitment.** Taking a seat locks the clerk's bond until the case closes, and the take stays on chain until then. A clerk that takes a seat and posts nothing loses a tenth of its bond to the Review Fund when the next phase is drawn, but never before 792 slots after its take, enough for an honest call and post. No take is accepted in the last 792 slots of the answer window.
 
 ## What `post_sealed_answer` checks
 
@@ -76,10 +84,10 @@ Anyone may show a second receipt under a seat's request commit with `prove_cherr
 | the evidence shows | outcome |
 |---|---|
 | Grade A or higher, and its bytes state another letter (or the call was streamed) | **cherry pick**: the seat is void, its fee goes back, the clerk is slashed half of its bond (half of the slash to the prover, capped at 1 SOL, the rest to the Review Fund) and is barred from every seat |
-| anything else: the same letter, no bytes, or a lower grade than A | **redraw**: the seat is void and its fee goes back; no cheat is proven, but the clerk loses 10% of its bond to the Review Fund, so a second call is never free |
+| anything else: the same letter, no bytes, or a lower grade than A | **redraw**: the seat is void and its fee goes back; no cheat is proven, but the clerk loses 10% of its bond, half to the prover and half to the Review Fund, so a second call is never free and hunting one pays |
 
 A seat sealed by a notary that Apostille later faults is voided the same way, with no cost to the clerk.
 
 ## Attested seats
 
-When a bench allows it and no notary is reachable, two bonded clerks answer each seat by calling the provider directly, commit to their answers, then reveal. Matching reveals vote; a missing reveal or one that does not open its commit costs that clerk part of its bond. Attested seats are labelled on every page and the Finding's grade says so.
+When a bench allows it and no notary is reachable, two bonded clerks drawn on chain answer each seat by calling the provider directly, commit to their answers, then reveal. A commit locks the clerk's bond until its reveal is settled. Matching reveals vote; a split draws a third clerk; a missing reveal or one that does not open its commit costs that clerk a tenth of its bond. Attested seats are labelled on every page and the Finding's grade says so.

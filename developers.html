@@ -59,11 +59,11 @@
     <p>A case is stated in three steps: write the record, prepare the prompt, ask. The Record lives at <code>["record", asker, nonce]</code>, the Case at <code>["case", asker, nonce]</code>, its Finding at <code>["finding", case]</code>.</p>
     <pre><code>create_record(nonce, raw_len, prompt_len)      accounts: payer, asker, config, record
 write_record(nonce, offset, bytes)             the question, options and record, in chunks
-prepare_record(nonce, max_bytes)               anyone; repeat until the Record is ready (4,096 per call)
+prepare_record(nonce, max_bytes)               signed by the asker; repeat until ready (4,096 per call)
 ask(nonce, bench_id, standard, answer_slots, review_slots, callback)
   accounts: payer, asker, config, bench, review_bench, record, case, finding,
             review_fund, treasury, holder_token, slot_hashes, system_program</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
-    <p><code>prepare_record</code> checks the text rules and writes the escaped prompt into the Record, so no single transaction has to process a large record. <code>ask</code> only locks a ready Record: it escrows the seat fees, the court fee, the crank reserve and the finding bond, and creates the Case and its Finding. From here the crank assigns the seats, clerks answer, and anyone runs <code>tally</code>. The <code>finding-cpi</code> crate has every instruction for Anchor and for native programs, <code>prepare_record</code> included.</p>
+    <p><code>prepare_record</code> checks the text rules and writes the escaped prompt into the Record, so no single transaction has to process a large record. A program that asks signs <code>write_record</code>, <code>prepare_record</code> and <code>ask</code> with its asker PDA. <code>ask</code> only locks a ready Record: it escrows the seat fees, the court fee, the crank reserve and the finding bond, creates the Case and its Finding, and fixes the case's windows and crank fee for its whole life. From here the crank assigns the seats, clerks answer, and anyone runs <code>tally</code>. The <code>finding-cpi</code> crate has every instruction for Anchor and for native programs, <code>prepare_record</code> included.</p>
     <ul>
       <li>Limits, in bytes: question 1 to 1,024, each option 1 to 32, record 0 to 8,192. No <code>&lt;&lt;&lt;</code> or <code>&gt;&gt;&gt;</code> in any of them.</li>
       <li>Standards: <code>0</code> balance, <code>1</code> clear, <code>2</code> beyond. They are measured against the whole bench.</li>
@@ -94,7 +94,11 @@ ask(nonce, bench_id, standard, answer_slots, review_slots, callback)
     <blockquote>A provisional finding can still be overturned. If your program moves money, wait for final, or accept the review window on purpose. Never act on status 0.</blockquote>
 
     <h2 id="callback">Callback</h2>
-    <p>Name a callback in <code>ask</code> and the crank calls your program's <code>on_finding(case, option, status)</code> once, after the tally. The signer is the finding program's <code>["callback"]</code> authority, followed by the Finding, the Case and up to three accounts you named. Check the signer, and read the Finding exactly as a raw read would: the callback fires on the provisional finding.</p>
+    <p>Name a callback in <code>ask</code> and the crank calls your program's <code>on_finding(case, option, status)</code> once, after the tally. The accounts are the case's own callback authority, the PDA <code>["callback", case]</code> of the finding program (signer), then the Finding, the Case and up to three accounts you named.</p>
+    <ul>
+      <li>Derive <code>["callback", case]</code> from <strong>your</strong> case and the finding program id, and require that it signed. An authority of another case is another case's callback.</li>
+      <li>Read the Finding exactly as a raw read would: the callback fires on the provisional finding, so check the status you need.</li>
+    </ul>
 
     <h2 id="sdk">SDK and CLI</h2>
     <p>The SDK (<code>sdk/</code> in <a href="https://github.com/liakh10/finding">github.com/liakh10/finding</a>; <code>npm i github:liakh10/finding</code>, then import <code>finding/sdk/dist/index.js</code>) builds every transaction (stating a case is create, write, prepare, ask, in that order), derives every address, decodes findings and re-verifies a finding offline from its receipts. The CLI wraps it:</p>

@@ -21,15 +21,19 @@ export ANTHROPIC_API_KEY=...          # any provider you serve
 node bin/clerk.mjs keygen             # makes the clerk key, prints the public key only
 node bin/clerk.mjs doctor             # checks the RPC, the notary and your provider keys
 node bin/clerk.mjs register --bond 100000000 --providers anthropic
-node bin/clerk.mjs run
-node bin/clerk.mjs claim              # moves earned seat fees to the owner</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
-        <p class="mute">The bond is in lamports: at least 0.1 SOL for sealed seats, 0.5 SOL for attested ones. It comes back after an exit delay, so a cheat found late can still be proven. A proven cherry pick costs half of it and bars the clerk; a second sealed answer shown for a seat, or a missed reveal in attested mode, costs a tenth. Honest disagreement is never a cheat.</p>
+node bin/clerk.mjs run                # answer seats; run --crank also moves cases along
+node bin/clerk.mjs claim              # moves earned seat fees to the owner
+node bin/clerk.mjs top-up --amount 50000000   # add to the bond</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+        <p class="mute">The bond is in lamports: at least 0.1 SOL for sealed seats, 0.5 SOL for attested ones. The owner that receives the bond and the earnings must be a wallet. The bond comes back after an exit delay, so a cheat found late can still be proven. A proven cherry pick costs half of it and bars the clerk; a second sealed answer shown for a seat, a taken seat left silent, or a missed reveal in attested mode costs a tenth. Top it up any time to stay above the minimum. Honest disagreement is never a cheat.</p>
+        <h3 style="font:300 24px/1.2 var(--display);margin:26px 0 10px">The crank</h3>
+        <p>Cases move by permissionless steps: assign, redesignate, settle, tally, callback, the review tally and the close. <code>node bin/clerk.mjs crank</code> runs only those, with no provider key, and is paid the crank fee each case escrowed for them; <code>run --crank</code> does both jobs in one process. It simulates every step before sending it, sends each due step once and stops at a daily fee limit you set.</p>
       </div>
       <div>
         <ol class="trust" style="grid-template-columns:minmax(0,1fr)">
-          <li><b>Drawn, not chosen</b>Each seat's clerk is drawn from the provider's roll with a slot hash fixed after the case is asked. Each drawn clerk has 750 slots to take the seat; then the draw moves to the next.</li>
+          <li><b>Drawn on chain, not chosen</b>Each seat's clerk is drawn from the provider's roll with a slot hash after the case is asked and after the roll last changed, and the draw is stored in the case. Each drawn clerk has a phase of 750 slots; then anyone can draw the next. Change your providers at most once every 750 slots.</li>
           <li><b>Paid per sealed answer</b>The seat fee goes to whoever posts the counted answer. The fee table is public per template; drop a template that does not pay your model bill.</li>
-          <li><b>One call per seat</b>The clerk takes the seat on chain, then calls once and posts that answer. Every call lands under one request commit: a second sealed answer voids the seat, and one with another letter is a cherry pick.</li>
+          <li><b>Taking is a promise</b>Taking a seat locks your bond until the case closes. Post the answer: a taken seat left silent costs a tenth of the bond when the next clerk is drawn. Takes close in the last 792 slots of the window.</li>
+          <li><b>One call per seat</b>The clerk calls once and posts that answer, readable or not. Every call lands under one request commit: a second sealed answer voids the seat, and one with another letter is a cherry pick.</li>
         </ol>
       </div>
     </div>

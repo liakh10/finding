@@ -17,7 +17,7 @@ The deposit is the Full Court's seat fees, a stake of the larger of 0.05 SOL and
 |---|---|
 | finds a different option | the original finding is **overturned** and the Full Court's finding is final. The reviewer gets the stake and any unused court fees back, plus the court fees that were spent and a reward. |
 | finds the same option | the finding stands and is final. Half the stake is shared by the bench's clerks that voted (they were right), the other half goes to the Review Fund; the Full Court's seat fees paid its clerks. |
-| writes no finding | it is not an overturn: the bench's finding stands and is final, and the stake comes back to the reviewer. |
+| writes no finding | it is not an overturn: the bench's finding stands and is final. Half the stake goes to the Review Fund and the rest of the deposit comes back to the reviewer. |
 
 Every outcome is final at once.
 
@@ -31,4 +31,4 @@ The reward is capped: at most 2% of the Review Fund's free balance, at most twen
 
 ## Honest disagreement is never a cheat
 
-Only provable acts cost a clerk part of its bond: a cherry-picked seat (half), a second sealed answer shown for its seat (a tenth, with no cheat recorded), and in attested mode a missing reveal or a reveal that does not open its commit (a tenth). A model that answers differently from the Full Court has not cheated; the receipt shows exactly what it said.
+Only provable acts cost a clerk part of its bond: a cherry-picked seat (half), a second sealed answer shown for its seat (a tenth, with no cheat recorded), a taken seat left without an answer (a tenth), and in attested mode a missing reveal or a reveal that does not open its commit (a tenth). When a review upholds a finding, a voting clerk whose account has since closed forfeits its share of the stake to the Review Fund. A model that answers differently from the Full Court has not cheated; the receipt shows exactly what it said.

@@ -394,4 +394,16 @@ test('docs: the pages state the current steps and rules (write, prepare, ask; by
   for (const w of ['finding bond', 'review bench', 'from the finding bond first']) assert.ok(review.includes(w), `review: ${w}`);
   for (const w of ['prepare_record(nonce, max_bytes)', 'review_bench', 'finding verify', '1,500 to 216,000']) assert.ok(dev.includes(w), `developers: ${w}`);
   for (const p of [cases, seat, review, dev, read('clerks.html'), read('index.html')]) assert.doesNotMatch(p, /first 300 slots|300 to 216,000|--verify|finding ask case\.json/);
+  // audit2 (program 893ac1b + 5fe084d): draws stored on chain, takes are commitments, per-case callback authority, case parameters
+  const clerks = read('clerks.html'), fees = read('docs/fees.html'), threat = read('docs/threat-model.html');
+  for (const w of ['Fixed at ask', 'The asker signs it']) assert.ok(cases.includes(w), `cases: ${w}`);
+  for (const w of ['redesignate', 'A take is a commitment', '792 slots', 'half to the prover', 'one</strong> call per seat']) assert.ok(seat.includes(w), `sealed-seat: ${w}`);
+  assert.ok(review.includes('Half the stake goes to the Review Fund'));
+  assert.ok(fees.includes('exit delay') && fees.includes('fixed in the case at ask'));
+  const has = (html, w) => html.includes(w) || html.includes(w.replace(/"/g, '&quot;'));
+  for (const w of ['stays silent', 'once every 750 slots', '["callback", case]', 'only a wallet']) assert.ok(has(threat, w), `threat: ${w}`);
+  for (const w of ['["callback", case]', 'signed by the asker', 'asker PDA']) assert.ok(dev.includes(w), `developers: ${w}`);
+  for (const w of ['clerk.mjs crank', 'top-up --amount', 'Taking is a promise', 'must be a wallet']) assert.ok(clerks.includes(w), `clerks: ${w}`);
+  assert.doesNotMatch(seat, /nothing to the prover/);
+  assert.doesNotMatch(dev, /\["callback"\]</);
 });

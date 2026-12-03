@@ -33,7 +33,7 @@ function price(d) {
     + (bond ? `<span>Finding bond, back at close unless overturned</span><span>${esc(sol(bond, 4))} SOL</span>` : '')
     + `<span>Crank reserve for assign and tally</span><span>${esc(sol(crank, 5))} SOL</span>`
     + `<span class="tot">You send with ask</span><span class="tot">${esc(sol(fees + court + bond + crank, 5))} SOL</span>`
-    + `<span class="mute" style="grid-column:1/-1;font-size:12px">At launch parameters; the program's Config holds the live ones. ${bond ? 'The finding bond is the largest of 0.01 SOL, the seat fees and the Full Court\'s seat fees, so an overturn is paid from the case itself. ' : ''}Unanswered seats refund their fee. Rent for the record and the case comes back when the case is closed after it is final.</span>`;
+    + `<span class="mute" style="grid-column:1/-1;font-size:12px">At launch parameters; the program's Config holds the live ones. ${bond ? 'The finding bond is the largest of 0.01 SOL, the seat fees and the Full Court\'s seat fees, so an overturn is paid from the case itself. ' : ''}Unanswered seats refund their fee. The crank fee and the windows are fixed in the case at ask. Rent for the record and the case comes back when the case is closed, after it is final and the clerks' exit delay has passed.</span>`;
 }
 
 function outputs(d) {

@@ -21,6 +21,11 @@ The audit keeps every item with its severity, owner and proving test on the [rep
 | A provider changes its API shape | seats fail to verify | templates are versioned and retired with notice; vectors per template; clerks drop the capability |
 | A seat fee below the model bill | no clerk answers | a public fee table, parameters, a house clerk with a cap; unanswered seats refund |
 | Spam cases or spam reviews | load | fees escrowed up front; the review stake; per-asker rate parameters |
+| A clerk takes seats and stays silent | a stalled bench | a take locks the bond; after an honest window the next phase is drawn and the silent taker loses a tenth of its bond |
+| Grinding the draw by joining or leaving a roll | a chosen clerk | the designation is stored at `assign` from a slot hash after the roll's last change; a clerk changes its rolls at most once every 750 slots |
+| Parameters changed while a case runs | rules moved under a case | the crank fee, the phase length and the reveal window are fixed in the case at `ask` |
+| A callback that claims to come from another case | a consumer acting on the wrong finding | each case has its own callback authority `["callback", case]`; consumers check it is their case's |
+| A clerk owner that is a program | bond or earnings stuck or redirected | `register_clerk` accepts only a wallet as the owner |
 | Sybil clerks to win assignments | capture | a random draw per seat from a slot hash fixed after `ask`, a bond per clerk, an exit delay, cheats public; anyone can prune a cheating or under-bonded clerk from a roll |
 | A record too large to process | a case that can never be asked | the prompt is prepared in chunks before `ask`; the size limits are tested at their largest on chain |
 | Acting on a provisional finding | someone acts before review | programs that need finality read `final`; the status is explicit |

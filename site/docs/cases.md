@@ -28,10 +28,14 @@ We recommend one option that reads "Undeterminable from the record" (29 bytes), 
 Stating a case is three steps, because the program builds the exact prompt on chain and a transaction can only do so much work:
 
 1. **Write.** `create_record` makes the Record account for your asker key and a nonce; `write_record` fills in the question, the options and the record in chunks.
-2. **Prepare.** `prepare_record` checks the text rules and writes the escaped prompt into the Record, at most 4,096 bytes of record text per call. Anyone may call it; call it until the Record says ready. A large record takes two or three calls.
+2. **Prepare.** `prepare_record` checks the text rules and writes the escaped prompt into the Record, at most 4,096 bytes of record text per call. The asker signs it (a program that asks signs with its PDA); call it until the Record says ready. Every call moves the work forward, and a large record takes two or three calls.
 3. **Ask.** `ask` locks the prepared Record, escrows the fees and creates the Case and its Finding. It refuses a Record that is not ready.
 
 The SDK, the CLI, the MCP server and the x402 endpoint run all three for you. A Record that was written but never asked can be closed by its asker for the rent.
+
+## Fixed at ask
+
+Everything that governs a case is fixed when it is asked: the question, the options, the record, the bench, the standard, the windows, and the parameters its life runs on (the crank fee, the length of each draw phase and the reveal window). A later change of the program's parameters applies only to later cases.
 
 ## Standards of proof
 

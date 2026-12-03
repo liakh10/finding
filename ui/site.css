@@ -459,3 +459,4 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 }
 /* a value that does not exist yet: a short grey rule (never a zero, never a dash character) */
 .nil { display: inline-block; width: 22px; height: 1px; background: var(--mute); vertical-align: middle; margin: 0 2px; }
+pre:has(> .code-copy) { padding-right: 92px; }
