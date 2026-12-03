@@ -166,7 +166,7 @@ export class World {
         if (r.chance(0.06)) {
           const slashed = r.chance(0.5); // a redraw proof voids without a slash (program 10e19b7)
           this.emit([{ name: 'CherryPickProven', data: { case: caseKey, ...seatArg(i), clerk, prover: keyFrom('hunter'), counted_leaf: sha256('leaf', req), earlier_leaf: sha256('early', req), earlier_notary: keyFrom('notary', grade), earlier_batch_seq: BigInt(Math.max(0, this.n - 1)), earlier_leaf_index: 0, slashed, to_prover: 50_000_000n, to_fund: 50_000_000n } }]);
-          if (slashed) { this.clerkAcc[clerk].cheats++; this.counters.cheats++; }
+          if (slashed) { this.clerkAcc[clerk].cheats++; this.counters.cheats++; } else this.clerkAcc[clerk].misses = (this.clerkAcc[clerk].misses || 0) + 1;
           this.expect.voids++;
           seats[i] = { option: null, kind: 'void', clerk };
         }

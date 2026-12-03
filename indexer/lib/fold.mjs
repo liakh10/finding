@@ -238,7 +238,8 @@ const H = {
     if (was === 'sealed') s.counters.seats_void++;
     // the program re-tallies a provisional bench finding in place (no event): the indexer takes the Finding account on refresh
     if (c.finding && seatCode(d)[0] === Number(d.seat) && !seatCode(d)[1] && c.finding.status !== 'overturned') c.finding.retally = true;
-    if (slashed) { clerkOf(s, d.clerk, ctx).cheats++; s.counters.cheats++; } else s.counters.redraws = (s.counters.redraws || 0) + 1;
+    // a cheat: cheats on the clerk and the Config; a redraw (FF-30): miss_bps of the bond, a miss on the clerk (the Config counts no miss)
+    if (slashed) { clerkOf(s, d.clerk, ctx).cheats++; s.counters.cheats++; } else { clerkOf(s, d.clerk, ctx).misses++; s.counters.redraws = (s.counters.redraws || 0) + 1; }
     add(s.counters, 'cherry_pick_paid', d.to_prover);
     add(s.counters, 'review_fund_in', d.to_fund);
   },

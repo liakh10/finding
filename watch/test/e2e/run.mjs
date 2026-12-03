@@ -168,7 +168,7 @@ async function askCase(i, { benchId = 1, viaConsumer = false } = {}) {
     const plen = B.escapedPrompt(caseKey, rec).length;
     await send([ix('create_record', { nonce, raw_len: raw.length, prompt_len: plen }, { payer: asker.publicKey, asker: asker.publicKey, config, record, system_program: SystemProgram.programId })], [asker]);
     for (const ch of chunks(raw, 800)) await send([ix('write_record', { nonce, offset: ch.offset, bytes: ch.bytes }, { asker: asker.publicKey, record })], [asker]);
-    await send([ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: reviewFund, treasury, holder_token: null, slot_hashes: SYSVAR_SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
+    await send([ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config, bench: fc.benchPda(benchId), review_bench: fc.benchPda(2), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: reviewFund, treasury, holder_token: null, slot_hashes: SYSVAR_SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
   } else {
     // the example consumer: a bounty PDA is the asker; open_bounty makes the record, write fills it, ask CPIs into finding
     const id = nonce;
