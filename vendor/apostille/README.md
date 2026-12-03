@@ -1,8 +1,8 @@
 # Apostille, vendored (read-only copy)
 
-Copied from `sol/apostille` at the **frozen interface `bb32e86`** (2026-12-03, "apostille interface frozen @bb32e86" on the board): the
-built `.so` files and the IDL (byte-identical to `git show bb32e86:program/idl/apostille.json`), `program/lib/bytes.mjs` and the gateway
-canonicaliser at bb32e86, and `interface.json` = its `program/test/vectors.json` → `interface` (VerifyResult v2, 401 B; NotaryStatus v1,
+Copied from `sol/apostille` at program **`bc4a570`** (gateway `be13dfd`; same frozen interface as `bb32e86`: VerifyResult v2, NotaryStatus v1; the binary changed: notary reservations; 2026-12-03): the
+built `.so` files and the IDL (byte-identical to `git show bc4a570:program/idl/apostille.json`), `program/lib/bytes.mjs` and the gateway
+canonicaliser at be13dfd, and `interface.json` = its `program/test/vectors.json` → `interface` (VerifyResult v2, 401 B; NotaryStatus v1,
 79 B). Earlier copy: c9fa9d5 (VerifyResult v1). Never edit these files; a new copy
 replaces them with new hashes here and a line on `_x/flagship4/BOARD.md`.
 

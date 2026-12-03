@@ -838,6 +838,9 @@ pub mod finding {
         let third = s.needed == 3 && s.drawn[2] == Pubkey::default() && s.status == S_COMMITTING;
         require!(s.status == S_OPEN || s.status == S_COMMITTING, E::SeatState);
         require!(third || slot >= s.drawn_slot + d_slots, E::TooEarly);
+        // FF-35: a seat taken this phase moves on only once its taker had the time a post needs (take gap + batch merge + post gap)
+        let taken_now = s.taker != Pubkey::default() && s.taken_slot >= s.drawn_slot;
+        require!(third || !taken_now || slot >= s.taken_slot + floors::LATE_TAKE, E::TooEarly);
         let target = if third { s.drawn_slot + 1 } else { s.drawn_slot + d_slots };
         // A2-02: the phase's taker that posted nothing pays for holding the seat
         if !third && s.taker != Pubkey::default() && s.taken_slot >= s.drawn_slot {

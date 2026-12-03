@@ -160,7 +160,7 @@ const draws = [0, 1, 2].flatMap(seat => [0, 1, 2].map(k => ({ seat, k, len: 7, i
 
 const vectors = {
   about: 'Finding of Fact canonical bytes (CONTRACT §3, §5, §6, §7). Recompute with program/lib/bytes.mjs; templates built with Apostille\'s canonicaliser (vendor/apostille/canon). Keys are 32-byte stand-ins (hex, base58 where the prompt shows them). Lamports are decimal strings.',
-  apostille_source: { frozen: 'bb32e86', verify_result_version: 2, notary_status_version: 1, note: 'vendor/apostille/README.md, HASHES.txt and interface.json pin the copy' },
+  apostille_source: { frozen: 'bb32e86', vendored: 'bc4a570', verify_result_version: 2, notary_status_version: 1, note: 'vendor/apostille/README.md, HASHES.txt and interface.json pin the copy' },
   tags: F.TAGS,
   rule: { version: F.RULE_VERSION, text: F.RULE_TEXT_1, answer_open: F.ANSWER_OPEN.toString('utf8'), resp_open: F.RESP_OPEN.toString('utf8'), resp_close: F.RESP_CLOSE.toString('utf8') },
   limits: F.LIMITS,
