@@ -1,0 +1,470 @@
+{
+  "address": "2YHxtAjpXya7B6qrie3Sq8JcMJYESKihLPzZRssHeUaU",
+  "metadata": {
+    "name": "finding_consumer",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "An example Finding of Fact consumer: a bounty that states a case by CPI and pays only on a final finding"
+  },
+  "instructions": [
+    {
+      "name": "ask",
+      "discriminator": [
+        97,
+        30,
+        35,
+        43,
+        106,
+        251,
+        150,
+        185
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "bounty",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "Bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "writable": true
+        },
+        {
+          "name": "bench",
+          "writable": true
+        },
+        {
+          "name": "record",
+          "writable": true
+        },
+        {
+          "name": "case",
+          "writable": true
+        },
+        {
+          "name": "finding",
+          "writable": true
+        },
+        {
+          "name": "review_fund",
+          "writable": true
+        },
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "slot_hashes"
+        },
+        {
+          "name": "finding_program",
+          "address": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "bench_id",
+          "type": "u16"
+        },
+        {
+          "name": "standard",
+          "type": "u8"
+        },
+        {
+          "name": "answer_slots",
+          "type": "u64"
+        },
+        {
+          "name": "review_slots",
+          "type": "u64"
+        },
+        {
+          "name": "with_callback",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "on_finding",
+      "docs": [
+        "The finding program's push after a tally (signed by its callback authority PDA)."
+      ],
+      "discriminator": [
+        105,
+        183,
+        3,
+        40,
+        14,
+        193,
+        162,
+        26
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "finding"
+        },
+        {
+          "name": "case"
+        },
+        {
+          "name": "bounty"
+        }
+      ],
+      "args": [
+        {
+          "name": "case",
+          "type": "pubkey"
+        },
+        {
+          "name": "option",
+          "type": "u8"
+        },
+        {
+          "name": "status",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "open_bounty",
+      "discriminator": [
+        70,
+        22,
+        252,
+        7,
+        127,
+        88,
+        222,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bounty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "writable": true
+        },
+        {
+          "name": "record",
+          "writable": true
+        },
+        {
+          "name": "finding_program",
+          "address": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "hunter",
+          "type": "pubkey"
+        },
+        {
+          "name": "pay_option",
+          "type": "u8"
+        },
+        {
+          "name": "lamports",
+          "type": "u64"
+        },
+        {
+          "name": "raw_len",
+          "type": "u32"
+        },
+        {
+          "name": "prompt_len",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "settle",
+      "docs": [
+        "Pays the hunter on a final finding of the paying option; any other final outcome returns the escrow to the creator."
+      ],
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "bounty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bounty.creator",
+                "account": "Bounty"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "Bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "writable": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "hunter",
+          "writable": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "finding"
+        },
+        {
+          "name": "config",
+          "writable": true
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "finding_program",
+          "address": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "write",
+      "discriminator": [
+        235,
+        116,
+        91,
+        200,
+        206,
+        170,
+        144,
+        120
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "bounty",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "Bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "record",
+          "writable": true
+        },
+        {
+          "name": "finding_program",
+          "address": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p"
+        }
+      ],
+      "args": [
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "bytes",
+          "type": "bytes"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Bounty",
+      "discriminator": [
+        237,
+        16,
+        105,
+        198,
+        19,
+        69,
+        242,
+        234
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "WrongFinding",
+      "msg": "not this bounty's finding"
+    },
+    {
+      "code": 6001,
+      "name": "NotFinal",
+      "msg": "the finding is not final yet"
+    },
+    {
+      "code": 6002,
+      "name": "NotCallback",
+      "msg": "not the finding program's callback authority"
+    },
+    {
+      "code": 6003,
+      "name": "BadOption",
+      "msg": "bad option"
+    }
+  ],
+  "types": [
+    {
+      "name": "Bounty",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "hunter",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u64"
+          },
+          {
+            "name": "pay_option",
+            "type": "u8"
+          },
+          {
+            "name": "lamports",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}
