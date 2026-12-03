@@ -15,7 +15,7 @@ The audit keeps every item with its severity, owner and proving test on the [rep
 | Clerks collude in attested mode | a false finding | two random clerks per seat, bonds, review; attested is a fallback, never the default once a notary is live |
 | A provider serves another model under the name | a true seal of a misleading answer | the stated scope (trust point 1); benches across providers; review by the Full Court |
 | Prompt injection in the record | the model follows the record's text | the record is fenced as quoted material; findings say "on this record"; the asker owns the record |
-| An ambiguous question | a split bench | standards, no finding, the recommended "Cannot be determined" option, refunds |
+| An ambiguous question | a split bench | standards, no finding, the recommended "Undeterminable from the record" option, refunds |
 | A provider changes its API shape | seats fail to verify | templates are versioned and retired with notice; vectors per template; clerks drop the capability |
 | A seat fee below the model bill | no clerk answers | a public fee table, parameters, a house clerk with a cap; unanswered seats refund |
 | Spam cases or spam reviews | load | fees escrowed up front; the review stake; per-asker rate parameters |

@@ -19,7 +19,7 @@ A program, a wallet or an agent states a case with one instruction, `ask`. It ho
 | answer window | 300 to 216,000 slots (default 1,500) |
 | review window | 0 to 216,000 slots (default 9,000); 0 means the asker accepts provisional findings only |
 
-None of the texts may contain `<<<` or `>>>`: those fence the record inside the prompt. We recommend one option that reads "Cannot be determined", so a model has an honest answer when the record does not decide the question.
+None of the texts may contain `<<<` or `>>>`: those fence the record inside the prompt. We recommend one option that reads "Undeterminable from the record", so a model has an honest answer when the record does not decide the question.
 
 ## Standards of proof
 

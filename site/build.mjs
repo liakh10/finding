@@ -161,8 +161,10 @@ for (const d of docs) {
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir, f, slug: part === 'fuzz' ? f.replace(/\.md$/, '') : `${part}-${f.replace(/\.md$/, '')}` });
   }
   if (exists('reports')) for (const f of fs.readdirSync(path.join(ROOT, 'reports')).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir: 'reports', f, slug: f.replace(/\.md$/, '') });
+  const CLOSING = /\b(wind[- ]down|shut ?down|closing run|sunset)\b/i;   // house rule: nothing about closing on a public surface
   for (const { dir, f, slug } of mdSources) {
     const { meta, body } = frontMatter(read(`${dir}/${f}`));
+    if (CLOSING.test(body)) { console.warn(`reports: ${dir}/${f} held back (it mentions closing; the owning part rewords it)`); continue; }
     const r = render(dashFix(body), { link: linker(dir), origin: site.origin });
     route(`/reports/${slug}`);
     const html = r.html.replace(/(<\/h1>)/, `$1${srcLine(`${dir}/${f}`)}`);

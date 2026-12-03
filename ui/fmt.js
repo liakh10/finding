@@ -60,6 +60,9 @@ export const FINDING_STATUS = {
   overturned: 'overturned on review',
   no_finding: 'no finding',
   open: 'seats answering',
+  asked: 'waiting for assignment',
+  assigned: 'seats answering',
+  closed: 'closed, final',
 };
 
 export const SEAT_STATUS = {
@@ -101,3 +104,13 @@ export function finality(f, slot) {
 
 /** the case key a URL carries: base58, 32..44 chars */
 export const isCaseKey = s => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ''));
+
+/** what the standard needs, measured against the FULL bench weight (audit FF-05: an empty or void seat counts against every
+    option), with program/lib/bytes.mjs tally() as the reference */
+export function need(std, total) {
+  if (!total) return { n: 0, text: 'no seat on the bench' };
+  if (std === 'beyond') return { n: total, text: `every seat of the bench: ${total} of ${total}` };
+  if (std === 'clear') { const n = Math.ceil((total * 2) / 3); return { n, text: `at least two thirds of ${total} seats: ${n}` }; }
+  const n = Math.floor(total / 2) + 1;
+  return { n, text: `more than half of ${total} seats: ${n}` };
+}

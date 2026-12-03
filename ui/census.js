@@ -19,7 +19,7 @@ if (!c) {
   for (const k of ['matrix', 'overturn', 'latency', 'nofind']) $(`[data-${k}]`).innerHTML = '<p class="unavail">Not available right now.</p>';
 } else {
   const w = c.window || {};
-  $('[data-window]').textContent = w.seats ? `${int(w.seats)} sealed seats · slots ${int(w.from_slot)} to ${int(w.to_slot)}` : 'No sealed seat yet';
+  $('[data-window]').textContent = w.seats ? `${int(w.seats)} sealed seats${w.from_slot ? ` · from slot ${int(w.from_slot)}` : ', since the first case'}` : 'No sealed seat yet';
   const pairs = c.pairs || [];
   if (!pairs.length) $('[data-matrix]').innerHTML = '<div class="empty"><b>No pair has sat together yet</b>Agreement shows here once two models answer the same case.</div>';
   else {
@@ -31,18 +31,19 @@ if (!c) {
       const p = get(a, b);
       if (!p || !p.both) return '<td title="never sat together"></td>';
       const share = p.agree / p.both;
-      return `<td title="${esc(a)} and ${esc(b)}: agreed on ${p.agree} of ${p.both} cases">${arc(share)}<span class="pct">${Math.round(share * 100)}% · ${p.both}</span></td>`;
+      return `<td title="${esc(a)} and ${esc(b)}: agreed on ${p.agree} of ${p.both} cases">${arc(share)}<span class="pct">${Math.round(share * 100)}%<span class="ct"> · ${p.both}</span></span></td>`;
     }).join('')}</tr>`).join('');
     $('[data-matrix]').innerHTML = `<table class="matrix">${head}${body}</table>`;
   }
   const ov = c.overturned_by_template || [];
-  $('[data-overturn]').innerHTML = ov.length ? ov.map(o => {
-    const p = o.seats ? o.overturned / o.seats : 0;
-    return `<div class="hbar"><span class="nm" title="${esc(o.model)}">${esc(oneLine(o.model, 30))}</span><span class="track"><span class="fill cin" style="width:${p * 100}%"></span></span><span class="vv">${int(o.overturned)} of ${int(o.seats)} seats</span></div>`;
+  $('[data-overturn]').innerHTML = ov.length ? '<p class="mute" style="font-size:14px">Each model\'s seats on reviewed cases, and how many answered differently from the Full Court.</p>' + ov.map(o => {
+    const p = o.reviewed ? o.against_court / o.reviewed : 0;
+    return `<div class="hbar"><span class="nm" title="${esc(o.model)}">${esc(oneLine(o.model, 30))}</span><span class="track"><span class="fill cin" style="width:${p * 100}%"></span></span><span class="vv">${int(o.against_court)} of ${int(o.reviewed)} seats</span></div>`;
   }).join('') : '<p class="mute">No review has been tallied yet.</p>';
-  const lat = c.latency_by_provider || [];
+  const L = c.latency_by_provider || {};
+  const lat = Array.isArray(L) ? L : Object.entries(L).map(([provider, v]) => ({ provider, ...v }));
   const max = Math.max(1, ...lat.map(l => Number(l.p90) || 0));
   $('[data-latency]').innerHTML = lat.length ? lat.map(l => `<div class="hbar"><span class="nm">${esc(provider(l.provider))}</span><span class="track"><span class="fill" style="width:${(l.p50 / max) * 100}%"></span><span class="mark" style="left:${(l.p90 / max) * 100}%"></span></span><span class="vv">${int(l.p50)} / ${int(l.p90)} slots</span></div>`).join('') + `<p class="mute" style="font-size:13px">A slot is about 0.4 seconds: the slowest median here is ${esc(span(Math.max(...lat.map(l => l.p50))))}.</p>` : '<p class="mute">No sealed seat yet.</p>';
-  const nf = c.no_finding_share || {};
-  $('[data-nofind]').innerHTML = nf.cases ? `<p style="font:300 34px/1.2 var(--display)">${int(nf.no_finding)} of ${int(nf.cases)} tallied cases <span class="mute" style="font-size:20px">(${Math.round((nf.no_finding / nf.cases) * 100)}%)</span></p><p class="mute">A bench that does not meet its standard writes no finding and refunds unanswered seats. A high share usually means questions the record cannot decide: add the option "cannot be determined from the record".</p>` : '<p class="mute">No case has been tallied yet.</p>';
+  const tallied = Number(c.tallied || 0), none = Number(c.no_finding || 0);
+  $('[data-nofind]').innerHTML = tallied ? `<p style="font:300 34px/1.2 var(--display)">${int(none)} of ${int(tallied)} tallied cases <span class="mute" style="font-size:20px">(${Math.round((none / tallied) * 100)}%)</span></p><p class="mute">A bench that does not meet its standard writes no finding and refunds unanswered seats. A high share usually means questions the record cannot decide: add the option "Undeterminable from the record".</p>` : '<p class="mute">No case has been tallied yet.</p>';
 }

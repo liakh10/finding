@@ -41,10 +41,16 @@ export const cites = () => get('/cites');
 export async function newest() {
   const list = await cases({ limit: 1 });
   if (!list) return null;
-  const row = list.items?.[0];
+  const row = listOf(list)[0];
   if (!row) return { items: [] };
   const full = await caseOf(row.case);
   return full && !full.__missing ? full : null;
 }
 
-export const listOf = r => (Array.isArray(r) ? r : r?.items || []);
+/** a list response's rows: devx names the array after the resource ({cases}, {clerks}, {benches}, {templates}, {cites}) */
+export const listOf = r => {
+  if (Array.isArray(r)) return r;
+  if (!r || typeof r !== 'object') return [];
+  for (const k of ['items', 'cases', 'clerks', 'benches', 'templates', 'cites', 'rows']) if (Array.isArray(r[k])) return r[k];
+  return [];
+};

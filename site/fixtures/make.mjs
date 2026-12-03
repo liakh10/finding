@@ -77,18 +77,18 @@ function mkCase({ bench, question, options, record, standard = 'balance', votes,
     const opt = status === 'no_finding' ? null : top[0];
     finding = {
       option: opt, label: opt ? options['ABCDEF'.indexOf(opt)] : null, status, standard, standard_met: status !== 'no_finding',
-      votes: Object.values(counts), seated: answered.length, lowest_grade: lowest,
-      provisional_slot: ask_slot + 1500, final_after_slot: ask_slot + 1500 + 9000, overturned_by: status === 'overturned' ? 'A' : null,
+      votes: Object.values(counts), seated_weight: answered.length, answered: answered.length, lowest_grade: lowest,
+      provisional_slot: ask_slot + 1500, final_after_slot: ask_slot + 1500 + 9000, overturned_by: null,
     };
   }
   const fees = seats.reduce((a, s) => a + Number(s.seat_fee), 0);
   return {
     case: ckey, asker: asker || key(`asker${caseN % 4}`), payer: key(`payer${caseN % 4}`), nonce: String(caseN),
-    bench_id: bench, bench: { id: b.id, name: b.name, mode: b.mode, min_grade: b.min_grade, min_seats: b.min_seats },
+    bench_id: bench, bench_name: b.name, mode: b.mode,
     standard, question, options, record, record_hash: hex(record),
-    status: status || 'open', ask_slot, answer_end_slot: ask_slot + 1500, review_slots: 9000,
+    status: status && status !== 'open' ? status : 'assigned', ask_slot, answer_end_slot: ask_slot + 1500, review_slots: 9000,
     seats, finding, review, cites,
-    fees: { seat_fees: String(fees), court_fee: String(Math.round(fees / 10)) },
+    fees: { seat_fees: String(fees), court_fee: String(Math.round(fees / 10)), fee_exempt: false },
     seats_answered: answered.length,
   };
 }
@@ -102,22 +102,23 @@ const R = {
 };
 
 const cases = [
-  mkCase({ bench: 1, question: 'Does the submission in the record meet all three acceptance criteria of bounty 4112?', options: ['Meets all three', 'Does not meet them', 'Cannot be determined'], record: R.bounty, votes: ['A', 'A', null], statuses: ['sealed', 'sealed', 'assigned'], status: 'open', ago: 220 }),
-  mkCase({ bench: 1, question: 'Under policy 77, did the record show a full outage longer than 30 minutes?', options: ['Yes, a covered outage', 'No covered outage', 'Cannot be determined'], record: R.insurance, votes: ['B', 'B', 'B'], status: 'provisional', ago: 2400, cites: 1, standard: 'clear' }),
-  mkCase({ bench: 2, question: 'Is the word played a valid play under the rule in the record?', options: ['Valid', 'Not valid', 'Cannot be determined'], record: R.referee, votes: ['A', 'A', 'A', 'A', 'A'], status: 'final', ago: 14000, cites: 2, standard: 'beyond' }),
-  mkCase({ bench: 1, question: 'Has the grantee completed milestone 2 as written in the record?', options: ['Completed', 'Not completed', 'Cannot be determined'], record: R.grant, votes: ['B', 'A', 'C'], status: 'no_finding', ago: 21000, standard: 'clear' }),
+  mkCase({ bench: 1, question: 'Does the submission in the record meet all three acceptance criteria of bounty 4112?', options: ['Meets all three', 'Does not meet them', 'Undeterminable from the record'], record: R.bounty, votes: ['A', 'A', null], statuses: ['sealed', 'sealed', 'assigned'], status: 'open', ago: 220 }),
+  mkCase({ bench: 1, question: 'Under policy 77, did the record show a full outage longer than 30 minutes?', options: ['Yes, a covered outage', 'No covered outage', 'Undeterminable from the record'], record: R.insurance, votes: ['B', 'B', 'B'], status: 'provisional', ago: 2400, cites: 1, standard: 'clear' }),
+  mkCase({ bench: 2, question: 'Is the word played a valid play under the rule in the record?', options: ['Valid', 'Not valid', 'Undeterminable from the record'], record: R.referee, votes: ['A', 'A', 'A', 'A', 'A'], status: 'final', ago: 14000, cites: 2, standard: 'beyond' }),
+  mkCase({ bench: 1, question: 'Has the grantee completed milestone 2 as written in the record?', options: ['Completed', 'Not completed', 'Undeterminable from the record'], record: R.grant, votes: ['B', 'A', 'C'], status: 'no_finding', ago: 21000, standard: 'clear' }),
   mkCase({ bench: 4, question: 'Does spend request 5 comply with the treasury policy in the record?', options: ['Complies', 'Does not comply'], record: R.treasury, votes: ['B', 'B', 'B'], statuses: ['attested', 'attested', 'attested'], status: 'final', ago: 30000, cites: 1 }),
-  mkCase({ bench: 2, question: 'Does the submission in the record meet all three acceptance criteria of bounty 4108?', options: ['Meets all three', 'Does not meet them', 'Cannot be determined'], record: R.bounty.replace('4112', '4108'), votes: ['A', 'B', 'A', 'A', 'A'], statuses: ['sealed', 'void', 'sealed', 'sealed', 'sealed'], grades: ['A', 'A', 'B', 'A', 'B'], status: 'provisional', ago: 3100 }),
-  mkCase({ bench: 1, question: 'Did the grantee report in the record ship a public read API?', options: ['Yes', 'No', 'Cannot be determined'], record: R.grant, votes: ['A', 'A', 'B'], status: 'overturned', ago: 26000, review: { reviewer: key('reviewer1'), deposit: String(150_000_000), stake: String(50_000_000), status: 'tallied', court_option: 'B', overturned: true, reward: String(12_000_000) } }),
+  mkCase({ bench: 2, question: 'Does the submission in the record meet all three acceptance criteria of bounty 4108?', options: ['Meets all three', 'Does not meet them', 'Undeterminable from the record'], record: R.bounty.replace('4112', '4108'), votes: ['A', 'B', 'A', 'A', 'A'], statuses: ['sealed', 'void', 'sealed', 'sealed', 'sealed'], grades: ['A', 'A', 'B', 'A', 'B'], status: 'provisional', ago: 3100 }),
+  mkCase({ bench: 1, question: 'Did the grantee report in the record ship a public read API?', options: ['Yes', 'No', 'Undeterminable from the record'], record: R.grant, votes: ['A', 'A', 'B'], status: 'overturned', ago: 26000, review: { reviewer: key('reviewer1'), deposit: String(150_000_000), stake: String(50_000_000), status: 'tallied', court_option: 'B', overturned: true, reward: String(12_000_000) } }),
   mkCase({ bench: 1, question: 'Is the word played a valid play under the rule in the record?', options: ['Valid', 'Not valid'], record: R.referee.replace('RETAINS', 'STAINER'), votes: ['A', 'A', 'A'], status: 'final', ago: 40000, cites: 1, standard: 'beyond' }),
 ];
 // the overturned case carries its Full Court seats
 {
   const c = cases[6];
   const court = mkCase({ bench: 3, question: c.question, options: c.options, record: c.record, votes: ['B', 'B', 'B', 'A', 'B', 'B', 'B'], status: 'final', ago: 20000 });
-  c.review.seats = court.seats.map(s => ({ ...s, court: true }));
-  c.review.finding = court.finding;
-  c.finding.overturned_by = 'B';
+  c.review.seats = court.seats.map(s => ({ ...s, court: true, code: 16 + s.index }));
+  c.review.result = { original_option: 'A', court_option: 'B', overturned: true };
+  // the API's overturned finding: option = the one that stands (the Full Court's), original_option = the bench's
+  Object.assign(c.finding, { option: 'B', label: c.options[1], original_option: 'A', overturned_by: { option: 1 } });
   caseN--;
 }
 
@@ -128,7 +129,7 @@ const clerks = Array.from({ length: 9 }, (_, i) => ({
   clerk: key(`clerk${i}`), owner: key(`owner${i}`), bond: String(100_000_000 + i * 10_000_000),
   providers: [['anthropic'], ['openai'], ['google'], ['anthropic', 'openai'], ['xai'], ['openrouter'], ['google', 'anthropic'], ['openai', 'google'], ['anthropic']][i],
   region: ['eu-central', 'us-east', 'ap-south', 'eu-west', 'us-west', 'eu-central', 'sa-east', 'us-east', 'ap-east'][i],
-  answered: [41, 33, 28, 25, 12, 9, 7, 4, 2][i], on_time_bps: [9900, 9800, 9600, 10000, 9400, 9100, 10000, 8800, 10000][i],
+  answered: [41, 33, 28, 25, 12, 9, 7, 4, 2][i], on_time: [40, 32, 27, 25, 11, 8, 7, 3, 2][i],
   earned: String([82, 66, 56, 50, 30, 14, 14, 8, 4][i] * 1_000_000), cheats: i === 7 ? 1 : 0, misses: 0, status: i === 8 ? 'exiting' : 'active',
 }));
 const byProv = {};
@@ -144,8 +145,8 @@ const fixture = {
     clerks_by_provider: byProv, cheats: 1, review_fund: { balance: String(1_284_000_000), paid: String(12_000_000) },
   },
   cases,
-  benches: BENCHES.map(b => ({ ...b, seats: b.providers.map((p, i) => ({ provider: p, model: b.id === 3 ? COURT[i][1] : MODELS[p], weight: 1, seat_fee: String(b.id === 3 ? 4_000_000 : FEES[MODELS[p]]) })), active_after_slot: SLOT - 400_000, notices: [{ name: 'proposed', slot: SLOT - 616_000 }, { name: 'activated', slot: SLOT - 400_000 }] })),
-  templates: Object.entries(MODELS).map(([p, m], i) => ({ template: key(`tpl${i}`), hash: hex(`tpl${i}`), provider: p, endpoint: p === 'anthropic' ? 'messages' : 'chat_completions', model: m, max_tokens: 400, status: 'active', active_after_slot: SLOT - 400_000, seat_fee: String(FEES[m]) })),
+  benches: BENCHES.map(b => ({ bench_id: b.id, name: b.name, mode: b.mode, min_grade: b.min_grade, min_seats: b.min_seats, review_bench: b.review_bench, status: b.status, seats: b.providers.map((p, i) => ({ template: key(`tpl:${b.id === 3 ? COURT[i][1] : MODELS[p]}`), weight: 1, seat_fee: String(b.id === 3 ? 4_000_000 : FEES[MODELS[p]]) })), active_after_slot: SLOT - 400_000, history: [{ what: 'proposed', slot: SLOT - 616_000 }, { what: 'activated', slot: SLOT - 400_000 }] })),
+  templates: [...Object.entries(MODELS), ...COURT].map(([p, m]) => ({ template: key(`tpl:${m}`), hash: hex(`tpl:${m}`), provider: p, endpoint: p === 'anthropic' ? 'messages' : 'chat_completions', model: m, max_tokens: 400, status: 'active', active_after_slot: SLOT - 400_000 })).filter((t, i, a) => a.findIndex(x => x.model === t.model) === i),
   clerks,
   census: {
     window: { from_slot: SLOT - 216_000, to_slot: SLOT, seats: sealed('A') + sealed('B') },
@@ -161,9 +162,9 @@ const fixture = {
       { a: 'gemini-3-flash', b: 'meta-llama/llama-4-maverick', both: 2, agree: 2 },
       { a: 'grok-4-3-mini', b: 'meta-llama/llama-4-maverick', both: 2, agree: 2 },
     ],
-    overturned_by_template: [{ model: 'claude-haiku-5-5', seats: 8, overturned: 1 }, { model: 'gpt-6-mini', seats: 8, overturned: 1 }, { model: 'gemini-3-flash', seats: 8, overturned: 0 }],
-    no_finding_share: { cases: 7, no_finding: 1 },
-    latency_by_provider: [{ provider: 'anthropic', p50: 31, p90: 74 }, { provider: 'openai', p50: 36, p90: 90 }, { provider: 'google', p50: 29, p90: 61 }, { provider: 'xai', p50: 44, p90: 120 }, { provider: 'openrouter', p50: 52, p90: 140 }],
+    overturned_by_template: [{ model: 'claude-haiku-5-5', reviewed: 1, against_court: 1, rate: 1 }, { model: 'gpt-6-mini', reviewed: 1, against_court: 1, rate: 1 }, { model: 'gemini-3-flash', reviewed: 1, against_court: 0, rate: 0 }],
+    no_finding_share: 1 / 7, tallied: 7, no_finding: 1,
+    latency_by_provider: { anthropic: { seats: 9, p50: 31, p90: 74 }, openai: { seats: 9, p50: 36, p90: 90 }, google: { seats: 9, p50: 29, p90: 61 }, xai: { seats: 2, p50: 44, p90: 120 }, openrouter: { seats: 2, p50: 52, p90: 140 } },
   },
   cites: [{ program: key('bountyprog'), cites: 3, last_slot: SLOT - 900 }, { program: key('poolprog'), cites: 1, last_slot: SLOT - 2000 }, { program: key('gameprog'), cites: 1, last_slot: SLOT - 13000 }],
   status: {

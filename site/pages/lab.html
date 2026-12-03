@@ -1,0 +1,22 @@
+<!-- page {"nav": "", "title": "Lab", "noindex": true, "scripts": ["/ui/lab.js"], "description": "The local harness: state a case on a local validator, watch the seats land with their receipts, tally, review, a cherry-pick drill and the attested fallback."} -->
+<div class="wrap page-head">
+  <span class="k">Lab</span>
+  <h1>The whole loop on a local stack</h1>
+  <p class="lede">This harness runs only against a local stack served by <code>node site/serve.mjs</code> on 127.0.0.1: a local validator with Apostille's program, a Grade B gateway, a clerk, the indexer and the API. State a case, watch the seats land with their receipts, tally, send it to review, run the cherry-pick drill and the attested fallback.</p>
+</div>
+<div class="wrap" style="padding-bottom:72px">
+  <div class="health" data-health>Checking the local stack</div>
+  <div class="f-grid" style="grid-template-columns:minmax(0,1fr) minmax(0,420px)">
+    <div data-bench><div class="empty"><b>No case yet</b>State a case to draw its bench here, seat by seat.</div></div>
+    <div>
+      <ol class="lab-steps" data-steps>
+        <li data-step="ask"><span class="num">1</span><span>State a case on the local validator</span><button class="btn" type="button" data-run="ask">Ask</button><span class="out"></span></li>
+        <li data-step="tally"><span class="num">2</span><span>Run the cranks: assign, then tally once the seats are in</span><button class="btn ghost" type="button" data-run="tally" disabled>Tally</button><span class="out"></span></li>
+        <li data-step="review"><span class="num">3</span><span>Send the finding to the Full Court</span><button class="btn ghost" type="button" data-run="review" disabled>Review</button><span class="out"></span></li>
+        <li data-step="cherry"><span class="num">4</span><span>Cherry-pick drill: an earlier receipt proven, the seat voided</span><button class="btn ghost" type="button" data-run="cherry" disabled>Drill</button><span class="out"></span></li>
+        <li data-step="attested"><span class="num">5</span><span>Attested fallback: a sealed or attested bench with the notary off</span><button class="btn ghost" type="button" data-run="attested">Attested</button><span class="out"></span></li>
+      </ol>
+      <p class="mute" style="font-size:13px;margin-top:16px">Model calls go through the clerk's budget guard with the cheapest exact models. No provider key passes through this page or its server.</p>
+    </div>
+  </div>
+</div>

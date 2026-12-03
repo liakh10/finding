@@ -34,15 +34,21 @@ export function normalize(v) {
     };
   });
   const f = c.finding || null;
+  // an overturned finding: the API's `option` is the Full Court's (the one that stands), `original_option` the bench's
+  const over = f && String(f.status || '').toLowerCase() === 'overturned';
+  const standing = over ? (f.original_option ? letter(f.option) : letter(typeof f.overturned_by === 'string' ? f.overturned_by : f.overturned_by?.option)) : null;
+  const benchLetter = over ? (f.original_option ? letter(f.original_option) : letter(f.option)) : null;
   const finding = f ? {
-    letter: letter(f.option),
+    letter: over ? benchLetter : letter(f.option),
+    standing: over ? standing : letter(f.option),
     label: f.label || (letter(f.option) ? options[letterIndex(letter(f.option))] : null) || null,
     status: String(f.status || '').toLowerCase(),
     votes: f.votes || f.weights || null,
     grade: f.lowest_grade ? String(f.lowest_grade).toUpperCase() : null,
     final_after_slot: f.final_after_slot ?? null,
     provisional_slot: f.provisional_slot ?? null,
-    overturned_by: f.overturned_by || null,
+    overturned_by: standing,
+    review_pending: !!f.review_pending,
   } : null;
   return {
     __n: true,
@@ -50,9 +56,9 @@ export function normalize(v) {
     question: String(c.question || ''),
     options,
     standard: String(c.standard || ''),
-    bench: c.bench && typeof c.bench === 'object' ? c.bench : { name: c.bench_name || (c.bench_id !== undefined ? `Bench ${c.bench_id}` : '') },
+    bench: c.bench && typeof c.bench === 'object' ? c.bench : { name: c.bench_name || (c.bench_id !== undefined && c.bench_id !== null ? `Bench ${c.bench_id}` : ''), mode: c.mode || '' },
     asker: c.asker || null,
-    status: String(c.status || (finding ? finding.status : 'open')).toLowerCase(),
+    status: (st => (st === 'asked' || st === 'assigned' ? 'open' : st))(String(c.status || (finding ? finding.status : 'open')).toLowerCase()),
     seats,
     finding,
     review: c.review || null,

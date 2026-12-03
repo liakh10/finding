@@ -22,7 +22,7 @@ function seatHTML(s, n) {
   let g = '';
   if (s.letter) {
     const href = receiptHref(s.receipt);
-    const rid = s.receipt?.id ? `receipt ${short(s.receipt.id, 4, 4)}` : s.status === 'attested' ? 'two clerks, commit and reveal' : '';
+    const rid = s.receipt?.id ? `r/${short(s.receipt.id, 4, 4)}` : s.status === 'attested' ? 'two clerks, commit and reveal' : '';
     g = `<span class="gr">${esc(L.grade)}</span>${rid ? ` · ${href ? `<a href="${esc(href)}" rel="noopener">${esc(rid)}</a>` : `<span>${esc(rid)}</span>`}` : ''}`;
   } else if (st === 'void') {
     g = '<span class="alarm">an earlier receipt was proven</span>';

@@ -4,7 +4,7 @@ export const SPECIMEN = Object.freeze({
   case: 'specimen',
   specimen: true,
   question: 'Does the submission in the record meet the acceptance criteria of the bounty?',
-  options: ['Meets the criteria', 'Does not meet them', 'Cannot be determined'],
+  options: ['Meets the criteria', 'Does not meet them', 'Undeterminable from the record'],
   standard: 'balance',
   bench: { name: 'Bench of Three', mode: 'sealed' },
   status: 'provisional',

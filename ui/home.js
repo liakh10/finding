@@ -8,26 +8,27 @@ import { esc, int, short, standard, grade, finality, letterIndex, LETTERS } from
 import { rowsHTML, countersHTML } from './rows.js';
 
 const $ = s => document.querySelector(s);
+const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 let view = null, key = null, slot = null;
 
 function panel(n, { specimen, unavailable }) {
   $('[data-spec]').hidden = !specimen;
   $('[data-case-line]').textContent = specimen ? 'A sample case, drawn from sample values' : 'The newest case, word for word as every model received it';
   $('[data-q]').textContent = n.question;
-  const fl = n.finding && n.finding.status !== 'no_finding' ? (n.finding.status === 'overturned' ? n.finding.overturned_by : n.finding.letter) : null;
+  const fl = n.finding && n.finding.status !== 'no_finding' ? (n.finding.status === 'overturned' ? n.finding.standing : n.finding.letter) : null;
   $('[data-opts]').innerHTML = n.options.map((o, i) => `<li class="${LETTERS[i] === fl ? 'win' : ''}"><b>${LETTERS[i]}</b><span>${esc(o)}</span></li>`).join('');
   const answered = n.seats.filter(s => s.letter).length;
   const meta = specimen
     ? 'Specimen · sample values, not a real case'
-    : `Case ${short(n.key)} · ${n.bench?.name || 'bench'} · ${standard(n.standard).name}`;
-  $('[data-case-meta]').textContent = meta;
+    : `Case <span class="key">${esc(short(n.key))}</span> · ${esc(n.bench?.name || 'bench')} · ${esc(standard(n.standard).name)}`;
+  $('[data-case-meta]').innerHTML = meta;
   const v = $('[data-verdict]');
   v.hidden = false;
   const big = $('[data-big]');
   if (fl) {
     big.textContent = fl; big.className = 'big';
     $('[data-lab]').textContent = `${specimen ? 'Specimen finding' : 'Found'}, ${answered} of ${n.seats.length} seats · ${grade(n.finding.grade) || 'grade not stated'}`;
-    $('[data-val]').textContent = `${n.options[letterIndex(fl)] || ''}. ${specimen ? 'Sample values.' : finality(n.finding, slot)}`;
+    $('[data-val]').textContent = `${n.options[letterIndex(fl)] || ''}. ${specimen ? 'Sample values.' : cap(finality(n.finding, slot))}`;
   } else if (n.finding?.status === 'no_finding') {
     big.textContent = '∅'; big.className = 'big none';
     $('[data-lab]').textContent = `No finding, ${answered} of ${n.seats.length} seats`;

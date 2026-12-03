@@ -3,21 +3,11 @@
 import * as api from './data.js';
 import { mountBench, receiptHref } from './benchview.js';
 import { normalize } from './bench.js';
-import { esc, int, sol, short, standard, grade, finality, letterIndex, LETTERS, provider, oneLine, SEAT_STATUS, isCaseKey } from './fmt.js';
+import { esc, int, sol, short, standard, grade, finality, letterIndex, LETTERS, provider, oneLine, SEAT_STATUS, isCaseKey, need } from './fmt.js';
 
 const $ = s => document.querySelector(s);
 const key = decodeURIComponent(location.pathname.replace(/^\/f\/?/, '').split('/')[0] || new URLSearchParams(location.search).get('case') || '');
 let view = null, court = null, raw = null, slot = null;
-
-/** what the standard needs, measured against the FULL bench weight (audit FF-05: an empty or void seat counts against every
-    option), with program/lib/bytes.mjs tally() as the reference */
-export function need(std, total) {
-  if (!total) return { n: 0, text: 'no seat on the bench' };
-  if (std === 'beyond') return { n: total, text: `every seat of the bench: ${total} of ${total}` };
-  if (std === 'clear') { const n = Math.ceil((total * 2) / 3); return { n, text: `at least two thirds of ${total} seats: ${n}` }; }
-  const n = Math.floor(total / 2) + 1;
-  return { n, text: `more than half of ${total} seats: ${n}` };
-}
 
 function votesOf(n) {
   const counts = n.options.map(() => 0);
@@ -32,7 +22,7 @@ function verdict(n) {
   const answered = n.seats.filter(s => s.letter).length;
   const big = $('[data-big]');
   if (over) {
-    const stands = f.overturned_by || raw.review?.finding?.option || raw.review?.court_option || null;
+    const stands = f.standing || raw.review?.result?.court_option || raw.review?.court_option || null;
     big.textContent = stands || '\u2205'; big.className = stands ? 'big' : 'big none';
     $('[data-lab]').textContent = `Overturned on review \u00b7 the bench found ${f.letter || 'otherwise'}, the Full Court found ${stands || 'otherwise'}`;
     $('[data-val]').textContent = stands ? `${n.options[letterIndex(stands)] || ''}. The Full Court's finding is final.` : 'The Full Court\'s finding is final.';

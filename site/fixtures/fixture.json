@@ -41,23 +41,18 @@
    "payer": "7NUQUvVMGERU2VuLE5ZwrtrGvWnNhY5VAWdnP9sYBUkk",
    "nonce": "1",
    "bench_id": 1,
-   "bench": {
-    "id": 1,
-    "name": "Bench of Three",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three",
+   "mode": "sealed",
    "standard": "balance",
    "question": "Does the submission in the record meet all three acceptance criteria of bounty 4112?",
    "options": [
     "Meets all three",
     "Does not meet them",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Bounty 4112: \"Add a JSON export to the CLI. Acceptance: (1) `export --json` prints valid JSON for every command, (2) tests added and passing, (3) MIT header in new files.\"\n\nSubmission (pull request 88, summary written by the bounty program from the repository):\n- Adds `--json` to all 11 commands.\n- 14 new tests; CI run 3121 passed.\n- New files carry the MIT header.",
    "record_hash": "7e45f359bd26a209b48f91176ec5a2387f29a03f72faac70c58ba48c60c2bf1a",
-   "status": "open",
+   "status": "assigned",
    "ask_slot": 476470449,
    "answer_end_slot": 476471949,
    "review_slots": 9000,
@@ -134,7 +129,8 @@
    "cites": 0,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 2
   },
@@ -144,19 +140,14 @@
    "payer": "5XYn4mD8bvubTcL4Z7TEuWmzzX6SZQqPTvWKdTwv5VZT",
    "nonce": "2",
    "bench_id": 1,
-   "bench": {
-    "id": 1,
-    "name": "Bench of Three",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three",
+   "mode": "sealed",
    "standard": "clear",
    "question": "Under policy 77, did the record show a full outage longer than 30 minutes?",
    "options": [
     "Yes, a covered outage",
     "No covered outage",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Policy 77: pays if the public status page of the named service reported a full outage longer than 30 minutes in the covered window.\n\nStatus page entries copied by the pool program:\n- \"Investigating elevated error rates\" (resolved after 18 minutes)\n- \"Partial outage in one region\" (resolved after 52 minutes)",
    "record_hash": "8c4e2e2daffdae11a511f23cd4f72256959f424952b50e39d487f05b30d2165c",
@@ -252,7 +243,8 @@
      3,
      0
     ],
-    "seated": 3,
+    "seated_weight": 3,
+    "answered": 3,
     "lowest_grade": "A",
     "provisional_slot": 476469769,
     "final_after_slot": 476478769,
@@ -262,7 +254,8 @@
    "cites": 1,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 3
   },
@@ -272,19 +265,14 @@
    "payer": "6ZNwr74AJjmHxwD4nYJPdmjL6gcYx1sjyJV8PFgaxViA",
    "nonce": "3",
    "bench_id": 2,
-   "bench": {
-    "id": 2,
-    "name": "Bench of Five",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 4
-   },
+   "bench_name": "Bench of Five",
+   "mode": "sealed",
    "standard": "beyond",
    "question": "Is the word played a valid play under the rule in the record?",
    "options": [
     "Valid",
     "Not valid",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Round 6 of a word game. Rule: a word scores only if it appears in a standard English dictionary and uses only the tiles shown.\nTiles: R, E, T, A, I, N, S\nWord played: \"RETAINS\"",
    "record_hash": "f76984cdf77bd2feab5298e1a4c5bcb6c50fefceab9d9bc6ec2d148d2cde5dd2",
@@ -430,7 +418,8 @@
      0,
      0
     ],
-    "seated": 5,
+    "seated_weight": 5,
+    "answered": 5,
     "lowest_grade": "A",
     "provisional_slot": 476458169,
     "final_after_slot": 476467169,
@@ -440,7 +429,8 @@
    "cites": 2,
    "fees": {
     "seat_fees": "10000000",
-    "court_fee": "1000000"
+    "court_fee": "1000000",
+    "fee_exempt": false
    },
    "seats_answered": 5
   },
@@ -450,19 +440,14 @@
    "payer": "B9W37mzqvt7pghmMrmE35LYigrAUvoVy1at9J2MtmeHN",
    "nonce": "4",
    "bench_id": 1,
-   "bench": {
-    "id": 1,
-    "name": "Bench of Three",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three",
+   "mode": "sealed",
    "standard": "clear",
    "question": "Has the grantee completed milestone 2 as written in the record?",
    "options": [
     "Completed",
     "Not completed",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Grant 19, milestone 2: \"Ship the indexer with a public read API and docs.\"\n\nReport by the grantee:\nThe indexer is live and documented. The read API is in private beta for three partners.",
    "record_hash": "700fd23adc648120b6a7b46ccb96b6cc773b55911c395f707b88c2e71255f448",
@@ -558,7 +543,8 @@
      1,
      1
     ],
-    "seated": 3,
+    "seated_weight": 3,
+    "answered": 3,
     "lowest_grade": "A",
     "provisional_slot": 476451169,
     "final_after_slot": 476460169,
@@ -568,7 +554,8 @@
    "cites": 0,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 3
   },
@@ -578,13 +565,8 @@
    "payer": "7NUQUvVMGERU2VuLE5ZwrtrGvWnNhY5VAWdnP9sYBUkk",
    "nonce": "5",
    "bench_id": 4,
-   "bench": {
-    "id": 4,
-    "name": "Bench of Three, sealed or attested",
-    "mode": "sealed-or-attested",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three, sealed or attested",
+   "mode": "sealed-or-attested",
    "standard": "balance",
    "question": "Does spend request 5 comply with the treasury policy in the record?",
    "options": [
@@ -657,7 +639,8 @@
      0,
      3
     ],
-    "seated": 3,
+    "seated_weight": 3,
+    "answered": 3,
     "lowest_grade": "attested",
     "provisional_slot": 476442169,
     "final_after_slot": 476451169,
@@ -667,7 +650,8 @@
    "cites": 1,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 3
   },
@@ -677,19 +661,14 @@
    "payer": "5XYn4mD8bvubTcL4Z7TEuWmzzX6SZQqPTvWKdTwv5VZT",
    "nonce": "6",
    "bench_id": 2,
-   "bench": {
-    "id": 2,
-    "name": "Bench of Five",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 4
-   },
+   "bench_name": "Bench of Five",
+   "mode": "sealed",
    "standard": "balance",
    "question": "Does the submission in the record meet all three acceptance criteria of bounty 4108?",
    "options": [
     "Meets all three",
     "Does not meet them",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Bounty 4108: \"Add a JSON export to the CLI. Acceptance: (1) `export --json` prints valid JSON for every command, (2) tests added and passing, (3) MIT header in new files.\"\n\nSubmission (pull request 88, summary written by the bounty program from the repository):\n- Adds `--json` to all 11 commands.\n- 14 new tests; CI run 3121 passed.\n- New files carry the MIT header.",
    "record_hash": "9d359266d8b06462e02c6ebd2d1f7c179b3925da216feb9f2b48c994807a9a6b",
@@ -835,7 +814,8 @@
      0,
      0
     ],
-    "seated": 4,
+    "seated_weight": 4,
+    "answered": 4,
     "lowest_grade": "B",
     "provisional_slot": 476469069,
     "final_after_slot": 476478069,
@@ -845,7 +825,8 @@
    "cites": 0,
    "fees": {
     "seat_fees": "10000000",
-    "court_fee": "1000000"
+    "court_fee": "1000000",
+    "fee_exempt": false
    },
    "seats_answered": 4
   },
@@ -855,19 +836,14 @@
    "payer": "6ZNwr74AJjmHxwD4nYJPdmjL6gcYx1sjyJV8PFgaxViA",
    "nonce": "7",
    "bench_id": 1,
-   "bench": {
-    "id": 1,
-    "name": "Bench of Three",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three",
+   "mode": "sealed",
    "standard": "balance",
    "question": "Did the grantee report in the record ship a public read API?",
    "options": [
     "Yes",
     "No",
-    "Cannot be determined"
+    "Undeterminable from the record"
    ],
    "record": "Grant 19, milestone 2: \"Ship the indexer with a public read API and docs.\"\n\nReport by the grantee:\nThe indexer is live and documented. The read API is in private beta for three partners.",
    "record_hash": "700fd23adc648120b6a7b46ccb96b6cc773b55911c395f707b88c2e71255f448",
@@ -953,8 +929,8 @@
     }
    ],
    "finding": {
-    "option": "A",
-    "label": "Yes",
+    "option": "B",
+    "label": "No",
     "status": "overturned",
     "standard": "balance",
     "standard_met": true,
@@ -963,11 +939,15 @@
      1,
      0
     ],
-    "seated": 3,
+    "seated_weight": 3,
+    "answered": 3,
     "lowest_grade": "A",
     "provisional_slot": 476446169,
     "final_after_slot": 476455169,
-    "overturned_by": "B"
+    "overturned_by": {
+     "option": 1
+    },
+    "original_option": "A"
    },
    "review": {
     "reviewer": "34Pb3hRRB23gfEKUKZZ3HNRiwguNaqfme1wBBo7GfZT",
@@ -1002,7 +982,8 @@
       "clerk": "giyvnNWm7w2Q2PPUNFFY9zm49C7Q4kPytSzsHttjxqy",
       "posted_slot": 476450829,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 16
      },
      {
       "index": 1,
@@ -1028,7 +1009,8 @@
       "clerk": "CVAjYmgRmaRircnCPSB1pHPSSWpk8BbzmiXRU4e76a3v",
       "posted_slot": 476450870,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 17
      },
      {
       "index": 2,
@@ -1054,7 +1036,8 @@
       "clerk": "DEZqPhwWyXZFQRduCx6sNczBUn3JVnwWeaAjcoydFDUu",
       "posted_slot": 476450911,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 18
      },
      {
       "index": 3,
@@ -1080,7 +1063,8 @@
       "clerk": "34UX6NUxmDedzpJwVcPtLeaDumSkyngiCyBxUFdGRxYb",
       "posted_slot": 476450952,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 19
      },
      {
       "index": 4,
@@ -1106,7 +1090,8 @@
       "clerk": "GJZ8iKN5eh9xANAaNemLFW3sKZukthveZBAztdZsu8Nb",
       "posted_slot": 476450993,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 20
      },
      {
       "index": 5,
@@ -1132,7 +1117,8 @@
       "clerk": "BBpVV5vMB2PKTWYCapXb9JEc57A34BXrxcr7uC5SQnyA",
       "posted_slot": 476451034,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 21
      },
      {
       "index": 6,
@@ -1158,31 +1144,21 @@
       "clerk": "5bj8GiVHKAjqmQv9hdEq8x91bJXznMgFBKbs3EhAw3Hw",
       "posted_slot": 476451075,
       "designated": true,
-      "court": true
+      "court": true,
+      "code": 22
      }
     ],
-    "finding": {
-     "option": "B",
-     "label": "No",
-     "status": "final",
-     "standard": "balance",
-     "standard_met": true,
-     "votes": [
-      1,
-      6,
-      0
-     ],
-     "seated": 7,
-     "lowest_grade": "A",
-     "provisional_slot": 476452169,
-     "final_after_slot": 476461169,
-     "overturned_by": null
+    "result": {
+     "original_option": "A",
+     "court_option": "B",
+     "overturned": true
     }
    },
    "cites": 0,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 3
   },
@@ -1192,13 +1168,8 @@
    "payer": "B9W37mzqvt7pghmMrmE35LYigrAUvoVy1at9J2MtmeHN",
    "nonce": "8",
    "bench_id": 1,
-   "bench": {
-    "id": 1,
-    "name": "Bench of Three",
-    "mode": "sealed",
-    "min_grade": "B",
-    "min_seats": 2
-   },
+   "bench_name": "Bench of Three",
+   "mode": "sealed",
    "standard": "beyond",
    "question": "Is the word played a valid play under the rule in the record?",
    "options": [
@@ -1298,7 +1269,8 @@
      3,
      0
     ],
-    "seated": 3,
+    "seated_weight": 3,
+    "answered": 3,
     "lowest_grade": "A",
     "provisional_slot": 476432169,
     "final_after_slot": 476441169,
@@ -1308,230 +1280,187 @@
    "cites": 1,
    "fees": {
     "seat_fees": "6000000",
-    "court_fee": "600000"
+    "court_fee": "600000",
+    "fee_exempt": false
    },
    "seats_answered": 3
   }
  ],
  "benches": [
   {
-   "id": 1,
+   "bench_id": 1,
    "name": "Bench of Three",
    "mode": "sealed",
    "min_grade": "B",
    "min_seats": 2,
    "review_bench": 3,
-   "providers": [
-    "anthropic",
-    "openai",
-    "google"
-   ],
    "status": "active",
    "seats": [
     {
-     "provider": "anthropic",
-     "model": "claude-haiku-5-5",
+     "template": "CALyRNZogTFMyJQQRkyjQtc8RZCNuNFmZfKuPvNQc2B8",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "openai",
-     "model": "gpt-6-mini",
+     "template": "2ZSZh54UN8BDY6zNkmptLna1PPBaoBxaZpEXXiG6wqqv",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "google",
-     "model": "gemini-3-flash",
+     "template": "9eFNeEqVgsSx5tr5tuj7ZDNwuzbS6MYEHEAow3ejjEM2",
      "weight": 1,
      "seat_fee": "2000000"
     }
    ],
    "active_after_slot": 476070669,
-   "notices": [
+   "history": [
     {
-     "name": "proposed",
+     "what": "proposed",
      "slot": 475854669
     },
     {
-     "name": "activated",
+     "what": "activated",
      "slot": 476070669
     }
    ]
   },
   {
-   "id": 2,
+   "bench_id": 2,
    "name": "Bench of Five",
    "mode": "sealed",
    "min_grade": "B",
    "min_seats": 4,
    "review_bench": 3,
-   "providers": [
-    "anthropic",
-    "openai",
-    "google",
-    "xai",
-    "openrouter"
-   ],
    "status": "active",
    "seats": [
     {
-     "provider": "anthropic",
-     "model": "claude-haiku-5-5",
+     "template": "CALyRNZogTFMyJQQRkyjQtc8RZCNuNFmZfKuPvNQc2B8",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "openai",
-     "model": "gpt-6-mini",
+     "template": "2ZSZh54UN8BDY6zNkmptLna1PPBaoBxaZpEXXiG6wqqv",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "google",
-     "model": "gemini-3-flash",
+     "template": "9eFNeEqVgsSx5tr5tuj7ZDNwuzbS6MYEHEAow3ejjEM2",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "xai",
-     "model": "grok-4-3-mini",
+     "template": "WD4VkgVxVETLbb7gvebiRhgyKhExJHM2FG8MLWBmdrz",
      "weight": 1,
      "seat_fee": "2500000"
     },
     {
-     "provider": "openrouter",
-     "model": "meta-llama/llama-4-maverick",
+     "template": "9AACLmCjxppajtNX1hvoEWfdoNn5qKhHUYmHwHrtwu7X",
      "weight": 1,
      "seat_fee": "1500000"
     }
    ],
    "active_after_slot": 476070669,
-   "notices": [
+   "history": [
     {
-     "name": "proposed",
+     "what": "proposed",
      "slot": 475854669
     },
     {
-     "name": "activated",
+     "what": "activated",
      "slot": 476070669
     }
    ]
   },
   {
-   "id": 3,
+   "bench_id": 3,
    "name": "Full Court",
    "mode": "sealed",
    "min_grade": "B",
    "min_seats": 6,
    "review_bench": 0,
-   "providers": [
-    "anthropic",
-    "openai",
-    "google",
-    "xai",
-    "openrouter",
-    "anthropic",
-    "openai"
-   ],
    "status": "active",
    "seats": [
     {
-     "provider": "anthropic",
-     "model": "claude-sonnet-5-5",
+     "template": "6XPsAYr6R2FgxTfHsKByNjYsZwKm24gLvEtzvxwFvqmw",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "openai",
-     "model": "gpt-6-2",
+     "template": "4GtQjfpoXx3VZ5rqEW3xZtZLczf5388PGayyBgMTiSpZ",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "google",
-     "model": "gemini-3-pro",
+     "template": "9hRFSzzxrCAB19os1T74wJGz19jvtMbkSbir5zJWurXA",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "xai",
-     "model": "grok-4-3",
+     "template": "3DHwjRH4sbVn8xkhj5jC4g8jV3HCYC17R176WTJn7hTs",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "openrouter",
-     "model": "deepseek/deepseek-v4",
+     "template": "9DcfWLgVTAz58PuA5NBsoCvuU4nYnYarbv2bdYiKSJNp",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "anthropic",
-     "model": "claude-opus-5-5",
+     "template": "SoSA5uCdNYxsiX6ntGTnefeuYrvzqGte4UKVuAjQVYh",
      "weight": 1,
      "seat_fee": "4000000"
     },
     {
-     "provider": "openai",
-     "model": "o6-mini",
+     "template": "34Rc42wUs6gXPmhfnGo9PDDqkr2eApWRiFn3y9buSNPg",
      "weight": 1,
      "seat_fee": "4000000"
     }
    ],
    "active_after_slot": 476070669,
-   "notices": [
+   "history": [
     {
-     "name": "proposed",
+     "what": "proposed",
      "slot": 475854669
     },
     {
-     "name": "activated",
+     "what": "activated",
      "slot": 476070669
     }
    ]
   },
   {
-   "id": 4,
+   "bench_id": 4,
    "name": "Bench of Three, sealed or attested",
    "mode": "sealed-or-attested",
    "min_grade": "B",
    "min_seats": 2,
    "review_bench": 3,
-   "providers": [
-    "anthropic",
-    "openai",
-    "google"
-   ],
    "status": "active",
    "seats": [
     {
-     "provider": "anthropic",
-     "model": "claude-haiku-5-5",
+     "template": "CALyRNZogTFMyJQQRkyjQtc8RZCNuNFmZfKuPvNQc2B8",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "openai",
-     "model": "gpt-6-mini",
+     "template": "2ZSZh54UN8BDY6zNkmptLna1PPBaoBxaZpEXXiG6wqqv",
      "weight": 1,
      "seat_fee": "2000000"
     },
     {
-     "provider": "google",
-     "model": "gemini-3-flash",
+     "template": "9eFNeEqVgsSx5tr5tuj7ZDNwuzbS6MYEHEAow3ejjEM2",
      "weight": 1,
      "seat_fee": "2000000"
     }
    ],
    "active_after_slot": 476070669,
-   "notices": [
+   "history": [
     {
-     "name": "proposed",
+     "what": "proposed",
      "slot": 475854669
     },
     {
-     "name": "activated",
+     "what": "activated",
      "slot": 476070669
     }
    ]
@@ -1539,59 +1468,124 @@
  ],
  "templates": [
   {
-   "template": "2zTcKzHa5edxegvuXBUzNtbTskcqTt4WJvexwSsh71jo",
-   "hash": "149192e16b193a040b4485cd47c10b2c4c3ca34841df855cfd9840a445b04d3a",
+   "template": "CALyRNZogTFMyJQQRkyjQtc8RZCNuNFmZfKuPvNQc2B8",
+   "hash": "b978ea3c7c454229ff334e750c120f20b278d4f5aee004354df87e3ffb9d09c6",
    "provider": "anthropic",
    "endpoint": "messages",
    "model": "claude-haiku-5-5",
    "max_tokens": 400,
    "status": "active",
-   "active_after_slot": 476070669,
-   "seat_fee": "2000000"
+   "active_after_slot": 476070669
   },
   {
-   "template": "HvYco3CTcYCi2JRPu42MBPYxN6n8hGPDbVvpdp1xK9gu",
-   "hash": "2b2614f63c053aea01b57b6176f7b0bf3932b65b43ad0ff09250e5cb70522442",
+   "template": "2ZSZh54UN8BDY6zNkmptLna1PPBaoBxaZpEXXiG6wqqv",
+   "hash": "dfdefd1277833542bc204c5077db2b056b71e838c242cc1f28370060c129c84a",
    "provider": "openai",
    "endpoint": "chat_completions",
    "model": "gpt-6-mini",
    "max_tokens": 400,
    "status": "active",
-   "active_after_slot": 476070669,
-   "seat_fee": "2000000"
+   "active_after_slot": 476070669
   },
   {
-   "template": "DzY9emj4KfeFWc2dFKHUxsSuARDso6sCPTzUfo2RVEeE",
-   "hash": "2359db49c1d7e77cf93c1a5e83de42943581eff5b6597872a6bad15875d18ac2",
+   "template": "9eFNeEqVgsSx5tr5tuj7ZDNwuzbS6MYEHEAow3ejjEM2",
+   "hash": "81802c1a7426019e71b7bbe216683c1b7e7e2ede5b7092b8d9e72a2a8f323d0f",
    "provider": "google",
    "endpoint": "chat_completions",
    "model": "gemini-3-flash",
    "max_tokens": 400,
    "status": "active",
-   "active_after_slot": 476070669,
-   "seat_fee": "2000000"
+   "active_after_slot": 476070669
   },
   {
-   "template": "2nQQrHkh6YBL3KHm1b91BTPyMEjprssw8sfNjqTfPhWj",
-   "hash": "b02f78efd5250ccbcec2cf0c663614894a231598f5d046ab21ad028927ba8097",
+   "template": "WD4VkgVxVETLbb7gvebiRhgyKhExJHM2FG8MLWBmdrz",
+   "hash": "f4decff3c462e9dea6946ff06bfa5afd9077ce4860587aacc3e591762d7ac202",
    "provider": "xai",
    "endpoint": "chat_completions",
    "model": "grok-4-3-mini",
    "max_tokens": 400,
    "status": "active",
-   "active_after_slot": 476070669,
-   "seat_fee": "2500000"
+   "active_after_slot": 476070669
   },
   {
-   "template": "5Mo5Ck3B8GiuZh6VS4khiYDoLR5JRTjB4mx6bAKw94ej",
-   "hash": "f7d4eea6a629ce1a9e580aa0a1f6031e47850405ef90815ddd6f39678382d869",
+   "template": "9AACLmCjxppajtNX1hvoEWfdoNn5qKhHUYmHwHrtwu7X",
+   "hash": "3502cd288ffd5db034319b400c322ba77f1bb085564a396274367ed60f138fec",
    "provider": "openrouter",
    "endpoint": "chat_completions",
    "model": "meta-llama/llama-4-maverick",
    "max_tokens": 400,
    "status": "active",
-   "active_after_slot": 476070669,
-   "seat_fee": "1500000"
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "6XPsAYr6R2FgxTfHsKByNjYsZwKm24gLvEtzvxwFvqmw",
+   "hash": "abd747ac5b6dcb8d3fad44df57337c5f0890241fef1c57dec2ba4f1f102a9496",
+   "provider": "anthropic",
+   "endpoint": "messages",
+   "model": "claude-sonnet-5-5",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "4GtQjfpoXx3VZ5rqEW3xZtZLczf5388PGayyBgMTiSpZ",
+   "hash": "bc2d195da05e73815863b6f0b15a646da593982cfdf54c359b2e3829dddd1553",
+   "provider": "openai",
+   "endpoint": "chat_completions",
+   "model": "gpt-6-2",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "9hRFSzzxrCAB19os1T74wJGz19jvtMbkSbir5zJWurXA",
+   "hash": "e14b71a2ede272712a5cdb6e3e2b6e8581c900a5196ad6e91df423df86769367",
+   "provider": "google",
+   "endpoint": "chat_completions",
+   "model": "gemini-3-pro",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "3DHwjRH4sbVn8xkhj5jC4g8jV3HCYC17R176WTJn7hTs",
+   "hash": "0d0e4f82a64806060e2e5709f3d0eda35591c91dcf9a31a59ffb0eeefdae6ce4",
+   "provider": "xai",
+   "endpoint": "chat_completions",
+   "model": "grok-4-3",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "9DcfWLgVTAz58PuA5NBsoCvuU4nYnYarbv2bdYiKSJNp",
+   "hash": "2dccc97cd5fefb6756f0ec6ec86969443a8098f5d475687505791c60500cd70e",
+   "provider": "openrouter",
+   "endpoint": "chat_completions",
+   "model": "deepseek/deepseek-v4",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "SoSA5uCdNYxsiX6ntGTnefeuYrvzqGte4UKVuAjQVYh",
+   "hash": "9450fee2bfb3c15655757e5bdacd61eeb3b8fb418fa3e68269616cee75a4d79f",
+   "provider": "anthropic",
+   "endpoint": "messages",
+   "model": "claude-opus-5-5",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
+  },
+  {
+   "template": "34Rc42wUs6gXPmhfnGo9PDDqkr2eApWRiFn3y9buSNPg",
+   "hash": "4d543be737dd0b77ec38f148fe46043176044517df0d53a5ec0e516033fe6d7b",
+   "provider": "openai",
+   "endpoint": "chat_completions",
+   "model": "o6-mini",
+   "max_tokens": 400,
+   "status": "active",
+   "active_after_slot": 476070669
   }
  ],
  "clerks": [
@@ -1604,7 +1598,7 @@
    ],
    "region": "eu-central",
    "answered": 41,
-   "on_time_bps": 9900,
+   "on_time": 40,
    "earned": "82000000",
    "cheats": 0,
    "misses": 0,
@@ -1619,7 +1613,7 @@
    ],
    "region": "us-east",
    "answered": 33,
-   "on_time_bps": 9800,
+   "on_time": 32,
    "earned": "66000000",
    "cheats": 0,
    "misses": 0,
@@ -1634,7 +1628,7 @@
    ],
    "region": "ap-south",
    "answered": 28,
-   "on_time_bps": 9600,
+   "on_time": 27,
    "earned": "56000000",
    "cheats": 0,
    "misses": 0,
@@ -1650,7 +1644,7 @@
    ],
    "region": "eu-west",
    "answered": 25,
-   "on_time_bps": 10000,
+   "on_time": 25,
    "earned": "50000000",
    "cheats": 0,
    "misses": 0,
@@ -1665,7 +1659,7 @@
    ],
    "region": "us-west",
    "answered": 12,
-   "on_time_bps": 9400,
+   "on_time": 11,
    "earned": "30000000",
    "cheats": 0,
    "misses": 0,
@@ -1680,7 +1674,7 @@
    ],
    "region": "eu-central",
    "answered": 9,
-   "on_time_bps": 9100,
+   "on_time": 8,
    "earned": "14000000",
    "cheats": 0,
    "misses": 0,
@@ -1696,7 +1690,7 @@
    ],
    "region": "sa-east",
    "answered": 7,
-   "on_time_bps": 10000,
+   "on_time": 7,
    "earned": "14000000",
    "cheats": 0,
    "misses": 0,
@@ -1712,7 +1706,7 @@
    ],
    "region": "us-east",
    "answered": 4,
-   "on_time_bps": 8800,
+   "on_time": 3,
    "earned": "8000000",
    "cheats": 1,
    "misses": 0,
@@ -1727,7 +1721,7 @@
    ],
    "region": "ap-east",
    "answered": 2,
-   "on_time_bps": 10000,
+   "on_time": 2,
    "earned": "4000000",
    "cheats": 0,
    "misses": 0,
@@ -1805,51 +1799,53 @@
   "overturned_by_template": [
    {
     "model": "claude-haiku-5-5",
-    "seats": 8,
-    "overturned": 1
+    "reviewed": 1,
+    "against_court": 1,
+    "rate": 1
    },
    {
     "model": "gpt-6-mini",
-    "seats": 8,
-    "overturned": 1
+    "reviewed": 1,
+    "against_court": 1,
+    "rate": 1
    },
    {
     "model": "gemini-3-flash",
-    "seats": 8,
-    "overturned": 0
+    "reviewed": 1,
+    "against_court": 0,
+    "rate": 0
    }
   ],
-  "no_finding_share": {
-   "cases": 7,
-   "no_finding": 1
-  },
-  "latency_by_provider": [
-   {
-    "provider": "anthropic",
+  "no_finding_share": 0.14285714285714285,
+  "tallied": 7,
+  "no_finding": 1,
+  "latency_by_provider": {
+   "anthropic": {
+    "seats": 9,
     "p50": 31,
     "p90": 74
    },
-   {
-    "provider": "openai",
+   "openai": {
+    "seats": 9,
     "p50": 36,
     "p90": 90
    },
-   {
-    "provider": "google",
+   "google": {
+    "seats": 9,
     "p50": 29,
     "p90": 61
    },
-   {
-    "provider": "xai",
+   "xai": {
+    "seats": 2,
     "p50": 44,
     "p90": 120
    },
-   {
-    "provider": "openrouter",
+   "openrouter": {
+    "seats": 2,
     "p50": 52,
     "p90": 140
    }
-  ]
+  }
  },
  "cites": [
   {

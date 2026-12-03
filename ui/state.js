@@ -6,8 +6,8 @@ import { promptText, problems, bytes, LIMITS } from './prompt.js';
 
 const $ = s => document.querySelector(s);
 const LETTERS = 'ABCDEF';
-let options = ['', '', 'Cannot be determined'];
-let benches = [], bench = null, tab = 'cli';
+let options = ['', '', 'Undeterminable from the record'];
+let benches = [], bench = null, tab = 'cli', touched = false;
 
 function optionsUI() {
   $('[data-options]').innerHTML = options.map((o, i) => `<div class="optrow"><b>${LETTERS[i]}</b><input type="text" value="${esc(o)}" data-opt="${i}" aria-label="Option ${LETTERS[i]}" placeholder="${i === 0 ? 'Meets the criteria' : i === 1 ? 'Does not meet them' : ''}"><button type="button" data-del="${i}" aria-label="Remove option ${LETTERS[i]}" ${options.length <= 2 ? 'disabled' : ''}>&times;</button></div>`).join('');
@@ -49,14 +49,15 @@ function render() {
   $('[data-price]').innerHTML = price(d);
   const p = problems(d);
   const box = $('[data-problems]');
-  box.hidden = !p.length || !(d.question || d.options.some(Boolean) || d.record);
+  box.hidden = !p.length || !touched;
   box.innerHTML = p.map(([, m]) => esc(m)).join('<br>');
   const [out, note] = outputs(d);
   $('[data-out]').textContent = out;
-  $('[data-out-note]').textContent = p.length ? 'Fix the problems on the left first: the program refuses this case as it stands.' : note;
+  $('[data-out-note]').textContent = p.length ? (touched ? 'Fix the problems on the left first: the program refuses this case as it stands.' : 'Write the question and the options; this fills in as you type.') : note;
 }
 
 document.addEventListener('input', e => {
+  touched = true;
   if (e.target.dataset.opt !== undefined) options[Number(e.target.dataset.opt)] = e.target.value;
   render();
 });
@@ -74,8 +75,14 @@ document.addEventListener('click', e => {
 
 optionsUI();
 render();
-const r = await api.benches();
-benches = api.listOf(r).filter(b => b.status === 'active' && b.id !== 3 && !/full court/i.test(b.name));
+const [r, t] = await Promise.all([api.benches(), api.templates()]);
+const tpl = Object.fromEntries(api.listOf(t).map(x => [x.template, x]));
+// a bench's seats name templates; the template table gives each seat its provider and exact model
+const isCourt = b => api.listOf(r).some(x => Number(x.review_bench) === Number(b.bench_id ?? b.id)) || /full court/i.test(b.name || '');
+benches = api.listOf(r).filter(b => b.status === 'active' && !isCourt(b)).map(b => ({
+  ...b, id: b.bench_id ?? b.id,
+  seats: (b.seats || []).map(s => ({ ...s, provider: s.provider || tpl[s.template]?.provider || '', model: s.model || tpl[s.template]?.model || '' })),
+}));
 if (!r) $('[data-benches]').innerHTML = '<span class="unavail">The benches are not answering right now.</span>';
 else if (!benches.length) $('[data-benches]').innerHTML = '<span class="mute">No bench is active yet. Benches activate after a public notice delay.</span>';
 else {

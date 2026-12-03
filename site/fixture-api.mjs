@@ -23,7 +23,7 @@ function live() {
   if (process.env.FINDING_FIXTURE_STILL === '1') return f;
   const dt = Date.now() - T0;
   const c = f.cases[0];
-  if (c && c.status === 'open') {
+  if (c && c.status === 'assigned') {
     const last = c.seats.at(-1);
     if (dt > SEAT_MS && last.status !== 'sealed') {
       Object.assign(last, { status: 'sealed', option: 'A', grade: 'A', reasons: 'The record lists all three criteria and quotes the line that meets each one.', receipt: { id: 'Fx3Seat3Receipt0000', notary: c.seats[0].receipt?.notary, batch_seq: 9100, leaf_index: 3, leaf: 'ab'.repeat(32), request_commit: 'cd'.repeat(32), response_commit: 'ef'.repeat(32), before_slot: c.ask_slot + 260 }, posted_slot: c.ask_slot + 280 });
@@ -38,11 +38,11 @@ function live() {
 }
 
 const row = c => ({
-  case: c.case, asker: c.asker, bench_id: c.bench_id, bench_name: c.bench?.name, standard: c.standard,
+  case: c.case, asker: c.asker, bench_id: c.bench_id, bench_name: c.bench_name, standard: c.standard,
   question: c.question.slice(0, 140), options: c.options, status: c.status,
   seats_answered: c.seats.filter(s => s.status === 'sealed' || s.status === 'attested').length, seats: c.seats.length,
   seat_votes: c.seats.map(s => (s.status === 'sealed' || s.status === 'attested' ? s.option : null)),
-  option: c.finding?.option ?? null, overturned_by: c.finding?.overturned_by ?? null, lowest_grade: c.finding?.lowest_grade ?? null, ask_slot: c.ask_slot, last_slot: c.ask_slot + 300,
+  option: c.finding?.option ?? null, lowest_grade: c.finding?.lowest_grade ?? null, ask_slot: c.ask_slot, last_slot: c.ask_slot + 300,
 });
 
 export function fixtureApi(url, res) {
@@ -53,22 +53,22 @@ export function fixtureApi(url, res) {
   const limit = Math.min(100, Number(q.get('limit')) || 25);
   if (process.env.FINDING_FIXTURE_EMPTY === '1') {
     if (p === '/stats') return send(200, { slot: f.stats.slot, cases: 0, findings: { final: 0, provisional: 0, overturned: 0, no_finding: 0 }, seats: { sealed_a: 0, sealed_b: 0, attested: 0, void: 0 }, lamports_to_clerks: '0', reviews: 0, overturned: 0, cites: 0, citing_programs: 0, clerks_active: 0, clerks_by_provider: {}, cheats: 0, review_fund: { balance: '0', paid: '0' } });
-    if (['/cases', '/clerks', '/benches', '/templates', '/cites'].includes(p)) return send(200, { items: [], next: null });
-    if (p === '/census') return send(200, { window: { from_slot: 0, to_slot: f.stats.slot, seats: 0 }, pairs: [], overturned_by_template: [], no_finding_share: { cases: 0, no_finding: 0 }, latency_by_provider: [] });
+    if (['/cases', '/clerks', '/benches', '/templates', '/cites'].includes(p)) return send(200, { [p.slice(1)]: [], next: null });
+    if (p === '/census') return send(200, { pairs: [], overturned_by_template: [], no_finding_share: 0, latency_by_provider: {}, window: null });
     if (p === '/status') return send(200, { ...f.status, notaries: [], clerks_by_provider: {}, benches: [] });
     return send(404, { error: 'no such case' });
   }
   if (p === '/stats') {
     const s = structuredClone(f.stats);
-    if (f.cases[0]?.status === 'provisional' && load().cases[0]?.status === 'open') { s.findings.provisional++; s.seats.sealed_a++; s.lamports_to_clerks = String(Number(s.lamports_to_clerks) + 2_000_000); }
+    if (f.cases[0]?.status === 'provisional' && load().cases[0]?.status === 'assigned') { s.findings.provisional++; s.seats.sealed_a++; s.lamports_to_clerks = String(Number(s.lamports_to_clerks) + 2_000_000); }
     return send(200, s);
   }
   if (p === '/cases') {
     let list = f.cases;
-    if (q.get('status')) list = list.filter(c => c.status === q.get('status'));
+    if (q.get('status')) list = list.filter(c => (q.get('status') === 'open' ? ['asked', 'assigned'].includes(c.status) : c.status === q.get('status')));
     if (q.get('before')) { const i = list.findIndex(c => c.case === q.get('before')); if (i >= 0) list = list.slice(i + 1); }
     const items = list.slice(0, limit).map(row);
-    return send(200, { items, next: list.length > limit ? items.at(-1).case : null });
+    return send(200, { cases: items, next: list.length > limit ? items.at(-1).case : null });
   }
   let m;
   if ((m = /^\/cases\/([^/]+)$/.exec(p))) {
@@ -80,10 +80,10 @@ export function fixtureApi(url, res) {
     return c ? send(200, { case: c.case, ...(c.finding || { status: c.status }) }) : send(404, { error: 'no such case' });
   }
   if (p === '/census') return send(200, f.census);
-  if (p === '/clerks') return send(200, { items: f.clerks });
-  if (p === '/benches') return send(200, { items: f.benches });
-  if (p === '/templates') return send(200, { items: f.templates });
-  if (p === '/cites') return send(200, { items: f.cites });
+  if (p === '/clerks') return send(200, { clerks: f.clerks });
+  if (p === '/benches') return send(200, { benches: f.benches });
+  if (p === '/templates') return send(200, { templates: f.templates });
+  if (p === '/cites') return send(200, { cites: f.cites });
   if (p === '/status') return send(200, f.status);
   return send(404, { error: 'not in the fixture' });
 }
