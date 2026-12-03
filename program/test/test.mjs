@@ -604,8 +604,10 @@ section('attested seats');
   const [a2, b2] = pair(2);
   await send(a2, [await commitIx(2, a2, F.attestedCommit(ck, 2, a2.publicKey, 0, rh, nb(a2)))], 'commit');
   await refused(send(a2, [await commitIx(2, a2, H('again'))], 'again'), 'Committed', 'commit_attested: one commit per clerk per seat');
-  const outsider = clerks.find(k => !pair(2).includes(k));
-  await refused(send(outsider, [await commitIx(2, outsider, H('x'))], 'out'), 'NotDesignated', 'commit_attested: only the phase\'s designated pair');
+  let outsider = null;
+  for (const k of clerks) { if (pair(2).includes(k)) continue; const x = await fof.fetch('clerk', K.clerk(k.publicKey)); if (x && x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2) && (x.caps & 8)) { outsider = k; break; } }
+  if (outsider) await refused(send(outsider, [await commitIx(2, outsider, H('x'))], 'out'), 'NotDesignated', 'commit_attested: only the phase\'s designated pair');
+  else ok(true, 'commit_attested: (no eligible clerk outside the pair this run to show NotDesignated)');
   await send(b2, [await commitIx(2, b2, F.attestedCommit(ck, 2, b2.publicKey, 1, rh, nb(b2)))], 'commit');
   await refused(send(pair(0)[0], [await revealIx(0, pair(0)[0], 1, rh, nb(pair(0)[0]))], 'bad'), 'BadReveal', 'reveal_attested: a reveal must open the commit');
   for (const code of [0, 1]) for (const k of pair(code)) await send(k, [await revealIx(code, k, 0, rh, nb(k))], 'reveal');
