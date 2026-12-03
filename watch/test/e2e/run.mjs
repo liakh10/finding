@@ -356,6 +356,14 @@ for (const c of asked) {
 }
 report.reasons = { sealed_seats: sealedSeats, with_reasons: withReasons };
 say(`case pages: ${withReasons}/${sealedSeats} sealed seats show their reasons`);
+// A2-13: the registry the wind-down uses: every account the program created, from events and instruction data, checked by address
+const reg = V.accounts(st);
+const regInfos = [];
+for (let i = 0; i < reg.length; i += 100) regInfos.push(...(await conn.getMultipleAccountsInfo(reg.slice(i, i + 100).map(r => pk(r.address)), 'confirmed')));
+const regCount = {}; let regMissing = 0;
+reg.forEach((r, i) => { const live = !!regInfos[i] && regInfos[i].owner.equals(fc.program); regCount[r.kind] = regCount[r.kind] || { listed: 0, live: 0 }; regCount[r.kind].listed++; if (live) regCount[r.kind].live++; else if (['config', 'review_fund', 'treasury', 'clerk', 'bench', 'template', 'roll', 'finding'].includes(r.kind)) regMissing++; });
+report.registry = regCount;
+say(`registry: ${Object.entries(regCount).map(([k, v]) => `${k} ${v.live}/${v.listed}`).join(', ')}`);
 report.indexer = { chain_match: st.chain_match, mismatches: st.mismatches, compared: st.compared, stats: ixr.stats(), events: st.n, cases: Object.keys(st.cases).length };
 report.census = census(st);
 report.seats = results;
@@ -363,6 +371,6 @@ report.finished = new Date().toISOString();
 fs.writeFileSync(path.join(run, 'e2e-report.json'), JSON.stringify(report, (k, v) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v), 1));
 say(`indexer: chain_match ${st.chain_match}, ${st.n} events, ${Object.keys(st.cases).length} cases, compared ${JSON.stringify(st.compared)}`);
 if (!st.chain_match) say(`mismatches: ${JSON.stringify(st.mismatches.slice(0, 5))}`);
-const ok = st.chain_match && (report.hunter.proven?.length || 0) >= 1 && st.counters.cheats >= 1 && (VERIFY_ONLY || (sealedSeats > 0 && withReasons === sealedSeats));
+const ok = st.chain_match && (report.hunter.proven?.length || 0) >= 1 && st.counters.cheats >= 1 && (VERIFY_ONLY || (sealedSeats > 0 && withReasons === sealedSeats)) && regMissing === 0;
 say(ok ? 'E2E PASS' : 'E2E FAIL');
 process.exit(ok ? 0 : 1);
