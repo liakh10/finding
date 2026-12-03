@@ -54,3 +54,30 @@ export function countersHTML(s) {
   ];
   return cells.map(([n, l, sub]) => `<div><div class="n">${n}</div><div class="l">${l}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`).join('');
 }
+
+/** /status cells. s = /v1/status, st = /v1/stats (either may be null), cfg = window.FINDING.
+    Until the program id is in config.js (PROGRAM) nothing is deployed, so a part with nothing to report is idle, in grey, and a
+    value that does not exist yet is a grey rule, never a zero and never a program id. Alarm ink is only for a real fault of a
+    running part: the indexer disagreeing with the chain, or (once the program is deployed) falling far behind. */
+export function statusCells(s, st, cfg = {}) {
+  const launched = !!String(cfg.PROGRAM || '').trim();
+  const nil = '<span class="nil" role="img" aria-label="no value yet"></span>';
+  const idle = '<span class="mute">idle</span>';
+  const indexed = Number(s?.indexed_slot ?? s?.slot ?? 0);
+  const started = indexed > 0;
+  const lag = s?.lag_slots;
+  const key = k => `<code title="${esc(k)}" style="font-size:15px">${esc(short(k, 6, 6))}</code>`;
+  const fund = st?.review_fund || null;
+  const has = v => v !== null && v !== undefined && v !== '';
+  const solCell = v => `${esc(sol(v))} <small class="mute" style="font-size:14px">SOL</small>`;
+  return [
+    [s?.chain_match === false ? '<span class="alarm">mismatch</span>' : s?.chain_match === true ? 'matches chain' : started ? '<span class="mute">not compared yet</span>' : idle, 'Indexer state'],
+    [started && has(lag) ? `<span class="${launched && Number(lag) > 300 ? 'alarm' : ''}">${esc(int(lag))} slots</span>` : nil, 'Indexer lag'],
+    [started ? esc(int(indexed)) : nil, 'Indexed slot'],
+    [launched ? key(cfg.PROGRAM) : nil, 'Finding program'],
+    [launched && s?.apostille_program ? key(s.apostille_program) : nil, 'Apostille program'],
+    [started ? esc(int(Object.values(s?.clerks_by_provider || {}).reduce((a, b) => a + Number(b), 0))) : nil, 'Clerks per provider, summed'],
+    [started && fund && has(fund.balance) ? solCell(fund.balance) : nil, 'Review Fund, available'],
+    [started && fund && has(fund.paid) ? solCell(fund.paid) : nil, 'Paid to reviewers who proved a finding wrong'],
+  ];
+}

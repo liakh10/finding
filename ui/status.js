@@ -1,6 +1,7 @@
-// /status: /v1/status, plainly.
+// /status: /v1/status, plainly. The cells and their idle rules are statusCells() in rows.js.
 import * as api from './data.js';
-import { esc, int, sol, short } from './fmt.js';
+import { esc, short } from './fmt.js';
+import { statusCells } from './rows.js';
 const st = await api.stats();
 
 const $ = s => document.querySelector(s);
@@ -9,16 +10,10 @@ if (!s) {
   $('[data-top]').innerHTML = '<div><div class="n alarm">Not answering</div><div class="l k">public API</div></div>';
   $('[data-notaries]').innerHTML = $('[data-benches]').innerHTML = '<p class="unavail">Not available right now.</p>';
 } else {
-  const cells = [
-    [s.chain_match === false ? '<span class="alarm">mismatch</span>' : s.chain_match ? 'matches chain' : 'unknown', 'Indexer state'],
-    [`${int(s.lag_slots ?? 0)} slots`, 'Indexer lag'],
-    [int(s.slot), 'Indexed slot'],
-    [s.program ? `<code title="${esc(s.program)}" style="font-size:15px">${esc(short(s.program, 6, 6))}</code>` : 'not deployed', 'Finding program'],
-    [s.apostille_program ? `<code title="${esc(s.apostille_program)}" style="font-size:15px">${esc(short(s.apostille_program, 6, 6))}</code>` : 'not set', 'Apostille program'],
-    [int(Object.values(s.clerks_by_provider || {}).reduce((a, b) => a + Number(b), 0)), 'Clerks per provider, summed'],
-    [st?.review_fund ? `${sol(st.review_fund.balance || 0)} <small class="mute" style="font-size:14px">SOL</small>` : '<span class="mute">n/a</span>', 'Review Fund, available'],
-    [st?.review_fund ? `${sol(st.review_fund.paid || 0)} <small class="mute" style="font-size:14px">SOL</small>` : '<span class="mute">n/a</span>', 'Paid to reviewers who proved a finding wrong'],
-  ];
+  const cells = statusCells(s, st, window.FINDING || {});
+  const started = Number(s.indexed_slot ?? s.slot ?? 0) > 0;
+  const note = $('[data-note]');
+  if (note) { note.hidden = started; note.textContent = started ? '' : 'Idle: the indexer has not folded a transaction of the program, so there is nothing to report. Values appear here as soon as it does; none is ever estimated.'; }
   $('[data-top]').innerHTML = cells.map(([n, l]) => `<div><div class="n">${n}</div><div class="l k">${l}</div></div>`).join('');
   const nn = s.notaries || [];
   $('[data-notaries]').innerHTML = nn.length ? `<div class="table"><table><thead><tr><th>Notary</th><th>Grade</th><th>Reachable</th></tr></thead><tbody>${nn.map(n => `<tr><td><code>${esc(short(n.key))}</code></td><td>${n.grade === 'A' ? '<span class="cin">sealed A</span>' : n.grade === 'B' ? 'sealed B (server key)' : esc(n.grade || '')}</td><td><span class="dot ${n.reachable ? 'ok' : 'bad'}"></span>${n.reachable ? 'yes' : 'no'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mute">No notary is registered with the bench yet.</p>';

@@ -15,6 +15,10 @@ import { filterClosing, mentionsClosing, CLOSING as CLOSING_RE } from './closing
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
 const CHECK = process.argv.includes('--check');
+// /reports is rendered from other parts' files (audit, fuzz), so its pages are build output only: never committed, never compared
+// by --check, rebuilt on every deploy. `--reports` writes just those (the tests use it).
+const ONLY_REPORTS = process.argv.includes('--reports');
+const isReport = p => p === 'reports.html' || p.startsWith('reports/');
 const REPO = 'https://github.com/liakh10/finding/blob/main/';
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const exists = p => fs.existsSync(path.join(ROOT, p));
@@ -208,6 +212,8 @@ for (const [file, html] of outputs) {
 
 let changed = 0;
 for (const [p, s] of outputs) {
+  if (CHECK && isReport(p)) continue;
+  if (ONLY_REPORTS && !isReport(p)) continue;
   const f = path.join(ROOT, p);
   const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
   if (cur === s) continue;
@@ -217,4 +223,8 @@ for (const [p, s] of outputs) {
 }
 // pages are written either way (so a local preview shows the problem); the exit code fails a check or a deploy
 if (problems.length) { console.error([...new Set(problems)].join('\n')); process.exit(1); }
-console.log(CHECK ? `site: ${outputs.size} files match, links and copy clean` : `site: ${outputs.size} files, ${changed} written`);
+// report pages of a source that no longer exists are removed, so a deleted report never lingers in a deploy
+if (!CHECK && fs.existsSync(path.join(ROOT, 'reports'))) {
+  for (const f of fs.readdirSync(path.join(ROOT, 'reports'))) if (f.endsWith('.html') && !outputs.has(`reports/${f}`)) fs.rmSync(path.join(ROOT, 'reports', f));
+}
+console.log(CHECK ? `site: ${[...outputs.keys()].filter(p => !isReport(p)).length} committed files match, links and copy clean (reports are built on deploy)` : `site: ${outputs.size} files, ${changed} written`);

@@ -457,3 +457,5 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
   .decide li, .decide li + li { padding: 14px 0 0; border-left: 0; }
   .decide li + li { border-top: 1px solid var(--rule); margin-top: 14px; }
 }
+/* a value that does not exist yet: a short grey rule (never a zero, never a dash character) */
+.nil { display: inline-block; width: 22px; height: 1px; background: var(--mute); vertical-align: middle; margin: 0 2px; }

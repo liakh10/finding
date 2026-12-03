@@ -12,3 +12,7 @@ test-ledger/
 .data/
 /public/
 .env*
+
+# /reports pages are build output (site/build.mjs renders them from audit/ and <part>/reports/ on every deploy)
+/reports.html
+/reports/*.html

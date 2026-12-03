@@ -58,21 +58,24 @@ export default async function handler(req, res) {
   ready ||= init();
   fonts ||= loadFonts();
   await ready;
-  let view = null;
-  if (key === 'home') {
-    const list = await getJSON(`${base(req)}/v1/cases?limit=1`);
-    const top = list?.items?.[0];
-    if (top) { const c = await getJSON(`${base(req)}/v1/cases/${encodeURIComponent(top.case)}`); if (c && !c.__missing) view = c; }
-  } else if (key !== 'specimen') {
+  let view = null, generic = key === 'home';
+  if (key !== 'home' && key !== 'specimen') {
     view = await getJSON(`${base(req)}/v1/cases/${encodeURIComponent(key)}`);
-    if (!view || view.__missing) { res.statusCode = 404; res.setHeader('content-type', 'text/plain'); return res.end('unknown case'); }
+    // an unknown case (or an API that is not answering) still unfurls: the site card, never a broken image
+    if (!view || view.__missing) { view = null; generic = true; }
+  }
+  if (generic) {
+    const list = await getJSON(`${base(req)}/v1/cases?limit=1`);
+    const top = (list?.cases || list?.items || [])[0];
+    if (top) { const c = await getJSON(`${base(req)}/v1/cases/${encodeURIComponent(top.case)}`); if (c && !c.__missing) view = c; }
   }
   const svg = cardSVG(view, { host: domain(req), specimen: !view });
   const { Resvg } = require('@resvg/resvg-wasm');
   const r = new Resvg(svg, { fitTo: { mode: 'width', value: 1200 }, font: { fontBuffers: await fonts, defaultFontFamily: 'IBM Plex Mono', loadSystemFonts: false } });
   res.statusCode = 200;
   res.setHeader('content-type', 'image/png');
-  const settled = view && ['final', 'overturned', 'no_finding'].includes(view.finding?.status);
+  const settled = !generic && view && ['final', 'overturned', 'no_finding'].includes(view.finding?.status);
+  if (generic && key !== 'home') res.setHeader('x-finding-card', 'site');
   res.setHeader('cache-control', settled ? 'public, max-age=3600, s-maxage=86400' : 'public, max-age=30, s-maxage=60');
   res.end(Buffer.from(r.render().asPng()));
 }

@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { normalize, benchSVG, geometry, findingLetter, describe as describeCase, RATIOS } from '../../ui/bench.js';
-import { rowCase } from '../../ui/rows.js';
+import { rowCase, statusCells } from '../../ui/rows.js';
 import { cardSVG, wrap, cleanHost } from '../../ui/card.js';
 import { SPECIMEN } from '../../ui/specimen.js';
 import { promptText, problems } from '../../ui/prompt.js';
@@ -27,6 +27,8 @@ import { voidOf } from '../../ui/fmt.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/fixtures/fixture.json'), 'utf8'));
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
+// /reports pages are build output, never committed: render them from the current audit and fuzz files before the tests read them
+execFileSync(process.execPath, ['site/build.mjs', '--reports'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } });
 
 /* ------------------------------------------------------------ the figure */
 
@@ -213,7 +215,44 @@ test('format: one-line model strings, grade labels, finality never prints a cloc
 
 test('build: the committed pages are current, every internal link resolves, the copy is clean', () => {
   const out = execFileSync(process.execPath, ['site/build.mjs', '--check'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } });
-  assert.match(out, /files match, links and copy clean/);
+  assert.match(out, /committed files match, links and copy clean/);
+});
+
+test('build: /reports pages are build output only: rebuilt from the sources, never tracked, never compared by --check', () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'reports.html')) && fs.existsSync(path.join(ROOT, 'reports/audit.html')));
+  // a stale or foreign report page on disk does not fail the check, and the next build replaces or removes it
+  const stale = path.join(ROOT, 'reports/zz-stale-probe.html');
+  const audit = path.join(ROOT, 'reports/audit.html');
+  const good = fs.readFileSync(audit, 'utf8');
+  fs.writeFileSync(stale, '<p>old</p>'); fs.writeFileSync(audit, '<p>stale</p>');
+  try {
+    execFileSync(process.execPath, ['site/build.mjs', '--check'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } });
+    execFileSync(process.execPath, ['site/build.mjs', '--reports'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } });
+    assert.equal(fs.existsSync(stale), false);
+    assert.equal(fs.readFileSync(audit, 'utf8'), good);
+  } finally { fs.rmSync(stale, { force: true }); }
+  if (fs.existsSync(path.join(ROOT, '.git'))) {
+    assert.equal(execFileSync('git', ['ls-files', 'reports', 'reports.html'], { cwd: ROOT, encoding: 'utf8' }).trim(), '');
+    assert.match(read('.gitignore'), /^\/reports\/\*\.html$/m);
+  }
+  assert.match(read('vercel.json'), /"buildCommand": "node site\/build\.mjs && /);
+});
+
+test('status: before the program is deployed every part is idle in grey: no zero slots, no zero SOL, no program id', () => {
+  const empty = { slot: 0, indexed_slot: 0, lag_slots: null, chain_match: null, program: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', apostille_program: '3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym', notaries: [], clerks_by_provider: {}, benches: [] };
+  const stats = { slot: 0, review_fund: { balance: null, paid: '0', received: '0' } };
+  const html = statusCells(empty, stats, { PROGRAM: '' }).map(c => c[0]).join('|');
+  assert.doesNotMatch(html, /alarm|spgDo|3Jxef|\b0\b|SOL|slots/);
+  assert.match(html, /idle/);
+  assert.equal((html.match(/class="nil"/g) || []).length, 7);
+  // running: real values; red only for a real fault
+  const live = { slot: 500_000, indexed_slot: 499_990, lag_slots: 10, chain_match: true, program: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', apostille_program: '3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym', clerks_by_provider: { anthropic: 3 } };
+  const ok = statusCells(live, { review_fund: { balance: '1284000000', paid: '0' } }, { PROGRAM: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p' }).map(c => c[0]).join('|');
+  assert.doesNotMatch(ok, /alarm|class="nil"/);
+  assert.match(ok, /matches chain/); assert.match(ok, /10 slots/); assert.match(ok, /1\.284/); assert.match(ok, /spgDoT/);
+  assert.match(statusCells({ ...live, chain_match: false }, null, { PROGRAM: 'x' })[0][0], /alarm/);
+  assert.match(statusCells({ ...live, lag_slots: 5000 }, null, { PROGRAM: 'x' })[1][0], /alarm/);
+  assert.doesNotMatch(statusCells({ ...live, lag_slots: 5000 }, null, { PROGRAM: '' })[1][0], /alarm/);
 });
 
 /* ------------------------------------------------------------ the local server */
@@ -242,7 +281,11 @@ test('server: every route, the per-case preview, the card PNG, the API seam and 
     assert.equal(card.headers.get('content-type'), 'image/png');
     assert.equal(Buffer.from(await card.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
     assert.equal((await fetch(`${s.base}/api/card?case=home`)).status, 200);
-    assert.equal((await fetch(`${s.base}/api/card?case=${'1'.repeat(40)}`)).status, 404);
+    // an unknown case still unfurls: the site card, never a broken image
+    const unknown = await fetch(`${s.base}/api/card?case=${'1'.repeat(40)}`);
+    assert.equal(unknown.status, 200);
+    assert.equal(unknown.headers.get('content-type'), 'image/png');
+    assert.equal(unknown.headers.get('x-finding-card'), 'site');
     const stats = await (await fetch(`${s.base}/v1/stats`)).json();
     assert.equal(typeof stats.findings.final, 'number');
     const list = await (await fetch(`${s.base}/v1/cases?limit=3`)).json();
@@ -264,6 +307,9 @@ test('server: an empty docket is honest: zeros, empty lists, the specimen card',
     assert.equal(st.lamports_to_clerks, '0');
     assert.deepEqual((await (await fetch(`${s.base}/v1/cases`)).json()).cases, []);
     assert.equal((await fetch(`${s.base}/api/card?case=home`)).status, 200);
+    const unknown = await fetch(`${s.base}/api/card?case=${'1'.repeat(40)}`);
+    assert.equal(unknown.status, 200);
+    assert.equal(Buffer.from(await unknown.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
   } finally { s.stop(); }
 });
 
