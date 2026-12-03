@@ -49,11 +49,11 @@ fn seat_mut<'a>(case: &'a mut Case, review: Option<&'a mut Review>, code: u8) ->
     }
 }
 
-/// A2-01: the hash a draw on `provider`'s roll uses: the SlotHashes entry of the first held slot >= max(target, the roll's last change
-/// + 1), so nobody can change the roll after seeing the hash; once that slot left SlotHashes, the late seed fixed at ask (FF-25).
-fn draw_hash(sh: &AccountInfo, pages: &[AccountInfo], provider: u16, target: u64, late: &[u8; 32]) -> Result<[u8; 32]> {
-    let changed = ext::roll_u64(ext::find_page(pages, provider, 0)?, ROLL_CHANGED_AT)?;
-    match ext::seed_from(sh, target.max(changed + 1))? {
+/// A2-01/FF-36: the hash a draw uses: the SlotHashes entry of the first held slot >= target (a slot fixed before anyone sees it);
+/// the draw itself reads the roll as it was at that slot (roll_prefix), so no join or leave after it moves anything. Once that slot
+/// left SlotHashes: the late seed fixed at ask (FF-25).
+fn draw_hash(sh: &AccountInfo, target: u64, late: &[u8; 32]) -> Result<[u8; 32]> {
+    match ext::seed_from(sh, target)? {
         ext::Seed::Ready(h) => Ok(h),
         ext::Seed::NotYet => err!(E::BadSlotHashes),
         ext::Seed::FellOut => Ok(*late),
@@ -61,17 +61,19 @@ fn draw_hash(sh: &AccountInfo, pages: &[AccountInfo], provider: u16, target: u64
 }
 
 /// The clerk designated for a sealed seat now (phase p = (slot - assigned) / designated_slots, k = p mod 64), from the fixed seed.
-fn designated_sealed(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64) -> Result<Option<Pubkey>> {
-    let total = ext::roll_total(pages, provider)?;
+fn designated_sealed(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, t: u64) -> Result<Option<Pubkey>> {
+    let total = ext::roll_prefix(pages, provider, t)?;
     if total == 0 {
         return Ok(None);
     }
     let i = draw(seed, &case.to_bytes(), code, (phase % 64) as u8, total);
-    Ok(Some(ext::roll_at(pages, provider, i)?))
+    let k = ext::roll_at(pages, provider, i)?;
+    // a tombstone (the clerk left) designates nobody this phase: a leave never hands the seat to someone else (FF-36)
+    Ok((k != Pubkey::default()).then_some(k))
 }
 /// The attested pair of phase p (k = 64 + 2(p mod 32), 65 + 2(p mod 32); the second moves on while equal), or the third (k = 192 + p mod 64).
-fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool, exclude: &[Pubkey]) -> Result<[Option<Pubkey>; 2]> {
-    let total = ext::roll_total(pages, provider)?;
+fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool, exclude: &[Pubkey], t: u64) -> Result<[Option<Pubkey>; 2]> {
+    let total = ext::roll_prefix(pages, provider, t)?;
     if total == 0 {
         return Ok([None, None]);
     }
@@ -81,7 +83,7 @@ fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], ca
         let mut i = draw(seed, &c, code, 192 + (phase % 64) as u8, total);
         for _ in 0..total {
             let k = ext::roll_at(pages, provider, i)?;
-            if !exclude.contains(&k) {
+            if k != Pubkey::default() && !exclude.contains(&k) {
                 return Ok([Some(k), None]);
             }
             i = (i + 1) % total;
@@ -90,45 +92,50 @@ fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], ca
     }
     let k = 64 + 2 * (phase % 32) as u8;
     let a = draw(seed, &c, code, k, total);
+    let some = |k: Pubkey| (k != Pubkey::default()).then_some(k);
     let first = ext::roll_at(pages, provider, a)?;
     if total < 2 {
-        return Ok([Some(first), None]);
+        return Ok([some(first), None]);
     }
     let mut b = draw(seed, &c, code, k + 1, total);
     if b == a {
         b = (b + 1) % total;
     }
-    Ok([Some(first), Some(ext::roll_at(pages, provider, b)?)])
+    Ok([some(first), some(ext::roll_at(pages, provider, b)?)])
 }
 
 /// Swap-remove a clerk from a provider's roll (the last key moves into its place; that clerk's Clerk account is among `pages`).
 fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'info>]) -> Result<()> {
+    // FF-36: append-only: the entry becomes a tombstone (zero key), nothing moves
     let pi = provider as usize;
     let p0 = ext::find_page(pages, provider, 0)?;
     let total = ext::roll_u32(p0, ROLL_TOTAL_AT)?;
-        let pos = k.roll_pos[pi];
-        require!(pos != NO_POS && pos < total, E::ClerkState);
-        let last = total - 1;
-        let last_page = ext::find_page(pages, provider, (last as usize / ROLL_PAGE) as u16)?;
-        if pos != last {
-            let moved = ext::roll_key(last_page, last as usize % ROLL_PAGE)?;
-            let mi = pages.iter().find(|a| *a.owner == crate::ID && a.key() == Pubkey::find_program_address(&[CLERK_SEED, moved.as_ref()], &crate::ID).0).ok_or(E::WrongClerk)?;
-            let mut m: Account<Clerk> = Account::try_from(mi)?;
-            require!(m.roll_pos[pi] == last, E::WrongClerk);
-            m.roll_pos[pi] = pos;
-            m.exit(&crate::ID)?;
-            let own = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
-            ext::roll_set_key(own, pos as usize % ROLL_PAGE, &moved)?;
-        }
-        ext::roll_set_key(last_page, last as usize % ROLL_PAGE, &Pubkey::default())?;
-        let len = ext::roll_u32(last_page, ROLL_LEN_AT)?;
-        ext::roll_set_u32(last_page, ROLL_LEN_AT, len - 1)?;
-        ext::roll_set_u32(p0, ROLL_TOTAL_AT, last)?;
-        ext::roll_set_u64(p0, ROLL_CHANGED_AT, Clock::get()?.slot)?;
-        k.roll_pos[pi] = NO_POS;
-        k.caps &= !bit(provider);
-    
+    let pos = k.roll_pos[pi];
+    require!(pos != NO_POS && pos < total, E::ClerkState);
+    let page = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
+    require_keys_eq!(ext::roll_key(page, pos as usize % ROLL_PAGE)?, k.key, E::WrongClerk);
+    ext::roll_set_key(page, pos as usize % ROLL_PAGE, &Pubkey::default())?;
+    ext::roll_set_u64(p0, ROLL_CHANGED_AT, Clock::get()?.slot)?;
+    k.roll_pos[pi] = NO_POS;
+    k.caps &= !bit(provider);
     Ok(())
+}
+
+/// A2-02/R2-03: a phase taker that posted nothing (and did not release the seat) pays max(bond * miss_bps, the seat fee), at most its
+/// bond, to the Review Fund. Its Clerk address must be among `accs` (an account really gone pays nothing).
+fn charge_taker<'info>(accs: &'info [AccountInfo<'info>], taker: &Pubkey, fee: u64, miss_bps: u64, fund: &AccountInfo<'info>) -> Result<u64> {
+    let addr = Pubkey::find_program_address(&[CLERK_SEED, taker.as_ref()], &crate::ID).0;
+    let a = accs.iter().find(|a| a.key() == addr).ok_or(E::WrongClerk)?;
+    if *a.owner != crate::ID || a.data_is_empty() {
+        return Ok(0);
+    }
+    let mut k: Account<Clerk> = Account::try_from(a)?;
+    let charge = mul_bps(k.bond, miss_bps).max(fee).min(k.bond);
+    ext::shift(a, fund, charge)?;
+    k.bond -= charge;
+    k.misses += 1;
+    k.exit(&crate::ID)?;
+    Ok(charge)
 }
 
 fn pay_crank<'info>(from: &AccountInfo<'info>, escrow: &mut u64, cranker: &AccountInfo<'info>, fee: u64) -> Result<u64> {
@@ -365,10 +372,10 @@ pub mod finding {
         require!(!c.closing, E::Closing);
         require!(c.paused & PAUSE_CLERKS == 0, E::Paused);
         require!(bond >= c.params.clerk_bond_sealed, E::LowBond);
-        // A2-17: the owner must be an account that can receive lamports later (a system-owned wallet, not a sysvar or a program)
+        // A2-17: the owner signs (so it is a key someone holds, never a reserved address) and is a system-owned wallet
         let o = &ctx.accounts.owner_account;
         require_keys_eq!(o.key(), owner, E::WrongRecipient);
-        require!(*o.owner == anchor_lang::solana_program::system_program::ID && !o.executable && o.key() != anchor_lang::solana_program::system_program::ID, E::WrongRecipient);
+        require!(*o.owner == anchor_lang::solana_program::system_program::ID && !o.executable, E::WrongRecipient);
         ext::pay_system(&ctx.accounts.key.to_account_info(), &ctx.accounts.clerk.to_account_info(), &ctx.accounts.system_program.to_account_info(), bond)?;
         let k = &mut ctx.accounts.clerk;
         k.key = ctx.accounts.key.key();
@@ -384,8 +391,8 @@ pub mod finding {
         Ok(())
     }
 
-    /// Join (on) or leave (off) a provider's roll. Remaining accounts: the roll pages this touches (page 0, the last page, and for
-    /// `off` the clerk's own page), then for `off` the Clerk account whose key moves into the freed place (when it is not this one).
+    /// Join (on: appended at the end) or leave (off: the entry becomes a tombstone; nothing moves, FF-36) a provider's roll.
+    /// Remaining accounts: page 0, and the page the entry is appended to / sits in.
     pub fn set_cap<'info>(ctx: Context<'info, SetCap<'info>>, provider: u16, on: bool) -> Result<()> {
         require!(provider_ok(provider), E::BadProvider);
         let cfg = &ctx.accounts.config;
@@ -406,6 +413,7 @@ pub mod finding {
             let page = ext::find_page(pages, provider, (total as usize / ROLL_PAGE) as u16).map_err(|_| error!(E::RollFull))?;
             let at = total as usize % ROLL_PAGE;
             ext::roll_set_key(page, at, &k.key)?;
+            ext::roll_set_joined(page, at, slot)?;
             let len = ext::roll_u32(page, ROLL_LEN_AT)?;
             ext::roll_set_u32(page, ROLL_LEN_AT, len + 1)?;
             ext::roll_set_u32(p0, ROLL_TOTAL_AT, total + 1)?;
@@ -775,15 +783,15 @@ pub mod finding {
         for (i, s) in seats.iter_mut().enumerate() {
             let code = if is_court { COURT + i as u8 } else { i as u8 };
             // A2-01: the phase-0 clerks are fixed here, from a slot hash later than the roll's last change
-            let h = draw_hash(&sh, pages, s.provider, target, &late)?;
+            let h = draw_hash(&sh, target, &late)?;
             s.drawn_slot = slot;
             s.phase = 0;
             if mode == MODE_ATTESTED && !is_court {
-                let [a, b] = designated_attested(pages, s.provider, &h, &case_key, code, 0, false, &[])?;
+                let [a, b] = designated_attested(pages, s.provider, &h, &case_key, code, 0, false, &[], target)?;
                 s.drawn[0] = a.unwrap_or_default();
                 s.drawn[1] = b.unwrap_or_default();
             } else {
-                s.drawn[0] = designated_sealed(pages, s.provider, &h, &case_key, code, 0)?.unwrap_or_default();
+                s.drawn[0] = designated_sealed(pages, s.provider, &h, &case_key, code, 0, target)?.unwrap_or_default();
             }
             clerks.push(s.drawn[0]);
         }
@@ -844,36 +852,26 @@ pub mod finding {
         let target = if third { s.drawn_slot + 1 } else { s.drawn_slot + d_slots };
         // A2-02: the phase's taker that posted nothing pays for holding the seat
         if !third && s.taker != Pubkey::default() && s.taken_slot >= s.drawn_slot {
-            let addr = Pubkey::find_program_address(&[CLERK_SEED, s.taker.as_ref()], &crate::ID).0;
-            let a = pages.iter().find(|a| a.key() == addr).ok_or(E::WrongClerk)?;
-            if *a.owner == crate::ID && !a.data_is_empty() {
-                let mut k: Account<Clerk> = Account::try_from(a)?;
-                let slash = mul_bps(k.bond, p.miss_bps as u64);
-                ext::shift(a, &fund, slash)?;
-                k.bond -= slash;
-                k.misses += 1;
-                k.exit(&crate::ID)?;
-                to_fund = slash;
-            }
+            to_fund = charge_taker(pages, &s.taker, s.fee, p.miss_bps as u64, &fund)?;
             missed = s.taker;
             s.taker = Pubkey::default();
         }
         let late = sha256(&[b"FOF-SEED-LATE", &seed0, case_key.as_ref(), &[seat], &s.phase.to_le_bytes()]);
-        let h = draw_hash(&sh, pages, s.provider, target, &late)?;
+        let h = draw_hash(&sh, target, &late)?;
         if third {
-            let [x, _] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, true, &s.committers[..s.n_commits as usize])?;
+            let [x, _] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, true, &s.committers[..s.n_commits as usize], target)?;
             s.drawn[2] = x.unwrap_or_default();
         } else {
             s.phase = s.phase.wrapping_add(1);
             if s.needed == 3 {
-                let [x, _] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, true, &s.committers[..s.n_commits as usize])?;
+                let [x, _] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, true, &s.committers[..s.n_commits as usize], target)?;
                 s.drawn[2] = x.unwrap_or_default();
             } else if s.status == S_COMMITTING || attested_now {
-                let [a, b] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, false, &[])?;
+                let [a, b] = designated_attested(pages, s.provider, &h, &case_key, seat, s.phase as u64, false, &[], target)?;
                 s.drawn[0] = a.unwrap_or_default();
                 s.drawn[1] = b.unwrap_or_default();
             } else {
-                s.drawn[0] = designated_sealed(pages, s.provider, &h, &case_key, seat, s.phase as u64)?.unwrap_or_default();
+                s.drawn[0] = designated_sealed(pages, s.provider, &h, &case_key, seat, s.phase as u64, target)?.unwrap_or_default();
             }
         }
         let review = ctx.accounts.review.as_mut().map(|r| &mut ***r);
@@ -933,6 +931,7 @@ pub mod finding {
         t.clerk = k.key;
         t.salt_hash = salt_hash;
         t.slot = slot;
+        t.released = false;
         t.bump = ctx.bumps.take;
         emit!(SeatTaken { case: case_key, seat, court: court(seat), clerk: k.key, phase: phase as u32, salt_hash });
         Ok(())
@@ -999,7 +998,7 @@ pub mod finding {
         let k = &ctx.accounts.clerk;
         require!(k.status == K_ACTIVE && k.cheats == 0 && k.bond >= cfg.params.clerk_bond_sealed, E::ClerkState);
         let take = &ctx.accounts.take;
-        require!(take.case == case_key && take.seat == seat && take.clerk == clerk_key, E::WrongAccount);
+        require!(take.case == case_key && take.seat == seat && take.clerk == clerk_key && !take.released, E::WrongAccount);
         let sl = salt(&cfg.domain, &crate::ID.to_bytes(), &case_key.to_bytes(), seat, &clerk_key.to_bytes(), &secret);
         require!(sha256(&[&sl]) == take.salt_hash, E::WrongRequest);
         let (min_grade, need_witness, n_options, end) = {
@@ -1118,6 +1117,52 @@ pub mod finding {
         Ok(())
     }
 
+    /// R2-02: the seat's taker hands the seat back without a penalty by showing a sealed answer under its own commit that cannot count
+    /// (an upstream error, bit5, or a 2xx reply the answer check does not read). The salt is revealed (event), the Take can never post,
+    /// and the seat waits for the next phase. A hidden counting answer under the same commit stays provable (prove_cherry_pick).
+    pub fn release_seat<'info>(ctx: Context<'info, ReleaseSeat<'info>>, seat: u8, secret: [u8; 32]) -> Result<()> {
+        let cfg = &ctx.accounts.config;
+        let case_key = ctx.accounts.case.key();
+        let clerk_key = ctx.accounts.key.key();
+        let take = &ctx.accounts.take;
+        require!(take.case == case_key && take.seat == seat && take.clerk == clerk_key && !take.released, E::WrongAccount);
+        let sl = salt(&cfg.domain, &crate::ID.to_bytes(), &case_key.to_bytes(), seat, &clerk_key.to_bytes(), &secret);
+        require!(sha256(&[&sl]) == take.salt_hash, E::WrongRequest);
+        let n_options = ctx.accounts.case.n_options;
+        let t = &ctx.accounts.template;
+        let b = &ctx.accounts.buffer;
+        let blen = buffer_head(b, &case_key, seat, &clerk_key)?;
+        require!(b.data_len() == ANS_HEAD + blen, E::BadBuffer);
+        let leaf = {
+            let d = b.try_borrow_data()?;
+            let pl = apostille::split_payload(&d[ANS_HEAD..])?;
+            let vr = apostille::verify(&cfg.apostille_program, &ctx.accounts.apostille_program, &ctx.accounts.apostille_config, &ctx.accounts.notary, &ctx.accounts.batch_log, ctx.accounts.epoch.as_ref().map(|e| e.as_ref()), &pl)?;
+            require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::WrongModel);
+            require!(vr.after_slot >= take.slot, E::Timing);
+            let rd = ctx.accounts.record.try_borrow_data()?;
+            let (raw_len, prompt_len) = (u32::from_le_bytes(rd[REC_RAW_LEN..REC_RAW_LEN + 4].try_into().unwrap()) as usize, u32::from_le_bytes(rd[REC_PROMPT_LEN..REC_PROMPT_LEN + 4].try_into().unwrap()) as usize);
+            let prompt = &rd[REC_HEAD + raw_len..REC_HEAD + raw_len + prompt_len];
+            require!(sha256(&[TAG_REQ, &sl, t.prefix(), prompt, t.suffix()]) == vr.request_commit, E::WrongRequest);
+            let unusable = vr.flags & apostille::FLAG_UPSTREAM_ERROR != 0
+                || (sha256(&[TAG_RESP, &sl, pl.resp]) == vr.response_commit && read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options).is_err());
+            require!(unusable, E::Policy);
+            vr.leaf
+        };
+        {
+            let review = ctx.accounts.review.as_mut().map(|r| &mut ***r);
+            let s = seat_mut(&mut ctx.accounts.case, review, seat)?;
+            require!(s.status == S_OPEN && s.template == ctx.accounts.template.key(), E::SeatState);
+            if s.taker == clerk_key {
+                s.taker = Pubkey::default();
+            }
+        }
+        ctx.accounts.take.released = true;
+        ctx.accounts.config.counters.buffers -= 1;
+        ext::close(&ctx.accounts.buffer, &ctx.accounts.key.to_account_info())?;
+        emit!(SeatReleased { case: case_key, seat, court: court(seat), clerk: clerk_key, salt: sl, leaf });
+        Ok(())
+    }
+
     /// The Take's rent back to its clerk once the case is closed (until then a Take keeps a clerk from a second salt, A2-18).
     pub fn close_take(ctx: Context<CloseTake>) -> Result<()> {
         let t = &ctx.accounts.take;
@@ -1221,7 +1266,10 @@ pub mod finding {
         let mut clerks: Vec<Option<(usize, Account<Clerk>)>> = Vec::with_capacity(n);
         for j in 0..n {
             let addr = Pubkey::find_program_address(&[CLERK_SEED, s.committers[j].as_ref()], &crate::ID).0;
-            let found = ctx.remaining_accounts.iter().position(|a| a.key() == addr && *a.owner == crate::ID && !a.data_is_empty());
+            // R2-04: every committer's Clerk address must be passed; only an account that is really gone is skipped
+            let at = ctx.remaining_accounts.iter().position(|a| a.key() == addr).ok_or(E::WrongClerk)?;
+            let live = *ctx.remaining_accounts[at].owner == crate::ID && !ctx.remaining_accounts[at].data_is_empty();
+            let found = live.then_some(at);
             let entry = match found {
                 Some(i) => {
                     let a = &ctx.remaining_accounts[i];
@@ -1235,10 +1283,7 @@ pub mod finding {
                     }
                     Some((i, k))
                 }
-                None => {
-                    require!(!ctx.remaining_accounts.iter().any(|a| a.key() == addr), E::WrongClerk);
-                    None
-                }
+                None => None,
             };
             if s.reveals[j] == NONE {
                 missed.push(s.committers[j]);
@@ -1305,7 +1350,7 @@ pub mod finding {
 
     /// Crank: when every seat is resolved or the answer window ended (attested seats settled first). Writes the Finding under the
     /// standard over the full bench weight; refunds what no seat earned (the finding bond and a callback's crank stay).
-    pub fn tally(ctx: Context<TallyCase>) -> Result<()> {
+    pub fn tally<'info>(ctx: Context<'info, TallyCase<'info>>) -> Result<()> {
         let slot = now()?;
         let fee = ctx.accounts.case.crank_fee;
         let case_key = ctx.accounts.case.key();
@@ -1316,11 +1361,20 @@ pub mod finding {
         require!(!c.seats.iter().any(|s| s.status == S_COMMITTING), E::SettleFirst);
         let resolved = c.seats.iter().all(|s| s.status != S_OPEN);
         require!(resolved || slot > c.answer_end_slot, E::WindowOpen);
+        let miss_bps = ctx.accounts.config.params.miss_bps as u64;
+        let fund = ctx.accounts.review_fund.to_account_info();
+        let mut charged = 0u64;
         for s in c.seats.iter_mut() {
             if s.status == S_OPEN {
+                // R2-03: a seat still held by its phase's taker at the end: the taker pays (remaining accounts: its Clerk address)
+                if s.taker != Pubkey::default() && s.taken_slot >= s.drawn_slot {
+                    charged += charge_taker(ctx.remaining_accounts, &s.taker, s.fee, miss_bps, &fund)?;
+                    s.taker = Pubkey::default();
+                }
                 s.status = S_EMPTY;
             }
         }
+        ctx.accounts.review_fund.inflow += charged;
         let paid = pay_crank(&case_info, &mut c.escrow, &cranker, fee)?;
         let keep = c.finding_bond + if c.callback.is_some() { fee } else { 0 };
         let refund = c.escrow.saturating_sub(keep);
@@ -1471,11 +1525,18 @@ pub mod finding {
         require_keys_eq!(reviewer.key(), r.reviewer, E::WrongRecipient);
         let resolved = r.seats.iter().all(|s| s.status != S_OPEN && s.status != S_COMMITTING);
         require!(resolved || slot > r.answer_end_slot, E::WindowOpen);
+        let mut charged = 0u64;
         for s in r.seats.iter_mut() {
             if s.status == S_OPEN || s.status == S_COMMITTING {
+                if s.taker != Pubkey::default() && s.taken_slot >= s.drawn_slot {
+                    charged += charge_taker(ctx.remaining_accounts, &s.taker, s.fee, p.miss_bps as u64, &fund_info)?;
+                    s.taker = Pubkey::default();
+                }
                 s.status = S_EMPTY;
             }
         }
+        ctx.accounts.review_fund.inflow += charged;
+        let r = &mut ctx.accounts.review;
         let crank_fee = ctx.accounts.case.crank_fee;
         let r = &mut ctx.accounts.review;
         let paid = pay_crank(&review_info, &mut r.escrow, &cranker, crank_fee)?;
@@ -1521,7 +1582,11 @@ pub mod finding {
                 // A2-05: each voter's Clerk account is optional (looked up by address); a share without its account goes to the fund
                 for v in voters.iter() {
                     let addr = Pubkey::find_program_address(&[CLERK_SEED, v.as_ref()], &crate::ID).0;
-                    let Some(a) = ctx.remaining_accounts.iter().find(|a| a.key() == addr && *a.owner == crate::ID && !a.data_is_empty()) else { continue };
+                    // R2-05: the voter's Clerk address must be passed; only an account that is really gone gives its share to the fund
+                    let a = ctx.remaining_accounts.iter().find(|a| a.key() == addr).ok_or(E::WrongClerk)?;
+                    if *a.owner != crate::ID || a.data_is_empty() {
+                        continue;
+                    }
                     let mut k: Account<Clerk> = Account::try_from(a)?;
                     ext::shift(&review_info, a, each)?;
                     k.unclaimed += each;
@@ -2069,8 +2134,8 @@ pub struct OpenRoll<'info> {
 pub struct RegisterClerk<'info> {
     #[account(mut)]
     pub key: Signer<'info>,
-    /// CHECK: the owner's account (= the owner arg; a system-owned wallet, A2-17)
-    pub owner_account: UncheckedAccount<'info>,
+    /// the owner (= the owner arg) signs: a key someone holds (A2-17)
+    pub owner_account: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
     #[account(init, payer = key, space = 8 + Clerk::INIT_SPACE, seeds = [CLERK_SEED, key.key().as_ref()], bump)]
@@ -2341,6 +2406,39 @@ pub struct PostSealedAnswer<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(seat: u8)]
+pub struct ReleaseSeat<'info> {
+    #[account(mut)]
+    pub key: Signer<'info>,
+    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [CASE_SEED, case.asker.as_ref(), &case.nonce.to_le_bytes()], bump = case.bump)]
+    pub case: Box<Account<'info, Case>>,
+    #[account(mut, seeds = [REVIEW_SEED, case.key().as_ref()], bump = review.bump)]
+    pub review: Option<Box<Account<'info, Review>>>,
+    /// CHECK: the case's Record (address = case.record; read by hand)
+    #[account(address = case.record @ E::WrongAccount)]
+    pub record: UncheckedAccount<'info>,
+    #[account(seeds = [TEMPLATE_SEED, &template.hash], bump = template.bump)]
+    pub template: Box<Account<'info, Template>>,
+    #[account(mut, seeds = [TAKE_SEED, case.key().as_ref(), &[seat], key.key().as_ref()], bump = take.bump)]
+    pub take: Box<Account<'info, Take>>,
+    /// CHECK: the clerk's answer buffer (checked by hand)
+    #[account(mut)]
+    pub buffer: UncheckedAccount<'info>,
+    /// CHECK: Config.apostille_program (checked before the CPI)
+    pub apostille_program: UncheckedAccount<'info>,
+    /// CHECK: checked by apostille::verify
+    pub apostille_config: UncheckedAccount<'info>,
+    /// CHECK: checked by apostille::verify
+    pub notary: UncheckedAccount<'info>,
+    /// CHECK: checked by apostille::verify
+    pub batch_log: UncheckedAccount<'info>,
+    /// CHECK: checked by apostille::verify
+    pub epoch: Option<UncheckedAccount<'info>>,
+}
+
+#[derive(Accounts)]
 pub struct CloseTake<'info> {
     #[account(mut)]
     pub key: Signer<'info>,
@@ -2389,6 +2487,8 @@ pub struct TallyCase<'info> {
     pub cranker: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [POOL_SEED, &[POOL_REVIEW_FUND]], bump = review_fund.bump)]
+    pub review_fund: Account<'info, Pool>,
     #[account(mut, seeds = [CASE_SEED, case.asker.as_ref(), &case.nonce.to_le_bytes()], bump = case.bump)]
     pub case: Box<Account<'info, Case>>,
     #[account(mut, seeds = [FINDING_SEED, case.key().as_ref()], bump = finding.bump)]

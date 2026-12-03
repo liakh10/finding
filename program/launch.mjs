@@ -295,7 +295,7 @@ if (HOUSE && c) {
     else {
       if (have < need) await send([SystemProgram.transfer({ fromPubkey: dev, toPubkey: HOUSE, lamports: need - have })], `house clerk: ${sol(need - have)} SOL for its bond, rent and float`, { units: 1000 });
       const hk = loadKey(keyFile('house-clerk'));
-      await makeSender(conn, HOUSE, { local: LOCAL, signer: hk })([await m.registerClerk(dev, new BN(bond.toString()), 0).accountsPartial({ key: HOUSE, ownerAccount: dev, config: K.config, clerk: K.clerk(HOUSE) }).instruction()], `house clerk registered (bond ${sol(bond)} SOL, owner = the dev)`, { units: 60_000 });
+      await makeSender(conn, HOUSE, { local: LOCAL, signer: hk })([await m.registerClerk(dev, new BN(bond.toString()), 0).accountsPartial({ key: HOUSE, ownerAccount: dev, config: K.config, clerk: K.clerk(HOUSE) }).instruction()], `house clerk registered (bond ${sol(bond)} SOL, owner = the dev, who co-signs)`, { units: 60_000, extra: [signer] });
       k = await fof.fetch('clerk', K.clerk(HOUSE));
     }
   }

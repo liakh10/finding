@@ -144,6 +144,16 @@ pub struct SeatRedesignated {
     pub to_fund: u64,
 }
 #[event]
+pub struct SeatReleased {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub clerk: Pubkey,
+    /// the revealed salt: hunters can check every receipt under this seat commit
+    pub salt: [u8; 32],
+    pub leaf: [u8; 32],
+}
+#[event]
 pub struct SeatTaken {
     pub case: Pubkey,
     pub seat: u8,

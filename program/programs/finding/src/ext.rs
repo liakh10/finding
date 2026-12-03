@@ -203,6 +203,27 @@ pub fn roll_set_key(info: &AccountInfo, i: usize, k: &Pubkey) -> Result<()> {
     d[ROLL_KEYS_AT + 32 * i..ROLL_KEYS_AT + 32 * i + 32].copy_from_slice(k.as_ref());
     Ok(())
 }
+pub fn roll_joined(accs: &[AccountInfo], provider: u16, i: u32) -> Result<u64> {
+    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
+    let d = page.try_borrow_data()?;
+    let at = ROLL_JOINED_AT + 4 * (i as usize % ROLL_PAGE);
+    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
+}
+pub fn roll_set_joined(info: &AccountInfo, i: usize, slot: u64) -> Result<()> {
+    let mut d = info.try_borrow_mut_data()?;
+    let at = ROLL_JOINED_AT + 4 * i;
+    d[at..at + 4].copy_from_slice(&(slot.min(u32::MAX as u64) as u32).to_le_bytes());
+    Ok(())
+}
+/// FF-36: the roll as it was at slot `t`: the number of entries appended before `t` (entries are appended in slot order, so it is a
+/// prefix; only the newest entries are read).
+pub fn roll_prefix(accs: &[AccountInfo], provider: u16, t: u64) -> Result<u32> {
+    let mut n = roll_total(accs, provider)?;
+    while n > 0 && roll_joined(accs, provider, n - 1)? >= t {
+        n -= 1;
+    }
+    Ok(n)
+}
 /// The clerk at global index `i` of a provider's roll (pages among `accs`).
 pub fn roll_at(accs: &[AccountInfo], provider: u16, i: u32) -> Result<Pubkey> {
     let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;

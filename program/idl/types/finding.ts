@@ -2810,7 +2810,11 @@ export type Finding = {
           "signer": true
         },
         {
-          "name": "ownerAccount"
+          "name": "ownerAccount",
+          "docs": [
+            "the owner (= the owner arg) signs: a key someone holds (A2-17)"
+          ],
+          "signer": true
         },
         {
           "name": "config",
@@ -2870,6 +2874,146 @@ export type Finding = {
         {
           "name": "region",
           "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "releaseSeat",
+      "docs": [
+        "R2-02: the seat's taker hands the seat back without a penalty by showing a sealed answer under its own commit that cannot count",
+        "(an upstream error, bit5, or a 2xx reply the answer check does not read). The salt is revealed (event), the Take can never post,",
+        "and the seat waits for the next phase. A hidden counting answer under the same commit stays provable (prove_cherry_pick)."
+      ],
+      "discriminator": [
+        222,
+        199,
+        126,
+        134,
+        66,
+        153,
+        185,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "key",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "review",
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "record"
+        },
+        {
+          "name": "template"
+        },
+        {
+          "name": "take",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "writable": true
+        },
+        {
+          "name": "apostilleProgram"
+        },
+        {
+          "name": "apostilleConfig"
+        },
+        {
+          "name": "notary"
+        },
+        {
+          "name": "batchLog"
+        },
+        {
+          "name": "epoch",
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        },
+        {
+          "name": "secret",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -3294,8 +3438,8 @@ export type Finding = {
     {
       "name": "setCap",
       "docs": [
-        "Join (on) or leave (off) a provider's roll. Remaining accounts: the roll pages this touches (page 0, the last page, and for",
-        "`off` the clerk's own page), then for `off` the Clerk account whose key moves into the freed place (when it is not this one)."
+        "Join (on: appended at the end) or leave (off: the entry becomes a tombstone; nothing moves, FF-36) a provider's roll.",
+        "Remaining accounts: page 0, and the page the entry is appended to / sits in."
       ],
       "discriminator": [
         209,
@@ -3771,6 +3915,10 @@ export type Finding = {
               }
             ]
           }
+        },
+        {
+          "name": "reviewFund",
+          "writable": true
         },
         {
           "name": "case",
@@ -4853,6 +5001,19 @@ export type Finding = {
         1,
         36,
         211
+      ]
+    },
+    {
+      "name": "seatReleased",
+      "discriminator": [
+        182,
+        244,
+        54,
+        130,
+        160,
+        170,
+        128,
+        232
       ]
     },
     {
@@ -6778,7 +6939,7 @@ export type Finding = {
           {
             "name": "minAnswerSlots",
             "docs": [
-              "answer window bounds (1,500..=216,000; floor 1,500, 2,000 for witnessed benches, FF-08) and review window bound (<= 216,000)"
+              "answer window bounds (3,000..=216,000; floor 2,600, 3,100 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)"
             ],
             "type": "u64"
           },
@@ -7149,12 +7310,15 @@ export type Finding = {
           {
             "name": "changedSlot",
             "docs": [
-              "page 0: the slot of the last membership change; a draw uses a slot hash strictly after it (A2-01)"
+              "page 0: the slot of the last membership change (informational)"
             ],
             "type": "u64"
           },
           {
             "name": "keys",
+            "docs": [
+              "append-only entries (FF-36): a leave leaves a zero key (a tombstone), nothing ever moves"
+            ],
             "type": {
               "array": [
                 {
@@ -7163,6 +7327,18 @@ export type Finding = {
                     32
                   ]
                 },
+                256
+              ]
+            }
+          },
+          {
+            "name": "joined",
+            "docs": [
+              "the slot each entry was appended in: a draw for slot T counts only the entries appended before T (the roll as it was at T)"
+            ],
+            "type": {
+              "array": [
+                "u32",
                 256
               ]
             }
@@ -7593,6 +7769,51 @@ export type Finding = {
       }
     },
     {
+      "name": "seatReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "clerk",
+            "type": "pubkey"
+          },
+          {
+            "name": "salt",
+            "docs": [
+              "the revealed salt: hunters can check every receipt under this seat commit"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "leaf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "seatTaken",
       "type": {
         "kind": "struct",
@@ -7732,6 +7953,13 @@ export type Finding = {
           {
             "name": "slot",
             "type": "u64"
+          },
+          {
+            "name": "released",
+            "docs": [
+              "R2-02: released by release_seat (a sealed answer that cannot count): this Take can no longer post"
+            ],
+            "type": "bool"
           },
           {
             "name": "bump",

@@ -94,8 +94,9 @@ pub mod floors {
     pub const EXIT: u64 = 9_000;
     /// FF-08: a phase must outlast Apostille's batch latency (max_merge_slots 600 + margin)
     pub const DESIGNATED: u64 = 750;
-    pub const ANSWER: u64 = 1_500;
-    pub const ANSWER_WITNESSED: u64 = 2_000;
+    /// R2-06: two full phases fit: 2 x DESIGNATED + LATE_TAKE
+    pub const ANSWER: u64 = 2_600;
+    pub const ANSWER_WITNESSED: u64 = 3_100;
     pub const REVEAL: u64 = 600;
     pub const ASSIGN_DELAY: u64 = 2;
     /// FF-22: a counted call starts at least TAKE_GAP slots after the clerk's take (no salt chosen from calls made before it)
@@ -107,7 +108,9 @@ pub mod floors {
     /// A2-01: a clerk changes its rolls at most once per CAP_GAP slots; A2-11: no take later than LATE_TAKE before the window ends
     /// (take gap + Apostille's batch merge window 600 + post gap)
     pub const CAP_GAP: u64 = 750;
-    pub const LATE_TAKE: u64 = 64 + 600 + 128;
+    /// R2-07: take gap 64 + the model call and the notary's clock (up to 150) + batch merge 600 + post gap 128 + the post's own
+    /// transactions and margin (158)
+    pub const LATE_TAKE: u64 = 1_100;
 }
 #[cfg(feature = "quick")]
 pub mod floors {
@@ -165,7 +168,7 @@ pub struct Params {
     /// (0.01 SOL; 10,000), back at close unless the finding is overturned
     pub finding_bond_min: u64,
     pub finding_bond_bps: u32,
-    /// answer window bounds (1,500..=216,000; floor 1,500, 2,000 for witnessed benches, FF-08) and review window bound (<= 216,000)
+    /// answer window bounds (3,000..=216,000; floor 2,600, 3,100 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)
     pub min_answer_slots: u64,
     pub max_answer_slots: u64,
     pub max_review_slots: u64,
@@ -195,7 +198,7 @@ impl Params {
             upheld_clerk_bps: 5_000,
             finding_bond_min: LAMPORTS_PER_SOL / 100,
             finding_bond_bps: 10_000,
-            min_answer_slots: 1_500,
+            min_answer_slots: 3_000,
             max_answer_slots: 216_000,
             max_review_slots: 216_000,
         }
@@ -389,9 +392,12 @@ pub struct RollPage {
     pub total: u32,
     pub bump: u8,
     pub _pad: [u8; 3],
-    /// page 0: the slot of the last membership change; a draw uses a slot hash strictly after it (A2-01)
+    /// page 0: the slot of the last membership change (informational)
     pub changed_slot: u64,
+    /// append-only entries (FF-36): a leave leaves a zero key (a tombstone), nothing ever moves
     pub keys: [[u8; 32]; ROLL_PAGE],
+    /// the slot each entry was appended in: a draw for slot T counts only the entries appended before T (the roll as it was at T)
+    pub joined: [u32; ROLL_PAGE],
 }
 pub const ROLL_PROVIDER_AT: usize = 8;
 pub const ROLL_PAGE_AT: usize = 10;
@@ -400,7 +406,8 @@ pub const ROLL_TOTAL_AT: usize = 16;
 pub const ROLL_BUMP_AT: usize = 20;
 pub const ROLL_CHANGED_AT: usize = 24;
 pub const ROLL_KEYS_AT: usize = 32;
-pub const ROLL_SPACE: usize = 8 + 32 + 32 * ROLL_PAGE;
+pub const ROLL_JOINED_AT: usize = 32 + 32 * ROLL_PAGE;
+pub const ROLL_SPACE: usize = 8 + 32 + 36 * ROLL_PAGE;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub struct Seat {
@@ -639,6 +646,8 @@ pub struct Take {
     pub clerk: Pubkey,
     pub salt_hash: [u8; 32],
     pub slot: u64,
+    /// R2-02: released by release_seat (a sealed answer that cannot count): this Take can no longer post
+    pub released: bool,
     pub bump: u8,
 }
 
