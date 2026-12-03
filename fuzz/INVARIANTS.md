@@ -1,0 +1,83 @@
+# Finding of Fact invariants (fuzz)
+
+Three checkers, one list of ids:
+- `fuzz/props.mjs`: 65,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
+  fix bytes, never from code), each also run differentially through the other implementations it can load: Apostille's gateway
+  canonicaliser (`apostille/gateway/src`, read-only), `program/lib/bytes.mjs`, `clerk/lib`, the clerk's `templates/`. Replay one case:
+  `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
+- `fuzz/vectors-check.mjs`: every byte and number of `program/test/vectors.json` recomputed by the model.
+- `fuzz/chain/drive.mjs` (when the program builds): a seeded random walk on the fuzz validator (RPC 38899), every accepted instruction
+  mirrored in the model, every account compared with it, hostile calls probed by simulation.
+Findings are `FZ-NN` in `reports/fuzz.md`. A finding the model demonstrates on a superseded rule is counted under `known`, never as a
+new failure, and its fixed form is asserted.
+
+## Model readings (where CONTRACT §1, §2, §7 are not written yet; the program's vectors decide, a difference is a BOARD line)
+- **A-01 money flows** follow the program's vectors v2: escrow = seat fees + finding bond (max(seat fees, 0.01 SOL) when the review
+  window > 0) + crank reserve (2 × crank_fee, +1 with a callback); the court fee goes to the pools at `ask` (60 % Review Fund).
+- **A-02 seat pay** at close (after final) to the posting clerk's account (`earned`, withdrawn by `claim_clerk`); unanswered and void
+  seats refund their fee to the payer at tally (void after tally: at close).
+- **A-03 crank pay** on `assign` and `tally` (review: `assign`, `tally_review`) while the reserve lasts; leftovers to the payer.
+- **A-04 overturn** (Full Court finds another option; a Full Court with no finding upholds): the reviewer's claim = Full Court fees +
+  min(fund × 2 %, 20 × court fee, 1 SOL), paid from the asker's finding bond, then from this case's own fund inflow, never more; the
+  bond's rest goes to the fund; the stake comes back. **Upheld**: stake × upheld_clerk_bps split over the bench's answering clerks
+  (attested seats: split among the agreeing clerks, the remainder to the first), the rest to the fund; the bond returns at close.
+- **A-05 cheat**: slash = bond × cheat_bps; prover min(slash, cheat_cap), the rest of the slash to the fund; the clerk keeps the rest of
+  its bond, leaves every roll and waits `exit_slots` after its last post before it can leave.
+- **A-06 exit**: `request_exit` leaves the rolls at once; an exiting clerk cannot post; `exit_clerk` after max(request, last post) +
+  `exit_slots` and only with no counted seat unpaid; it returns bond + earnings + rent.
+- **A-07 attested**: two distinct drawn clerks with bond ≥ clerk_bond_attested; two equal reveals vote (grade attested); a split draws a
+  third clerk once with a window of its own; a missed reveal costs miss_bps of the bond, once.
+- **A-08 wind-down** (code only): pay answered seats, refund unanswered seat fees, crank leftovers, finding bonds, open review deposits
+  (stake + unspent Full Court fees), return clerk bonds + earnings, send the Review Fund and the treasury to the dev, close everything.
+
+## Bytes (C, R, V, L, X)
+- **C1** json_escape = ECMAScript `JSON.stringify` (JCS) on every UTF-8 string = gateway = program bytes.mjs = clerk. **C2** injective
+  (round trip). **C3** never a raw byte < 0x20 or an unescaped quote, on any input bytes. **C4** |escaped| ≤ 6 × |raw|. **C5** the strict
+  UTF-8 model = a fatal TextDecoder.
+- **R1** prefix ‖ json_escape(prompt) ‖ suffix = JCS(RequestEnvelope) by Apostille's gateway, for the clerk's 7 templates and random
+  templates (any model string, any system text, 4 endpoint shapes, 9 provider/endpoint routes). **R2** request_commit = the gateway's.
+  **R3** the canonical request parses under the gateway's strict parser. **R4** a sentinel split = the model's hole split. **R5** clerk
+  prompt, salt v1/v2, canonical request = model; program salt v2 = model. **R6** program prompt = model.
+- **V1** the record checker = an independent reading (TextDecoder + regexes). **V2** the clerk refuses exactly what the model refuses.
+  **V3** the program's encoder too. **V4** no accepted field holds `<<<` or `>>>`. **V5** the fence rule refuses the
+  two-records-one-prompt construction (FZ-03).
+- **L1 locator soundness**: on any canonical response (honest or hostile model text, every endpoint shape, random provider fields,
+  thought parts, second blocks, reasoning fields, error / incomplete / body_b64 envelopes), the byte reader never reads another letter
+  than the reply states, without the receipt's flags. **L2** completeness on the live-tested templates. **L3** reasons_hash =
+  sha256(json_escape(the whole reply)). **L4** the clerk's reader = model. **L5** the byte checks alone refuse non-200, error and
+  incomplete envelopes. **L6** the program's readAnswer = model (option, reasons_hash, error name).
+- **X1–X5** the clerk's templates (prefix, suffix, model hash, ids), template vectors (prompt, escape, salt, canonical request, request
+  commit, Record v1 hash, responses, attested commit) recomputed by the model.
+
+## Tally (T)
+- **T1** a finding meets its standard over the full bench weight (FF-05). **T2** at most one option meets a standard. **T3** seat order
+  never matters. **T4** at least min_seats answered. **T5** seated weight = Σ answered. **T6** lowest grade = min over answered seats.
+  **T7** sums fit u32. **T8** beyond ⇒ clear ⇒ balance, same option. **T9** what an unanswered seat would have said never matters.
+  **T11** program tally = model. **T12** withholding never strengthens a finding.
+
+## Money and lifecycle (L, K, P, H, E, S, A, W)
+- **L1 lamport conservation**: Σ wallets + Σ program accounts = Σ minted after every step and after the wind-down. **L2** no account
+  below its rent, no wallet negative. **L3** fund = rent + in − out; treasury the same. **L5** clerk account = rent + bond + earned;
+  pending ≥ 0. **L6** case account = rent + Σ held seat fees + crank reserve left + finding bond held. **L7** review account = rent +
+  stake + unspent Full Court fees + crank reserve left. **L4** every refused call changes nothing (whole-world snapshot equality; 10
+  hostile kinds: foreign receipt, stranger post, late or second review, close before final, early exit, foreign claim, params above a
+  cap or below a floor, withdraw beyond the treasury, small bond, a proof with the counted receipt).
+- **K1** to_prover ≤ bond × cheat_bps and ≤ cheat_cap. **K2** the fund pays an overturn at most what that case put into it (FF-02);
+  the reviewer gets at most Full Court fees + the capped reward. **K3** the fund never goes below its rent.
+- **P1 no payout without proof**: every accepted cherry-pick proof has an earlier receipt under the counted request commit that is
+  evidence (bit5 clear, and streamed or another readable letter whose bytes the prover holds). **P2** a redraw void (verifier's
+  `void_redraw` proposal, modelled) needs another 200 non-streamed receipt under the counted commit and never touches a bond.
+- **H1 an honest clerk is never slashed** (salt v2 + take_seat, program evidence rule), whatever griefers seal. **H2** a cherry-pick
+  with visible evidence (streamed or published) is provable by anyone. **H3** with `void_redraw` every extra 200 receipt under the
+  counted commit voids the vote.
+- **E1** a clerk leaves only `exit_slots` after its last post (also after a cheat). **E3** the rolls hold exactly the active clerks with
+  the capability, no duplicates (swap-remove).
+- **S1 funds never decrease on self-dealing**: one owner as asker, payer, reviewer and every clerk: Review Fund + treasury after ≥
+  before, whatever the bench and the Full Court answer. **S2** that owner never profits. **S3** an asker who reviews a manufactured
+  disagreement against third-party Full Court clerks never profits.
+- **A0–A6 attested**: commits once per drawn clerk; a reveal that does not open its commit is refused (A2); no vote without two matched
+  reveals (A1); a miss costs exactly miss_bps once (A3); drawn clerks distinct (A4); a second commit refused (A5); a split draws a third
+  once (A6).
+- **W1 wind-down owes exactly what the program holds** (entitlements computed from case, seat, review and clerk state, not from the
+  ledger). **W2** it leaves no account. **W3** every wallet gets exactly what it is owed. Run from a random mid-state at the end of every
+  walk (4,000 per run) and of every attested scenario.
