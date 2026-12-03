@@ -63,7 +63,7 @@ export function cardSVG(view, opts = {}) {
   let big, lab, val;
   if (fl) {
     big = fl;
-    lab = over ? `OVERTURNED ON REVIEW · FULL COURT FOUND ${fl}` : `FOUND, ${answered} OF ${n.seats.length} SEATS · ${grade(f.grade).toUpperCase()}`;
+    lab = over ? `OVERTURNED ON REVIEW · FULL COURT FOUND ${fl}` : `FOUND BY ${n.seats.filter(s => s.letter === fl).length} OF ${n.seats.length} SEATS · ${grade(f.grade).toUpperCase()}`;
     val = n.options[letterIndex(fl)] || '';
   } else if (f?.status === 'no_finding') {
     big = '∅'; lab = `NO FINDING, ${answered} OF ${n.seats.length} SEATS`; val = `The bench did not meet the standard.`;

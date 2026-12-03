@@ -28,7 +28,7 @@ function verdict(n) {
     $('[data-val]').textContent = stands ? `${n.options[letterIndex(stands)] || ''}. The Full Court's finding is final.` : 'The Full Court\'s finding is final.';
   } else if (fl) {
     big.textContent = fl; big.className = 'big';
-    $('[data-lab]').textContent = `${f.status === 'overturned' ? 'Found, then overturned' : 'Found'}, ${answered} of ${n.seats.length} seats · ${grade(f.grade) || 'grade not stated'}`;
+    $('[data-lab]').textContent = `Found by ${n.seats.filter(s => s.letter === fl).length} of ${n.seats.length} seats · ${grade(f.grade) || 'grade not stated'}`;
     $('[data-val]').textContent = n.options[letterIndex(fl)] || '';
   } else if (f?.status === 'no_finding') {
     big.textContent = '∅'; big.className = 'big none';

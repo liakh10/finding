@@ -27,7 +27,7 @@ function panel(n, { specimen, unavailable }) {
   const big = $('[data-big]');
   if (fl) {
     big.textContent = fl; big.className = 'big';
-    $('[data-lab]').textContent = `${specimen ? 'Specimen finding' : 'Found'}, ${answered} of ${n.seats.length} seats · ${grade(n.finding.grade) || 'grade not stated'}`;
+    $('[data-lab]').textContent = `${specimen ? 'Specimen finding' : 'Found'} by ${n.seats.filter(s => s.letter === fl).length} of ${n.seats.length} seats · ${grade(n.finding.grade) || 'grade not stated'}`;
     $('[data-val]').textContent = `${n.options[letterIndex(fl)] || ''}. ${specimen ? 'Sample values.' : cap(finality(n.finding, slot))}`;
   } else if (n.finding?.status === 'no_finding') {
     big.textContent = '∅'; big.className = 'big none';
