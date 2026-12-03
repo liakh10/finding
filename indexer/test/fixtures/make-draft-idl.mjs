@@ -61,7 +61,14 @@ function rustType(t) {
   const o = /^Option<(.+)>$/.exec(t); if (o) return { option: rustType(o[1]) };
   return { Pubkey: 'pubkey', String: 'string', bool: 'bool' }[t] ?? t;
 }
-if (fs.existsSync(eventsRs) && !process.env.DRAFT_ONLY) {
+// the committed IDL first (the fixture then equals it), else events.rs while the IDL was not there
+const realIdl = new URL('../../../program/idl/finding.json', import.meta.url);
+if (fs.existsSync(realIdl) && !process.env.DRAFT_ONLY) {
+  const ri = JSON.parse(fs.readFileSync(realIdl, 'utf8'));
+  const rt = new Map(ri.types.map(t => [t.name, t]));
+  for (const k of Object.keys(E)) delete E[k];
+  for (const e of ri.events) E[e.name] = (rt.get(e.name)?.type.fields || []).map(f => [f.name, f.type]);
+} else if (fs.existsSync(eventsRs) && !process.env.DRAFT_ONLY) {
   const src = fs.readFileSync(eventsRs, 'utf8');
   const re = /#\[event\]\s*pub struct (\w+)\s*\{([^}]*)\}/g;
   let m; const fromRs = {};

@@ -60,7 +60,7 @@ export async function hunt({ state, index, apostille, store, includeErrors = fal
     let made = null;
     for (const x of rows) {
       if (x === counted) continue;
-      if (x.response_commit === seat.response_commit && !(x.flags & FLAG_STREAMED)) continue; // the same answer again
+      if (x.response_commit === seat.response_commit) continue; // the same bytes again: no second answer (program: NotACherryPick)
       if (counted && (x.provider_id !== counted.provider_id || x.endpoint_id !== counted.endpoint_id || x.model_hash !== counted.model_hash)) { skipped.push({ id, why: 'other provider, endpoint or model', x: pos(x) }); continue; }
       // FF-23: once the post reveals the salt anyone can seal under the commit; only receipts sealed before the reveal are the clerk's
       if (seat.posted_slot !== null && seat.posted_slot !== undefined && x.after_slot + BigInt(revealMargin) >= BigInt(seat.posted_slot)) { skipped.push({ id, why: 'sealed after the reveal (FF-23): anyone could have made it', x: pos(x) }); continue; }
@@ -76,8 +76,9 @@ export async function hunt({ state, index, apostille, store, includeErrors = fal
       if (response && readLetter) {
         const letter = await readLetter({ seat, response, receipt: ev.receipt }).catch(() => null);
         if (letter !== null && letter !== undefined && letter !== seat.option) { made = { kind: 'different_letter', ...info, ev: { ...ev, response } }; break; }
-        if (letter === seat.option) { skipped.push({ id, why: 'same letter (no vote changed)', x: pos(x) }); continue; }
       }
+      // any other sealed answer under the seat's one commit: a redraw (program 10e19b7: voids the vote, no slash)
+      if (!made) made = { kind: 'redraw', ...info };
       redraws.push({ id, case: seat.case, seat: seat.code, clerk: seat.clerk, ...info.x, evidence: ev });
     }
     if (made) found.push({ id, kind: made.kind, case: seat.case, seat: seat.code, clerk: seat.clerk, counted: { notary: seat.notary, batch_seq: String(seat.batch_seq), leaf_index: Number(seat.leaf_index), leaf: seat.leaf, response_commit: seat.response_commit, before_slot: String(seat.before_slot) }, other: made.x, evidence: made.ev });

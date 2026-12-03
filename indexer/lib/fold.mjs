@@ -167,6 +167,20 @@ const H = {
   RootMintSet(s, d) { s.config = { ...(s.config || {}), root_mint: d.mint, decimals: d.decimals }; },
   RollOpened(s, d, ctx) { (s.rolls ||= []).push({ provider: d.provider, page: d.page, slot: ctx.slot }); },
   ClosingBegun(s, d, ctx) { s.config = { ...(s.config || {}), closing_slot: ctx.slot }; },
+  FindingRetallied(s, d, ctx) {
+    const c = caseOf(s, d.case, ctx);
+    if (!c.finding) return;
+    c.finding.retallied = { from: { option: c.finding.option, status: c.finding.status }, slot: ctx.slot };
+    c.finding.option = opt(d.option); c.finding.status = named(d.status, STATUS); c.finding.weights = [...d.votes].map(Number);
+    c.finding.answered = d.answered; c.finding.lowest_grade = d.grade;
+    delete c.finding.retally;
+  },
+  SeatVoided(s, d, ctx) {
+    const c = caseOf(s, d.case, ctx);
+    const seat = seatOf(c, ...seatCode(d));
+    if (seat.status !== 'void') s.counters.seats_void++;
+    seat.status = 'void'; seat.void_reason = 'notary_faulted'; seat.voided = { notary: d.notary, fault_seq: String(d.fault_seq), slot: ctx.slot };
+  },
   SealedAnswerPosted(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
     const seat = seatOf(c, ...seatCode(d));
@@ -218,13 +232,13 @@ const H = {
     const c = caseOf(s, d.case, ctx);
     const seat = seatOf(c, ...seatCode(d));
     const was = seat.status;
-    seat.status = 'void'; seat.void_reason = 'cherry_pick';
-    seat.cherry_pick = { prover: d.prover, counted_leaf: hexOf(d.counted_leaf), earlier_leaf: hexOf(d.earlier_leaf), earlier_notary: d.earlier_notary, earlier_batch_seq: String(d.earlier_batch_seq), earlier_leaf_index: d.earlier_leaf_index, to_prover: String(d.to_prover), to_fund: String(d.to_fund), slot: ctx.slot, sig: ctx.sig };
+    const slashed = d.slashed === undefined ? true : !!d.slashed; // a redraw proof voids the vote without a slash
+    seat.status = 'void'; seat.void_reason = slashed ? 'cherry_pick' : 'redraw';
+    seat.cherry_pick = { slashed, prover: d.prover, counted_leaf: hexOf(d.counted_leaf), earlier_leaf: hexOf(d.earlier_leaf), earlier_notary: d.earlier_notary, earlier_batch_seq: String(d.earlier_batch_seq), earlier_leaf_index: d.earlier_leaf_index, to_prover: String(d.to_prover), to_fund: String(d.to_fund), slot: ctx.slot, sig: ctx.sig };
     if (was === 'sealed') s.counters.seats_void++;
     // the program re-tallies a provisional bench finding in place (no event): the indexer takes the Finding account on refresh
     if (c.finding && seatCode(d)[0] === Number(d.seat) && !seatCode(d)[1] && c.finding.status !== 'overturned') c.finding.retally = true;
-    clerkOf(s, d.clerk, ctx).cheats++;
-    s.counters.cheats++;
+    if (slashed) { clerkOf(s, d.clerk, ctx).cheats++; s.counters.cheats++; } else s.counters.redraws = (s.counters.redraws || 0) + 1;
     add(s.counters, 'cherry_pick_paid', d.to_prover);
     add(s.counters, 'review_fund_in', d.to_fund);
   },
@@ -277,8 +291,18 @@ const H = {
       refund_to_reviewer: String(d.refund_to_reviewer), slot: ctx.slot, sig: ctx.sig,
     };
     if (c.finding) {
+      // the review decides at once: overturned, or the bench's finding final now (no_finding when it had none)
+      c.finding.final_after_slot = String(ctx.slot);
       if (d.overturned) { c.finding.status = 'overturned'; c.finding.overturned_by = { option: opt(d.court_option), slot: ctx.slot }; }
-      else c.finding.upheld_slot = ctx.slot;
+      else { c.finding.upheld_slot = ctx.slot; c.finding.status = c.finding.option === null ? 'no_finding' : 'final'; }
+    }
+    // upheld: the stake share is split evenly among the bench's voting clerks (no SeatPaid; ReviewTallied carries the total)
+    if (!d.overturned && big(d.stake_to_clerks) > 0n) {
+      const voters = c.seats.filter(x => (x.status === 'sealed' || x.status === 'attested') && x.clerk);
+      if (voters.length) {
+        const each = big(d.stake_to_clerks) / BigInt(voters.length);
+        for (const v of voters) { add(clerkOf(s, v.clerk, ctx), 'earned', each); add(v, 'stake_share', each); }
+      }
     }
     if (d.overturned) {
       s.counters.overturned++;

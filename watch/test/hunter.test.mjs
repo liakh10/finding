@@ -41,8 +41,9 @@ test('redraws are found without ordering; streamed is slashable; honest 529 retr
   assert.equal(await ix.update(), 8);
   assert.equal(await ix.update(), 0, 'closed batches are read once');
   const r = await hunt({ state, index: ix, apostille: k.apostille(), store: ix.store });
-  assert.equal(r.found.length, 1);
-  assert.equal(r.found[0].kind, 'streamed'); assert.equal(r.found[0].seat, 2);
+  assert.equal(r.found.length, 2);
+  const byseat = Object.fromEntries(r.found.map(f => [f.seat, f.kind]));
+  assert.deepEqual(byseat, { 0: 'redraw', 2: 'streamed' });
   assert.equal(r.redraws.length, 1);
   const d = r.redraws[0];
   assert.equal(d.seat, 0); assert.equal(d.seq, '0'); assert.equal(d.index, 1); assert.equal(d.response_commit, other); assert.equal(d.earlier, true);
@@ -51,6 +52,7 @@ test('redraws are found without ordering; streamed is slashable; honest 529 retr
   assert.ok(r.skipped.some(s => s.id.endsWith('/1') && /honest retry/.test(s.why)), 'the 529 before seat 1 is an honest retry');
   const r2 = await hunt({ state, index: ix, apostille: k.apostille(), store: ix.store, includeErrors: true });
   assert.equal(r2.redraws.length, 2, 'with includeErrors the error receipt would count');
+  assert.equal(r2.found.length, 3);
 });
 
 test('published bytes decide: a different letter is slashable, the same letter is nothing', async () => {
@@ -68,7 +70,7 @@ test('published bytes decide: a different letter is slashable, the same letter i
   assert.equal(r.found.length, 1); assert.equal(r.found[0].kind, 'different_letter'); assert.ok(r.found[0].evidence.response.length > 0);
   st.cases[keyOf('c9')].seats[0].option = 1;
   r = await hunt({ state: st, index: ix, apostille: k.apostille(), store: ix.store, readLetter });
-  assert.equal(r.found.length, 0); assert.ok(r.skipped.some(s => /same letter/.test(s.why)));
+  assert.equal(r.found.length, 1); assert.equal(r.found[0].kind, 'redraw', 'same letter: the vote is still void, no slash');
 });
 
 test('cross-notary needs no order; an unposted batch is pending; a withheld batch is refused', async () => {
@@ -82,10 +84,11 @@ test('cross-notary needs no order; an unposted batch is pending; a withheld batc
   await ix.update();
   let r = await hunt({ state, index: ix, apostille: k.apostille(), store: ix.store });
   assert.equal(r.redraws.length, 1); assert.equal(r.redraws[0].notary, keyOf('nB')); assert.equal(r.redraws[0].earlier, false, 'later, still a redraw');
+  assert.equal(r.found.length, 1); assert.equal(r.found[0].kind, 'redraw');
   assert.ok(r.pending.some(p => p.x.notary === keyOf('nC')));
   k.onchain[`${keyOf('nB')}/7`].root = new Uint8Array(32).fill(9);
   r = await hunt({ state, index: ix, apostille: k.apostille(), store: ix.store });
-  assert.equal(r.redraws.length, 0);
+  assert.equal(r.redraws.length + r.found.length, 0);
   assert.ok(r.skipped.some(s => /does not hash/.test(s.why)));
 });
 

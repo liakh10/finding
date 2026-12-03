@@ -110,7 +110,7 @@ export function compareClerk(cmp, state, k, acc) {
 export function seatCodeOf(seat) {
   if (seat.status === 'sealed') return [1];
   if (seat.status === 'attested') return [2];
-  if (seat.status === 'void') return seat.void_reason === 'cherry_pick' ? [4] : [3];
+  if (seat.status === 'void') return ['cherry_pick', 'redraw', 'notary_faulted'].includes(seat.void_reason) ? [4] : [3];
   if (seat.status === 'split') return [5, 0];
   return [0, 3, 5];
 }

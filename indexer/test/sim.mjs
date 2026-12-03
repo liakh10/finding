@@ -164,9 +164,9 @@ export class World {
         if (grade >= 2) this.counters.seats_sealed_a++; else this.counters.seats_sealed_b++;
         seats[i] = { option, kind: 'sealed', clerk, grade };
         if (r.chance(0.06)) {
-          this.emit([{ name: 'CherryPickProven', data: { case: caseKey, ...seatArg(i), clerk, prover: keyFrom('hunter'), counted_leaf: sha256('leaf', req), earlier_leaf: sha256('early', req), earlier_notary: keyFrom('notary', grade), earlier_batch_seq: BigInt(Math.max(0, this.n - 1)), earlier_leaf_index: 0, to_prover: 50_000_000n, to_fund: 50_000_000n } }]);
-          this.clerkAcc[clerk].cheats++;
-          this.counters.cheats++;
+          const slashed = r.chance(0.5); // a redraw proof voids without a slash (program 10e19b7)
+          this.emit([{ name: 'CherryPickProven', data: { case: caseKey, ...seatArg(i), clerk, prover: keyFrom('hunter'), counted_leaf: sha256('leaf', req), earlier_leaf: sha256('early', req), earlier_notary: keyFrom('notary', grade), earlier_batch_seq: BigInt(Math.max(0, this.n - 1)), earlier_leaf_index: 0, slashed, to_prover: 50_000_000n, to_fund: 50_000_000n } }]);
+          if (slashed) { this.clerkAcc[clerk].cheats++; this.counters.cheats++; }
           this.expect.voids++;
           seats[i] = { option: null, kind: 'void', clerk };
         }
@@ -239,7 +239,7 @@ export class World {
     const unanswered = seats.filter(s => !s || s.option === null).length;
     const status = t.option === 255 ? 4 : reviewSlots === 0n ? 2 : 1;
     const finding = this.pda('finding', b58ToBytes(caseKey));
-    const finalAfter = BigInt(this.c.slotNow) + reviewSlots;
+    let finalAfter = BigInt(this.c.slotNow) + reviewSlots;
     this.emit([{ name: 'CaseTallied', data: {
       case: caseKey, finding, option: t.option, status, standard, weights: t.weights, seated_weight: t.seated, answered: seats.length - unanswered,
       lowest_grade: t.lowest, provisional_slot: BigInt(this.c.slotNow), final_after_slot: finalAfter, refunded: BigInt(unanswered) * 2_000_000n,
@@ -259,7 +259,9 @@ export class World {
       const overturned = ct.option !== 255 && ct.option !== t.option;
       this.emit([{ name: 'ReviewTallied', data: { case: caseKey, review, original_option: t.option, court_option: ct.option, overturned, status: overturned ? 3 : 1, weights: ct.weights, reward: overturned ? 1_000_000n : 0n, stake_to_clerks: overturned ? 0n : 25_000_000n, stake_to_fund: overturned ? 0n : 25_000_000n, refund_to_reviewer: overturned ? 50_000_000n : 0n, ...this.crank } }]);
       this.expect.crank += this.crank.crank_fee;
+      finalAfter = BigInt(this.c.slotNow); // the review decides at once (program: f.final_after_slot = slot)
       if (overturned) { this.counters.overturned++; this.expect.overturned++; final = { option: ct.option, status: 3 }; }
+      else final = { option: t.option, status: t.option === 255 ? 4 : 2 };
     }
     if (status !== 4 && final.status !== 3) this.expect.final_or_prov++;
     // cites by consumer programs
