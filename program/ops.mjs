@@ -161,7 +161,7 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
     review: c => pda(Buffer.from('review'), pk(c)),
     take: (c, seat, clerk) => pda(Buffer.from('take'), pk(c), Buffer.from([seat]), pk(clerk)),
     answer: (c, seat, owner) => pda(Buffer.from('answer'), pk(c), Buffer.from([seat]), pk(owner)),
-    callback: pda(Buffer.from('callback')),
+    callback: c => pda(Buffer.from('callback'), pk(c)),
     eventAuthority: pda(Buffer.from('__event_authority')),
     programData: PublicKey.findProgramAddressSync([PID.toBuffer()], new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'))[0],
     slotHashes: web3.SYSVAR_SLOT_HASHES_PUBKEY,
@@ -185,7 +185,7 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
   }
   /* prepare_record until the prompt is ready (FZ-16: at most `chunk` record-text bytes per call; signed by the asker, FF-34). `ix` builds
      the instruction for one call (default: the asker signs directly; a program asker passes its own CPI wrapper) */
-  async function prepare(send, asker, nonce, chunk = 4096, ix = null) {
+  async function prepare(send, asker, nonce, chunk = 3072, ix = null) {
     const addr = K.record(asker, nonce);
     for (let i = 0; i < 64; i++) {
       const r = await record(addr);

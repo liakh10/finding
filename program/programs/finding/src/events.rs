@@ -132,6 +132,18 @@ pub struct SeatsAssigned {
     pub crank_fee: u64,
 }
 #[event]
+pub struct SeatRedesignated {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub phase: u16,
+    /// [0] sealed / first attested, [1] second attested, [2] the third after a split
+    pub clerks: Vec<Pubkey>,
+    /// the phase's taker that posted nothing (default when none) and what it paid
+    pub missed: Pubkey,
+    pub to_fund: u64,
+}
+#[event]
 pub struct SeatTaken {
     pub case: Pubkey,
     pub seat: u8,

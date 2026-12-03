@@ -156,7 +156,12 @@ pub mod finding_consumer {
 
     /// The finding program's push after a tally (signed by its callback authority PDA).
     pub fn on_finding(ctx: Context<OnFinding>, case: Pubkey, option: u8, status: u8) -> Result<()> {
-        let auth = Pubkey::find_program_address(&[CALLBACK_SEED], &finding::ID).0;
+        // the push is for this bounty's own case, signed by that case's callback authority (A2-09)
+        let b = &ctx.accounts.bounty;
+        let own = Pubkey::find_program_address(&[CASE_SEED, b.key().as_ref(), &b.id.to_le_bytes()], &finding::ID).0;
+        require_keys_eq!(case, own, ConsumerError::NotCallback);
+        require_keys_eq!(ctx.accounts.case.key(), own, ConsumerError::NotCallback);
+        let auth = Pubkey::find_program_address(&[CALLBACK_SEED, own.as_ref()], &finding::ID).0;
         require_keys_eq!(ctx.accounts.authority.key(), auth, ConsumerError::NotCallback);
         msg!("finding for case {} pushed: option {} status {} (bounty {})", case, option, status, ctx.accounts.bounty.id);
         Ok(())

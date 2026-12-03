@@ -180,6 +180,15 @@ pub fn roll_u32(info: &AccountInfo, at: usize) -> Result<u32> {
     let d = info.try_borrow_data()?;
     Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()))
 }
+pub fn roll_u64(info: &AccountInfo, at: usize) -> Result<u64> {
+    let d = info.try_borrow_data()?;
+    Ok(u64::from_le_bytes(d[at..at + 8].try_into().unwrap()))
+}
+pub fn roll_set_u64(info: &AccountInfo, at: usize, v: u64) -> Result<()> {
+    let mut d = info.try_borrow_mut_data()?;
+    d[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    Ok(())
+}
 pub fn roll_set_u32(info: &AccountInfo, at: usize, v: u32) -> Result<()> {
     let mut d = info.try_borrow_mut_data()?;
     d[at..at + 4].copy_from_slice(&v.to_le_bytes());

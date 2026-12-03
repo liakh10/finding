@@ -104,6 +104,10 @@ pub mod floors {
     /// before the post (the gateway refuses slot readings older than 20 s, about 50 slots): nobody re-asks after the salt is public
     pub const POST_GAP: u64 = 128;
     pub const EVIDENCE_GAP: u64 = 64;
+    /// A2-01: a clerk changes its rolls at most once per CAP_GAP slots; A2-11: no take later than LATE_TAKE before the window ends
+    /// (take gap + Apostille's batch merge window 600 + post gap)
+    pub const CAP_GAP: u64 = 750;
+    pub const LATE_TAKE: u64 = 64 + 600 + 128;
 }
 #[cfg(feature = "quick")]
 pub mod floors {
@@ -117,6 +121,8 @@ pub mod floors {
     pub const TAKE_GAP: u64 = 2;
     pub const POST_GAP: u64 = 16;
     pub const EVIDENCE_GAP: u64 = 2;
+    pub const CAP_GAP: u64 = 2;
+    pub const LATE_TAKE: u64 = 24;
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
@@ -367,6 +373,8 @@ pub struct Clerk {
     pub registered_slot: u64,
     /// FF-14: no exit before every counted answer's case can no longer be reviewed or proven (answer end + review window + exit)
     pub locked_until: u64,
+    /// A2-01: the last set_cap per provider; a clerk changes a provider's roll at most once per CAP_GAP slots
+    pub cap_slot: [u64; PROVIDERS],
     pub bump: u8,
 }
 
@@ -381,6 +389,8 @@ pub struct RollPage {
     pub total: u32,
     pub bump: u8,
     pub _pad: [u8; 3],
+    /// page 0: the slot of the last membership change; a draw uses a slot hash strictly after it (A2-01)
+    pub changed_slot: u64,
     pub keys: [[u8; 32]; ROLL_PAGE],
 }
 pub const ROLL_PROVIDER_AT: usize = 8;
@@ -388,8 +398,9 @@ pub const ROLL_PAGE_AT: usize = 10;
 pub const ROLL_LEN_AT: usize = 12;
 pub const ROLL_TOTAL_AT: usize = 16;
 pub const ROLL_BUMP_AT: usize = 20;
-pub const ROLL_KEYS_AT: usize = 24;
-pub const ROLL_SPACE: usize = 8 + 24 + 32 * ROLL_PAGE;
+pub const ROLL_CHANGED_AT: usize = 24;
+pub const ROLL_KEYS_AT: usize = 32;
+pub const ROLL_SPACE: usize = 8 + 32 + 32 * ROLL_PAGE;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub struct Seat {
@@ -427,8 +438,10 @@ pub struct Seat {
     pub needed: u8,
     /// the attested window of this seat: commits until commit_end_slot, reveals until commit_end_slot + reveal_slots
     pub commit_end_slot: u64,
-    /// when the designated clerk(s) of this round were drawn (designated window start)
+    /// when the designated clerk(s) of this phase were fixed (the phase runs designated_slots from here)
     pub drawn_slot: u64,
+    /// the phase number (0 at assign, +1 per redesignate); sealed k = phase mod 64, attested pair 64 + 2(phase mod 32), third 192 + phase
+    pub phase: u16,
 }
 impl Seat {
     pub fn new(template: Pubkey, provider: u16, weight: u16, fee: u64) -> Self {
@@ -462,6 +475,7 @@ impl Seat {
             needed: 2,
             commit_end_slot: 0,
             drawn_slot: 0,
+            phase: 0,
         }
     }
     pub fn votes(&self) -> bool {
@@ -498,6 +512,10 @@ pub struct Case {
     pub assigned_slot: u64,
     pub answer_end_slot: u64,
     pub review_slots: u64,
+    /// A2-12: the parameters a case lives by, fixed at ask
+    pub crank_fee: u64,
+    pub designated_slots: u64,
+    pub reveal_slots: u64,
     pub seat_fees: u64,
     pub court_fee: u64,
     /// this case's own inflow to the Review Fund (the most the fund ever pays out for it, FF-02)

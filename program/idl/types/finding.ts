@@ -378,7 +378,7 @@ export type Finding = {
     {
       "name": "callback",
       "docs": [
-        "Crank, once, after the tally: CPI into the asker's callback program, signed by the `[\"callback\"]` PDA, with data",
+        "Crank, once, after the tally: CPI into the asker's callback program, signed by the case's `[\"callback\", case]` PDA, with data",
         "sha256(\"global:on_finding\")[..8] ‖ case ‖ u8 option ‖ u8 status and accounts [authority (signer), finding, case, spec...]."
       ],
       "discriminator": [
@@ -481,6 +481,10 @@ export type Finding = {
                   99,
                   107
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
               }
             ]
           }
@@ -1214,8 +1218,7 @@ export type Finding = {
     {
       "name": "closeTake",
       "docs": [
-        "The Take's rent back to its clerk once the case is tallied or closed (a Take keeps a clerk from a second salt while the seat",
-        "is open)."
+        "The Take's rent back to its clerk once the case is closed (until then a Take keeps a clerk from a second salt, A2-18)."
       ],
       "discriminator": [
         222,
@@ -1330,6 +1333,7 @@ export type Finding = {
         },
         {
           "name": "clerk",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -2677,6 +2681,114 @@ export type Finding = {
       "args": []
     },
     {
+      "name": "redesignate",
+      "docs": [
+        "Anyone, when a seat's phase ended without an answer (or, after an attested split, at once for the third clerk): the next",
+        "phase's clerk(s) are fixed from the hash of the slot the phase ended (later than the roll's last change, A2-01). A sealed seat",
+        "whose phase clerk took it and posted nothing loses miss_bps of its bond to the Review Fund (A2-02: a take is a commitment).",
+        "Remaining accounts: the provider's roll pages, then the taker's Clerk account when the seat was taken this phase."
+      ],
+      "discriminator": [
+        8,
+        85,
+        207,
+        111,
+        76,
+        148,
+        22,
+        196
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "review",
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reviewFund",
+          "writable": true
+        },
+        {
+          "name": "slotHashes"
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "registerClerk",
       "docs": [
         "A clerk key registers with its bond (held in the Clerk account); `owner` gets the bond and the earnings back."
@@ -2696,6 +2808,9 @@ export type Finding = {
           "name": "key",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "ownerAccount"
         },
         {
           "name": "config",
@@ -3571,6 +3686,7 @@ export type Finding = {
         },
         {
           "name": "clerk",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -4727,6 +4843,19 @@ export type Finding = {
       ]
     },
     {
+      "name": "seatRedesignated",
+      "discriminator": [
+        220,
+        210,
+        167,
+        40,
+        179,
+        1,
+        36,
+        211
+      ]
+    },
+    {
       "name": "seatTaken",
       "discriminator": [
         175,
@@ -5566,6 +5695,21 @@ export type Finding = {
             "type": "u64"
           },
           {
+            "name": "crankFee",
+            "docs": [
+              "A2-12: the parameters a case lives by, fixed at ask"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "designatedSlots",
+            "type": "u64"
+          },
+          {
+            "name": "revealSlots",
+            "type": "u64"
+          },
+          {
             "name": "seatFees",
             "type": "u64"
           },
@@ -6030,6 +6174,18 @@ export type Finding = {
               "FF-14: no exit before every counted answer's case can no longer be reviewed or proven (answer end + review window + exit)"
             ],
             "type": "u64"
+          },
+          {
+            "name": "capSlot",
+            "docs": [
+              "A2-01: the last set_cap per provider; a clerk changes a provider's roll at most once per CAP_GAP slots"
+            ],
+            "type": {
+              "array": [
+                "u64",
+                8
+              ]
+            }
           },
           {
             "name": "bump",
@@ -6991,6 +7147,13 @@ export type Finding = {
             }
           },
           {
+            "name": "changedSlot",
+            "docs": [
+              "page 0: the slot of the last membership change; a draw uses a slot hash strictly after it (A2-01)"
+            ],
+            "type": "u64"
+          },
+          {
             "name": "keys",
             "type": {
               "array": [
@@ -7343,9 +7506,16 @@ export type Finding = {
           {
             "name": "drawnSlot",
             "docs": [
-              "when the designated clerk(s) of this round were drawn (designated window start)"
+              "when the designated clerk(s) of this phase were fixed (the phase runs designated_slots from here)"
             ],
             "type": "u64"
+          },
+          {
+            "name": "phase",
+            "docs": [
+              "the phase number (0 at assign, +1 per redesignate); sealed k = phase mod 64, attested pair 64 + 2(phase mod 32), third 192 + phase"
+            ],
+            "type": "u16"
           }
         ]
       }
@@ -7373,6 +7543,50 @@ export type Finding = {
           },
           {
             "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "seatRedesignated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "phase",
+            "type": "u16"
+          },
+          {
+            "name": "clerks",
+            "docs": [
+              "[0] sealed / first attested, [1] second attested, [2] the third after a split"
+            ],
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "missed",
+            "docs": [
+              "the phase's taker that posted nothing (default when none) and what it paid"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "toFund",
             "type": "u64"
           }
         ]
