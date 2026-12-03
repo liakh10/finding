@@ -174,7 +174,8 @@ max_bytes of record text per call (chunks end on a character boundary; '<'/'>' r
 **Answer buffer** (hand): `"FOFANS01"` 8 · owner 32 @8 · case 32 @40 · seat u8 @72 · bump u8 @73 · pad 2 · len u32 @76 · = 80, then the
 payload: `u16 receipt_len ‖ receipt ‖ u8 proof_n ‖ proof_n×32 ‖ u8 has_epoch ‖ [u32 batch_size ‖ u64 posted_slot ‖ u8 cosigns ‖ 32 signers_hash ‖
 u8 path_n ‖ path_n×32] ‖ u32 resp_len ‖ resp` (receipt ≤ 405, proofs ≤ 32 hashes, resp ≤ 9,216; resp may be empty in a proof).
-**RollPage**: provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 · keys 256×32 @24.
+**RollPage**: provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 · changed_slot u64 @24
+(page 0: the last membership change) · keys 256×32 @32 (8,232 bytes).
 
 ## §2 Instructions, parameters and caps, errors, return data (program; fixed, IDL)
 The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in it:
@@ -195,11 +196,19 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   account whose key moves into the freed place) · `request_exit` (no caps left; exit after max(exit_slots, locked_until)) · `exit_clerk`
   (anyone) · `claim_clerk`. A Clerk's `locked_until` = max over its counted seats of answer end + review window + answer window +
   exit_slots (FF-14). A proven cherry pick (`cheats > 0`) bars it from every seat.
-- **Draws (FF-06/07/25):** `assign` fixes the seed = SlotHashes hash of the first held slot ≥ ask_slot + 2 (review: request_slot + 2);
-  once that slot left SlotHashes, sha256("FOF-SEED-LATE" ‖ seed0 ‖ case) with seed0 = the newest SlotHashes entry at ask / request_review.
-  index = u64_le(sha256(seed ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod total; sealed phase p = (slot − assigned_slot) / designated_slots, k =
-  p mod 64; attested pair k = 64 + 2(p mod 32) and +1 (the second moves to the next index while equal); third after a split k = 192 +
-  (p mod 64), moving past clerks that already committed. Only the phase's clerk may `take_seat` / `commit_attested`.
+- **Draws (FF-06/07/25, A2-01):** designations are FIXED ON CHAIN by the instruction that reads the randomness: `assign` (phase 0) and
+  `redesignate(seat)` (anyone, once the phase of designated_slots ends with no answer; or at once for the attested third after a split).
+  Each uses h = the SlotHashes hash of the first held slot ≥ max(target, the roll's changed_slot + 1), target = ask_slot + 2 (review:
+  request_slot + 2) for assign, the phase's end slot for redesignate (the split slot + 1 for the third); once that slot left SlotHashes,
+  sha256("FOF-SEED-LATE" ‖ seed0 ‖ case [‖ u8 seat ‖ u16 phase]). index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k)[0..8]) mod total; sealed
+  k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and +1 (the second moves to the next index while equal); third k = 192 +
+  (phase mod 64), moving past committers. `take_seat` / `commit_attested` check the stored `seat.drawn` within `drawn_slot +
+  designated_slots`. A clerk changes a provider's roll at most once per CAP_GAP (750) slots; every change sets changed_slot.
+- **Commitments (A2-02/A2-18/A2-04):** a take locks the clerk's bond (like an answer); a phase taker that posted nothing pays miss_bps at
+  `redesignate`; no take within LATE_TAKE (792) slots of the window end; a Take stays until the case closes; a commit locks the bond
+  until its reveal can be settled; settle and upheld payouts find clerk accounts by address and skip closed ones (their share to the fund).
+- **Owners (A2-17):** `register_clerk` takes `owner_account` (= owner), a system-owned wallet.
+- **Case parameters (A2-12):** crank_fee, designated_slots and reveal_slots are copied into the Case at `ask` and used for its life.
 - **Sealed seat:** `take_seat(seat, sha256(salt))` before the call (one Take per clerk per seat; any clerk holding a Take may post while
   the seat is open). `post_sealed_answer(seat, secret)` checks, in order: clerk active, no cheats, bond; the Take; salt v2 from the secret;
   window; the buffer; Apostille `verify` by CPI to Config.apostille_program with the return data's program id checked; version 1, grade
@@ -213,7 +222,8 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
 - **Return data:** `finding_of` sets borsh `FindingView {version u8, case, option u8, status u8, is_final bool, standard u8, grade u8,
   votes [u32;6], answered u8, seats u8, final_after_slot u64}`; check the program id of the return data.
 - **Callback:** after `tally`, once, `callback` CPIs `case.callback.program` with data sha256("global:on_finding")[..8] ‖ case ‖ u8
-  option ‖ u8 status and accounts [authority `["callback"]` (signer), finding, case, then the spec's ≤ 3 accounts (writable bits)].
+  option ‖ u8 status and accounts [authority `["callback", case]` (signer; per case, A2-09: check it is YOUR case's), finding, case, then
+  the spec's ≤ 3 accounts (writable bits)].
 - **Reading a finding (consumers):** owner = this program id, address = PDA ["finding", the case you derived], `case` field = that case,
   then final = status 2 or 3, or status 1/4 with `!review_pending && slot ≥ final_after_slot` (`Finding::is_final`). Never act on status 0/1.
 - **`cite`** counts only when called by another program (CPI); the event names the top-level program (FF-19).
@@ -237,8 +247,7 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   (stake + unused court fees) + pay, pay = min(court fees spent + reward, finding bond + the case's to_fund), from the bond first, then
   the fund (never more than the case put in, FF-02); the rest of the bond to the fund; reward = min(⌊fund_free × reward_bps / 10⁴⌋,
   reward_court_mult × court_fee, reward_cap). Upheld (same option): each voting bench clerk gets ⌊⌊stake × upheld_clerk_bps / 10⁴⌋ / n⌋, the
-  rest of the stake to the fund, the rest of the escrow to the reviewer. No court finding: the escrow left (stake included) back to the
-  reviewer, the bench's finding final. Every outcome is final at once.
+  rest of the stake to the fund, the rest of the escrow to the reviewer. No court finding: half the stake to the Review Fund (A2-07), the rest of the escrow back to the reviewer, the bench's finding final. Every outcome is final at once.
 - **Cherry pick:** the seat fee back to the payer (the reviewer for a court seat, FF-28) from the clerk's unclaimed, then from its bond
   (FF-29); slash = ⌊bond left × cheat_bps / 10⁴⌋, prover min(⌊slash / 2⌋, cheat_cap) (FF-26), the rest to the fund. Redraw: the fee back
   the same way, ⌊bond left × miss_bps / 10⁴⌋ to the fund, nothing to the prover (FF-30).
