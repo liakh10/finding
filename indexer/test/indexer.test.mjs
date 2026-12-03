@@ -155,3 +155,17 @@ test('census: pairs count only sealed seats; agreement and latency are consisten
   const win = census(s, { from_slot: s.slot + 1 });
   assert.equal(win.window.seats, 0);
 });
+
+test('A2-13: the account registry lists what the program created, from events and instructions, no scans', async () => {
+  const x = await run(17, 30);
+  const { accounts } = await import('../lib/views.mjs');
+  const rows = accounts(x.ix.state);
+  const by = k => rows.filter(r => r.kind === k).map(r => r.address);
+  for (const c of x.w.cases) { assert.ok(by('case').includes(c.caseKey)); }
+  assert.equal(by('clerk').length, 7);
+  assert.equal(by('bench').length, 3);
+  assert.equal(by('config').length, 1);
+  assert.ok(by('finding').length >= x.w.cases.length);
+  // every listed clerk/finding/case address is one the fake chain holds (or a closed case)
+  for (const a of [...by('clerk'), ...by('finding')]) assert.ok(x.chain.accts.has(a), a);
+});

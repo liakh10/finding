@@ -49,6 +49,7 @@ export function route(s, method, url, { answersDir = null, huntFile = null } = {
   if (p === '/state/census') return [200, V.censusView(s, q)];
   if (p === '/state/cites') return [200, { rows: V.cites(s) }];
   if (p === '/state/events') return [200, V.events(s, q)];
+  if (p === '/state/accounts') return [200, { rows: V.accounts(s, q) }];
   return [404, { error: 'not found' }];
 }
 

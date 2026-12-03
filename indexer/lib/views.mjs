@@ -114,3 +114,10 @@ export function events(s, { after = 0, limit = 200 } = {}) {
 export function censusView(s, q = {}) {
   return census(s, { from_slot: q.from_slot ? Number(q.from_slot) : 0, to_slot: q.to_slot ? Number(q.to_slot) : Infinity, versions: s.versions || {} });
 }
+
+/** every account the program created (A2-13: the wind-down enumerates these by address); ?kind= filters */
+export function accounts(s, { kind } = {}) {
+  const out = [];
+  for (const [k, m] of Object.entries(s.accounts?.kinds || {})) { if (kind && k !== kind) continue; for (const [address, x] of Object.entries(m)) out.push({ kind: k, address, ...x }); }
+  return out;
+}

@@ -10,6 +10,7 @@ import { txEvents, programInstructions } from './events.mjs';
 import { Comparer, compareConfig, compareCase, compareFinding, compareClerk, compareReview } from './compare.mjs';
 import { findPda, fromB58, dec, jsonReplacer, sha256, hex } from './bytes.mjs';
 import { pick } from './compare.mjs';
+import { emptyRegistry, noteInstruction, noteEvent } from './accounts.mjs';
 import { parseRecordAccount, parseAnswerPayload, answerView, isRecordAccount, parseRecordV1 } from './layouts.mjs';
 
 /** PDA seeds (CONTRACT §1 notes; the program's IDL `pda` entries win when present) */
@@ -127,10 +128,12 @@ export class Indexer {
       if (/^write_answer|answer.*chunk|chunk.*answer/.test(ix.name)) this.chunk(acc, ix.args);
       if (/^write_record|record.*chunk/.test(ix.name) && acc.record) this.recordChunk(acc.record, ix.args);
       if (/^post_sealed|^prove_cherry/.test(ix.name)) posts.push({ acc, args: ix.args, name: ix.name });
+      noteInstruction(this.state.accounts ||= emptyRegistry(), this.programId, ix, acc, slot);
     }
     let n = 0;
     for (const ev of txEvents(tx, this.programId, this.coder)) {
       apply(this.state, ev, { sig, slot, via: ev.via, caller: ev.caller ?? null });
+      noteEvent(this.state.accounts ||= emptyRegistry(), this.programId, ev, slot);
       const d = ev.data || {};
       if (d.case) touched.cases.add(d.case);
       if (d.clerk) touched.clerks.add(d.clerk);
