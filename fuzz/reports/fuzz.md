@@ -16,26 +16,20 @@ CU_PROBE=1 SEED=cu node fuzz/chain/drive.mjs     # ask compute units by record s
 Targets the suites cross-check (each loads if present, else a note in the result): Apostille's gateway canonicaliser (read-only),
 `program/lib/bytes.mjs`, `program/test/vectors.json`, `clerk/lib/{case,template}.mjs`, `templates/*.json` + `templates/vectors.json`.
 
-## Results (2026-12-03, program 5fe084d = audit2 893ac1b + FF-35, Apostille bc4a570)
+## Results (2026-12-04, program 6daea6d: R2 append-only rolls, release_seat, silent-taker charges, owner signs)
 | check | run 1 | run 2 |
 |---|---|---|
 | `vectors-check.mjs` vs program/test/vectors.json (draws included) | 221 comparisons, 0 mismatches | same file, 0 mismatches |
-| `props.mjs` (71,002 cases: + commitments 3k: takes, no-shows, redesignation, self-proofs) | seed 1: 530,389 checks, 0 new failures | seed 2: 530,862 checks, 0 new failures |
-| known, reported not counted: H1 on the superseded §5 draft | 578 | 598 |
-| `chain/drive.mjs`: 150 random steps + 18 scripted chains + wind-down, quick build of program 5fe084d | seed 1: 6,466 checks, **0 unexpected**; 33 cases, 48 sealed seats, 6 redesignations, 2 no-show takers charged, 8 voids, a self-proof; 265 hostile probes of 39 kinds refused; wind-down 9.78 SOL returned, 0 accounts left | seed 2 (rerun after the draw check learnt the late seed): 8,745 checks, **0 unexpected**; 45 sealed seats, 8 redesignations, 276 probes of 41 kinds refused; wind-down 10.73 SOL returned, 0 accounts left |
+| `props.mjs` (71,002 cases; commitments suite with release, the FZ-19 drop and the tally charge) | seed 1: 530,130 checks, 0 new failures | seed 2: 530,634 checks, 0 new failures |
+| `chain/drive.mjs`: 150 random steps + 21 scripted chains + wind-down, quick build of program 6daea6d | seed 1: 7,288 checks, **0 unexpected**; 27 sealed seats, 51 redesignations, 2 releases, a silent taker charged at the tally; 214 probes of 46 kinds refused; wind-down 9.00 SOL returned, 0 accounts left | seed 2: 7,056 checks, **0 unexpected**; 19 sealed seats, 47 redesignations, 2 releases, a silent taker charged; 219 probes of 42 kinds refused; wind-down 9.91 SOL returned, 0 accounts left |
+| known on chain (reported, not counted) | FZ-19 stands, FZ-20 stands, FZ-13 fixed | the same |
 
-Audit2 paths on chain, all green: the stored designation = our own draw from SlotHashes after the roll's last change, or the late seed
-when the target fell out (D1, 93 checks); sybils joining right before assign push the draw after their change and roll changes after
-assign never move a designation (D3); a set_cap within CAP_GAP refused; redesignation phase by phase and the third attested clerk after
-a split (D2, D4, D5); a no-show taker pays exactly miss_bps at redesignate, refused inside the phase, inside its honest window (FF-35)
-and without its Clerk account (C1); close_take refused before close_case (A2-18); a commit locks the clerk, exit refused (E5);
-register_clerk refused with a program, a sysvar, a program-owned account, the system program or a mismatched owner_account (A2-17);
-callback signed by ["callback", case] (A2-09); upheld review with a voter left out: its share to the fund (A2-05); no court finding:
-half the stake to the fund (A2-07); redraw prover half (A2-03); self-proofs: the Review Fund never falls, the clerk never gains (S4, S5).
-
-Note: program 6daea6d (R2 round: append-only rolls, release_seat, silent-taker charge at tally, owner signs register_clerk, answer floor
-2,600) landed while these runs went; it is not covered here. Re-run: `SNAP_REF=6daea6d zsh fuzz/chain/build.sh && zsh fuzz/chain/run.sh 150 1 2`
-after the driver follows its IDL.
+R2 on chain, green: the stored designation = the draw over the roll as it was at the seed slot (the prefix of entries appended before
+it), a tombstone designating nobody (D1); a leave leaves a tombstone and nothing moves (F5); release_seat with an upstream-error receipt
+(no bond change, taker cleared, Take marked released), refused with a readable answer, a wrong secret or twice, a released Take cannot
+post; a silent taker pays max(miss_bps of its bond, the seat fee) at the tally (C5) and the tally is refused without its Clerk account;
+a take locks the clerk (E6, exit refused); the upheld tally_review refused without a voter's Clerk account (R2-05); register_clerk
+refused unless the owner signs (A2-17, probed with the signer flag cleared: a simulation does not check signatures).
 
 What the runs show, all green: json_escape = JCS in four implementations (C1–C5); prefix ‖ json_escape(prompt) ‖ suffix = Apostille's
 JCS and request commit on 10k random prompts at max lengths (R1–R6); chunked prepare = the whole-text rule and json_escape (Q1–Q4);
@@ -72,6 +66,8 @@ receipt (the epoch leaf with cosigners), Grade A+ notaries, roll pages past the 
 | FZ-16 | High | program | `ask` runs out of the 1.4M CU budget inside the stated limits: ~155 CU per ASCII record byte, ~300 per newline or quote byte. 8,192 B of ASCII = 1,379,749 CU; 8,192 B of any multibyte text, or 6,000 B of newlines or quotes = out of CU (`results/cu-ask.json`). A record of logs or JSON over ~4.3 KB could never be asked | closed in 27868d7 / 19fda9e (prepare_record in chunks, signed by the asker; ask only locks): the largest Records of every content are prepared and asked on chain; prepare ≤ 955k CU per 4,096-byte chunk at the worst content, ask ≤ 87k |
 | FZ-17 | Info | program | a clerk at the bond floor that takes one miss or redraw (−10 %) is below clerk_bond_sealed for good: there was no top-up | closed in 50a54b2 (`top_up_bond`), exercised on chain |
 | FZ-18 | Info | program, devx | `prepare_record` with max_bytes below the width of the next character (1–3 bytes before a multi-byte character) is accepted and makes no progress: a client looping on it never finishes | open, harmless (asker-signed): refuse max_bytes < 4 or say so in §1 |
+| FZ-19 | Medium | program | `release_seat` lets a clerk drop a readable answer it does not like for the price of one failing call: it seals the readable answer, then calls again under the same commit so that the call fails upstream (e.g. a bad provider key: 401, bit5), and releases with the failing receipt. No bond moves, the readable receipt cannot be proven (the seat is open: prove_cherry_pick needs a counted seat), and the next phase draws again (an operator with more clerks in the roll gets another draw). Seen on chain in both seeds | open. Fix: after a release the salt is public; let anyone void-and-charge it with another bit5-clear receipt under the released commit sealed before the release (the redraw rule: miss_bps, prover half); or accept only provider-side failures (429, 5xx, cut stream) read from the response bytes |
+| FZ-20 | High (liveness) | program | append-only rolls keep every tombstone for good and a tombstone designates nobody for its phase. 24 sybil clerks joined and left provider 2's roll and exited with their whole bonds (2,400,000,000 lamports back; the attack cost 860,000 lamports of fees): 25–26 of 27–29 entries are tombstones and 10 of 12 draws designated nobody. With about three phases per window a seat goes unanswered with probability ≈ share³ (≈ 73 % at 90 %). Ordinary churn does the same slowly: after a 150-step walk with a few exits and prunes, 7–9 assigns already drew nobody | open. Fix: draw the k-th LIVE entry of the prefix fixed at the target (leaves after the target change nothing; the hash is unknown when anyone leaves, so no grinding), or compact the roll, or make a leave cost |
 | FZ-15 | Info | clerk | model: an honest clerk that calls again after a failed post (window, phase) is voided as a redraw by its own two answers | clerk policy already says so (journal, never call twice); H5 asserts it |
 
 E1 on chain: every post locks the clerk until the case's answer window, review window and court window have passed plus exit_slots

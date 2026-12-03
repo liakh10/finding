@@ -742,7 +742,7 @@ function sCherry(R, i) {
 
 /* ================================================================== commitments: takes, no-shows, redesignation, self-proofs (audit2) */
 function sCommit(R, i) {
-  const kind = i % 4;
+  const kind = i % 7;
   const w = new World({ rules: { salt: 'committed', cheat: 'letter', redraw: true } });
   for (const o of ['H', 'C', 'S', 'A', 'G']) w.fund(o, 100n * SOL);
   w.registerClerk('H', 'h', SOL / 10n + BigInt(R.int(5)) * SOL / 10n, ['anthropic', 'openai', 'google'], { honest: true });
@@ -768,10 +768,11 @@ function sCommit(R, i) {
     w.advance(Number(LATE_TAKE));
     const fund0 = w.bal('fund');
     const r = w.redesignate('G', id, false, 0, 's');
-    check('C1 a no-show pays exactly miss_bps of its bond to the fund, once', r.ok && w.clerks.get('c').bond === b0 - (b0 * w.params.miss_bps) / 10_000n && w.bal('fund') - fund0 === r.toFund);
+    const want = (() => { let m = (b0 * w.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; return m > b0 ? b0 : m; })();
+    check('C1 a no-show pays max(miss_bps of its bond, the seat fee), at most its bond, to the fund, once (R2-03)', r.ok && w.clerks.get('c').bond === b0 - want && w.bal('fund') - fund0 === r.toFund);
     w.advance(Number(w.params.designated_slots) + Number(LATE_TAKE));
     const again = w.redesignate('G', id, false, 0, 'h');
-    check('C1 the next phase without a take charges nobody', again.ok && again.toFund === 0n && w.clerks.get('c').bond === b0 - (b0 * w.params.miss_bps) / 10_000n);
+    check('C1 the next phase without a take charges nobody', again.ok && again.toFund === 0n && w.clerks.get('c').bond === b0 - want);
   } else if (kind === 2) { // self-proof: the cheater proves its own spare draw; the fund never falls, the cheater never gains
     take('c');
     const rq = w.ownRequestCommit(id, false, 0, 'c');
@@ -783,6 +784,34 @@ function sCommit(R, i) {
       check('S4 the Review Fund never falls on a self-proof', w.bal('fund') >= fund0);
       check('S5 a clerk proving its own spare never gains', w.wallets.get('C') + w.bal('clerk:c') <= mine0);
     }
+  } else if (kind === 4) { // an honest release: the call sealed an upstream error; the seat goes back with no penalty, that Take never posts
+    const b0 = (take('h'), w.clerks.get('h').bond);
+    const rq = w.ownRequestCommit(id, false, 0, 'h');
+    const err = w.call('h', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3);
+    const ok = w.call('h', 'N1', rq, 0, { delay: 1 }); w.advance(3);
+    check('C3 a release needs an answer that cannot count: a readable one is refused', !w.releaseSeat('H', id, false, 0, 'h', ok.id).ok);
+    check('C3 a release with an upstream-error receipt is accepted, no penalty', w.releaseSeat('H', id, false, 0, 'h', err.id).ok && w.clerks.get('h').bond === b0);
+    check('C3 a released Take can never post', !w.post('H', id, 0, 'h', ok.id).ok);
+    check('C3 a seat released twice is refused', !w.releaseSeat('H', id, false, 0, 'h', err.id).ok);
+    w.advance(Number(w.params.designated_slots + LATE_TAKE));
+    check('H6 a released taker is never charged at redesignate', w.redesignate('G', id, false, 0, 's').ok && w.clerks.get('h').bond === b0);
+  } else if (kind === 5) { // FZ-19: a clerk that dislikes its readable answer drops it for the price of one failing call
+    const b0 = (take('c'), w.clerks.get('c').bond);
+    const rq = w.ownRequestCommit(id, false, 0, 'c');
+    const disliked = w.call('c', 'N1', rq, 1, { delay: 1 }); w.advance(3);
+    const forced = w.call('c', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3); // e.g. a call with a bad provider key: 401, bit5
+    const r = w.releaseSeat('C', id, false, 0, 'c', forced.id);
+    const proof = w.proveCherryPick('G', id, 0, disliked.id), redraw = w.voidRedraw('G', id, 0, disliked.id);
+    if (r.ok && w.clerks.get('c').bond === b0 && !proof.ok && !redraw.ok) observe('FZ-19 a readable answer the clerk dislikes is dropped by a release on a forced upstream error, unpunished');
+    check('C4 a release never pays the clerk', w.clerks.get('c').bond <= b0);
+  } else if (kind === 6) { // a silent taker at the tally: charged max(miss, fee), at most its bond, once
+    const b0 = (take('c'), w.clerks.get('c').bond);
+    w.advance(Number(c.panel.answerEnd - w.slot) + 1);
+    const fund0 = w.bal('fund');
+    const t = w.tallyCase('A', id);
+    const want = (() => { let m = (b0 * w.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; return m > b0 ? b0 : m; })();
+    check('C5 a taker that neither posts nor releases pays max(miss_bps of its bond, the seat fee) at the tally (R2-03)', t.ok && w.clerks.get('c').bond === b0 - want && c.charged === want);
+    check('C5 the charge goes to the Review Fund', w.bal('fund') - fund0 === want);
   } else { // a second take by the same clerk, a take by a non-designated clerk, a take within LATE_TAKE of the window end: refused
     check('C2 a take by a clerk that is not designated is refused', (() => { s.designated = 'h'; s.drawnSlot = w.slot; return !w.takeSeat('S', id, false, 0, 's').ok; })());
     take('h');

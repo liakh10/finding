@@ -117,8 +117,10 @@ export class World {
       for (const p of caps) this.rollAdd(p, key);
     });
   }
+  // FF-36 (program 6daea6d): rolls are append-only; a leave leaves a tombstone (null) in place and nothing moves
   rollAdd(p, key) { const r = this.rolls.get(p) || []; if (!r.includes(key)) r.push(key); this.rolls.set(p, r); }
-  rollDel(p, key) { const r = this.rolls.get(p) || []; const i = r.indexOf(key); if (i >= 0) { r[i] = r[r.length - 1]; r.pop(); } } // swap-remove
+  rollDel(p, key) { const r = this.rolls.get(p) || []; const i = r.indexOf(key); if (i >= 0) r[i] = null; }
+  live(p) { return (this.rolls.get(p) || []).filter(Boolean); }
   setCaps(owner, key, caps) {
     return this.tx(() => {
       const c = this.clerks.get(key); need(c && c.owner === owner, 'NotOwner'); need(c.status === 'active', 'NotActive');
@@ -211,11 +213,11 @@ export class World {
       const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview'); need(!panel.assigned, 'AlreadyAssigned');
       need(this.slot >= (court ? c.review.slot : c.askSlot) + 2n, 'TooSoon');
       panel.seats.forEach((s, i) => {
-        const roll = (this.rolls.get(s.provider) || []).filter(k => !court || !this.isBenchClerkSameModel(c, k));
+        const roll = this.rolls.get(s.provider) || []; // a draw over the whole roll: a tombstone designates nobody this phase
         if (panel.mode === 'attested') {
-          const pick = pickDistinct(roll.filter(k => this.clerks.get(k).bond >= this.params.clerk_bond_attested), 2, seed + i);
+          const pick = pickDistinct(roll.filter(k => k && this.clerks.get(k).bond >= this.params.clerk_bond_attested), 2, seed + i);
           s.att.clerks = pick; s.designated = pick[0] ?? null;
-        } else s.designated = roll.length ? roll[(seed * 31 + i * 7) % roll.length] : null;
+        } else { s.designated = roll.length ? roll[(seed * 31 + i * 7) % roll.length] : null; if (roll.length && !s.designated) s.nobody = true; }
       });
       panel.assigned = true; panel.designatedUntil = this.slot + this.params.designated_slots;
       this.payCrank(c, cranker, court ? c.review : c);
@@ -233,10 +235,39 @@ export class World {
       need(s.designated === clerk && this.slot < (s.drawnSlot ?? panel.designatedUntil - this.params.designated_slots) + this.params.designated_slots, 'NotDesignated');
       need(this.slot + LATE_TAKE <= panel.answerEnd, 'WindowOver');
       need(!(s.takers || []).includes(clerk), 'AlreadyTaken');
-      (s.takers ||= []).push(clerk); s.taker = clerk; s.takenSlot = this.slot;
+      (s.takers ||= []).push(clerk); s.taker = clerk; s.takerKey = clerk; s.takenSlot = this.slot;
       k.lastPost = maxb(k.lastPost, this.slot); // a take locks the bond like an answer
     });
   }
+  /** R2-02 (program 6daea6d): the taker gives the seat back by showing a sealed answer under its own commit that cannot count (an
+   *  upstream error, or a 2xx the answer check does not read); no penalty; that Take can never post */
+  releaseSeat(owner, id, court, seat, clerk, receiptId) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
+      const s = panel.seats[seat]; need(s && s.status === 'open', 'SeatState');
+      const k = this.clerks.get(clerk); need(k && k.owner === owner, 'NotOwner');
+      need((s.takers || []).includes(clerk) && !(s.released || []).includes(clerk), 'WrongAccount');
+      const x = this.receipt(receiptId); need(x && this.slot >= x.beforeSlot && x.rq === this.ownRequestCommit(id, court, seat, clerk), 'WrongRequest');
+      need(x.error || x.letter === null, 'Policy');
+      (s.released ||= []).push(clerk); if (s.taker === clerk) s.taker = null;
+      const sc = this.saltCommits.get(`${id}|${court ? 1 : 0}|${seat}|${clerk}`); if (sc) sc.revealed = true;
+    });
+  }
+  /** R2-03: a seat still held by its phase taker at the tally: the taker pays max(bond × miss_bps, the seat fee), at most its bond */
+  chargeSilentTakers(panel) {
+    let charged = 0n;
+    for (const s of panel.seats) {
+      if (s.status !== 'open' || !s.taker) continue;
+      const k = this.clerks.get(s.taker); s.taker = null;
+      if (!k || k.status === 'gone') continue;
+      let m = (k.bond * this.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; if (m > k.bond) m = k.bond;
+      this.mv('clerk:' + s.takerKey, 'fund', m); k.bond -= m; this.stats.fundIn += m; charged += m;
+      if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1;
+    }
+    return charged;
+  }
+
   /** A2-01/A2-02/FF-35: once a phase ended with the seat open, anyone moves it to a newly drawn clerk; the phase's taker that posted
    *  nothing pays miss_bps of its bond to the fund, but only after take + LATE_TAKE (the honest window a post needs) */
   redesignate(cranker, id, court, seat, nextClerk) {
@@ -252,7 +283,7 @@ export class World {
       let toFund = 0n;
       if (takenNow) {
         const k = this.clerks.get(s.taker);
-        if (k && k.status !== 'gone') { toFund = (k.bond * this.params.miss_bps) / 10_000n; this.mv('clerk:' + s.taker, 'fund', toFund); k.bond -= toFund; this.stats.fundIn += toFund; if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1; }
+        if (k && k.status !== 'gone') { toFund = (k.bond * this.params.miss_bps) / 10_000n; if (s.fee > toFund) toFund = s.fee; if (toFund > k.bond) toFund = k.bond; this.mv('clerk:' + s.taker, 'fund', toFund); k.bond -= toFund; this.stats.fundIn += toFund; if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1; }
         s.taker = null;
       }
       s.designated = nextClerk ?? null; s.drawnSlot = this.slot; s.phase = (s.phase || 0) + 1;
@@ -308,8 +339,9 @@ export class World {
       const r = this.receipt(receiptId); need(r, 'VerifyFailed'); need(this.slot >= r.beforeSlot, 'VerifyFailed'); // batched on chain
       need(r.grade >= panel.minGrade, 'GradeTooLow'); need(!r.error, 'UpstreamError'); need(!r.streamed, 'Streamed');
       need(r.rq === this.ownRequestCommit(id, court, seat, clerk), 'RequestMismatch');
+      need(!(s.released || []).includes(clerk), 'Released');
       need(r.letter !== null && r.letter < c.nOptions, 'BadLetter');
-      Object.assign(s, { status: 'answered', clerk, letter: r.letter, grade: r.grade, receipt: r.id, postSlot: this.slot });
+      Object.assign(s, { status: 'answered', clerk, letter: r.letter, grade: r.grade, receipt: r.id, postSlot: this.slot, taker: null });
       k.lastPost = this.slot; k.pending++;
       const sc = this.saltCommits.get(`${id}|${court ? 1 : 0}|${seat}|${clerk}`); if (sc) sc.revealed = true;
     });
@@ -418,7 +450,7 @@ export class World {
       }
       if (!s.att.third && rev.length === 2) {
         // split: draw a third clerk once and reopen a short window for it (A-11)
-        const roll = (this.rolls.get(s.provider) || []).filter(k => !s.att.clerks.includes(k) && this.clerks.get(k).bond >= this.params.clerk_bond_attested);
+        const roll = this.live(s.provider).filter(k => !s.att.clerks.includes(k) && this.clerks.get(k).bond >= this.params.clerk_bond_attested);
         if (roll.length) {
           s.att.third = true; s.att.clerks.push(roll[seed % roll.length]);
           s.att.end = this.slot + this.params.answer_min; // a window of its own for the third clerk (A-11)
@@ -436,6 +468,7 @@ export class World {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && c.status === 'open', 'NotOpen'); need(c.panel.assigned || this.slot > c.answerEnd, 'NotAssigned');
       need(this.panelDone(c.panel), 'WindowOpen');
+      c.charged = this.chargeSilentTakers(c.panel);
       const refund = this.closeSeats(c.panel, 'case:' + id, c.payer);
       const t = tally(c.panel.seats.map(s => ({ answered: s.status === 'answered', option: s.letter, weight: s.weight, grade: s.grade })), c.standard, this.bench(c.benchId).minSeats, c.nOptions);
       c.finding = t; c.tallySlot = this.slot;
@@ -605,9 +638,9 @@ export class World {
       if (c.status === 'gone') { if (this.acc.has('clerk:' + k)) bad.push('L5 gone clerk has an account'); continue; }
       if (this.bal('clerk:' + k) !== RENT.clerk + c.bond + c.earned) bad.push(`L5 clerk ${k} books`);
       if (c.pending < 0) bad.push('L5 pending < 0');
-      if ((c.status === 'active') !== c.caps.every(p => (this.rolls.get(p) || []).includes(k))) bad.push(`E3 roll membership ${k} ${c.status}`);
+      if ((c.status === 'active') !== c.caps.every(p => this.live(p).includes(k))) bad.push(`E3 roll membership ${k} ${c.status}`);
     }
-    for (const [p, r] of this.rolls) { if (new Set(r).size !== r.length) bad.push('E3 roll duplicate'); for (const k of r) if (this.clerks.get(k)?.status !== 'active') bad.push(`E3 inactive clerk in roll ${p}`); }
+    for (const [p, r0] of this.rolls) { const r = r0.filter(Boolean); if (new Set(r).size !== r.length) bad.push('E3 roll duplicate'); for (const k of r) if (this.clerks.get(k)?.status !== 'active') bad.push(`E3 inactive clerk in roll ${p}`); }
     for (const c of this.cases.values()) {
       if (c.closed) { for (const n of ['case:', 'record:']) if (this.acc.has(n + c.id)) bad.push('C1 closed case left an account'); continue; }
       const held = c.panel.seats.reduce((a, s) => a + ((s.status === 'open' || s.status === 'answered' || ((s.status === 'empty' || s.status === 'void') && !s.refunded)) ? s.fee : 0n) + (s.status === 'paid' ? s.dust || 0n : 0n), 0n);
@@ -635,7 +668,7 @@ function restoreMap(live, snap) {
   for (const [k, v] of snap) { const cur = live.get(k); if (isPlain(cur) && isPlain(v)) deepAssign(cur, v); else live.set(k, v); }
 }
 export const REVEAL_SLOTS = 300n;
-export const LATE_TAKE = 792n; // CONTRACT §1: take gap 64 + max merge 600 + post gap 128
+export const LATE_TAKE = 1100n; // CONTRACT §1 (6daea6d): take gap 64 + call and notary clock 150 + merge 600 + post gap 128 + margin
 const seatEnd = (panel, s) => s.att?.end ?? panel.answerEnd;
 export const attCommit = (id, seat, clerk, letter, nonce) => `cm:${id}|${seat}|${clerk}|${letter}|${nonce}`;
 export function standardHolds(t, standard) {

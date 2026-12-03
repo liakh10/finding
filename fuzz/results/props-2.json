@@ -1,7 +1,7 @@
 {
  "seed": "2",
  "scale": 1,
- "started": "2026-12-03T18:44:14.641Z",
+ "started": "2026-12-03T19:53:01.789Z",
  "plan": {
   "static": {
    "cases": 1,
@@ -9,55 +9,55 @@
   },
   "vectors": {
    "cases": 1,
-   "ms": 16
+   "ms": 14
   },
   "escape": {
    "cases": 15000,
-   "ms": 2675
+   "ms": 1774
   },
   "recompute": {
    "cases": 10000,
-   "ms": 14449
+   "ms": 13379
   },
   "record": {
    "cases": 5000,
-   "ms": 4312
+   "ms": 4469
   },
   "prepare": {
    "cases": 4000,
-   "ms": 692
+   "ms": 725
   },
   "locator": {
    "cases": 12000,
-   "ms": 1120
+   "ms": 1086
   },
   "tally": {
    "cases": 10000,
-   "ms": 157
+   "ms": 122
   },
   "walk": {
    "cases": 4000,
-   "ms": 19037
+   "ms": 15399
   },
   "selfdeal": {
    "cases": 3000,
-   "ms": 5231
+   "ms": 4006
   },
   "cherry": {
    "cases": 3000,
-   "ms": 601
+   "ms": 617
   },
   "commit": {
    "cases": 3000,
-   "ms": 681
+   "ms": 683
   },
   "attested": {
    "cases": 2000,
-   "ms": 2026
+   "ms": 1934
   }
  },
  "cases": 71002,
- "checks": 530862,
+ "checks": 530634,
  "byInv": {
   "K1 tags prefix-free": {
    "checks": 42,
@@ -316,32 +316,32 @@
    "failed": 0
   },
   "K2 the fund pays an overturn at most what this case put into it (FF-02)": {
-   "checks": 1263,
+   "checks": 1184,
    "failed": 0
   },
   "K2 the reviewer is paid at most Full Court fees + min(fund × 2%, 20 × court fee, 1 SOL)": {
-   "checks": 1263,
+   "checks": 1184,
    "failed": 0
   },
   "K3 the fund never goes below its rent": {
-   "checks": 1263,
+   "checks": 1184,
    "failed": 0
   },
   "L4 hostile call refused: withdraw more than the treasury": {
-   "checks": 659,
+   "checks": 660,
    "failed": 0
   },
   "L4 a refusal changes nothing": {
-   "checks": 4368,
+   "checks": 4366,
    "failed": 0
   },
   "L4 hostile call refused: post with a receipt of another request": {
-   "checks": 330,
+   "checks": 328,
    "failed": 0
   },
   "H1 draft rules": {
    "checks": 2502,
-   "failed": 598
+   "failed": 600
   },
   "W1 wind-down owes exactly the lamports the program holds": {
    "checks": 9000,
@@ -368,7 +368,7 @@
    "failed": 0
   },
   "E4 a case closes only exit_slots after its finding is final (FZ-05)": {
-   "checks": 3235,
+   "checks": 3261,
    "failed": 0
   },
   "L4 hostile call refused: post by a stranger": {
@@ -376,11 +376,11 @@
    "failed": 0
   },
   "L4 hostile call refused: set params above a cap": {
-   "checks": 671,
+   "checks": 674,
    "failed": 0
   },
   "F4 a top-up adds exactly its amount to the bond": {
-   "checks": 877,
+   "checks": 878,
    "failed": 0
   },
   "K1 to_prover ≤ bond × cheat_bps and ≤ cheat_cap": {
@@ -392,47 +392,47 @@
    "failed": 0
   },
   "L4 hostile call refused: claim by another": {
-   "checks": 666,
+   "checks": 673,
    "failed": 0
   },
   "L4 hostile call refused: close before final + exit_slots": {
-   "checks": 379,
+   "checks": 374,
    "failed": 0
   },
   "A3 a missed reveal costs exactly miss_bps of the bond, once": {
-   "checks": 2763,
+   "checks": 2785,
    "failed": 0
   },
   "A4 drawn clerks are distinct": {
-   "checks": 8231,
+   "checks": 8243,
    "failed": 0
   },
   "L4 hostile call refused: register with a small bond": {
-   "checks": 623,
+   "checks": 616,
    "failed": 0
   },
   "L4 hostile call refused: review after the window or twice": {
-   "checks": 494,
+   "checks": 492,
    "failed": 0
   },
   "E1 a clerk leaves only exit_slots after its last post": {
-   "checks": 114,
+   "checks": 107,
    "failed": 0
   },
   "L4 hostile call refused: prove a cherry-pick with the counted receipt": {
-   "checks": 65,
+   "checks": 66,
    "failed": 0
   },
   "P2 a redraw void needs another 200 receipt under the counted commit, sealed before the post": {
-   "checks": 27,
+   "checks": 22,
    "failed": 0
   },
   "P2 a redraw costs exactly miss_bps of the bond: half to the prover, the rest to the fund (FF-30, A2-03)": {
-   "checks": 27,
+   "checks": 22,
    "failed": 0
   },
   "L4 hostile call refused: exit too soon": {
-   "checks": 14,
+   "checks": 16,
    "failed": 0
   },
   "A2 a reveal that does not open its commit is refused": {
@@ -472,47 +472,79 @@
    "failed": 0
   },
   "C0 the designated clerk takes its seat": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "C0 the honest post is accepted": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "H6 an honest clerk that posted is never charged at redesignate": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "C1 no charge before take + LATE_TAKE (FF-35: the honest window a post needs)": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
-  "C1 a no-show pays exactly miss_bps of its bond to the fund, once": {
-   "checks": 750,
+  "C1 a no-show pays max(miss_bps of its bond, the seat fee), at most its bond, to the fund, once (R2-03)": {
+   "checks": 429,
    "failed": 0
   },
   "C1 the next phase without a take charges nobody": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "S4 the Review Fund never falls on a self-proof": {
-   "checks": 646,
+   "checks": 363,
    "failed": 0
   },
   "S5 a clerk proving its own spare never gains": {
-   "checks": 646,
+   "checks": 363,
    "failed": 0
   },
   "C2 a take by a clerk that is not designated is refused": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "C2 a second take of the same seat by the same clerk is refused": {
-   "checks": 750,
+   "checks": 429,
    "failed": 0
   },
   "C2 no take within LATE_TAKE of the window end (A2-11)": {
-   "checks": 750,
+   "checks": 429,
+   "failed": 0
+  },
+  "C3 a release needs an answer that cannot count: a readable one is refused": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 a release with an upstream-error receipt is accepted, no penalty": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 a released Take can never post": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 a seat released twice is refused": {
+   "checks": 428,
+   "failed": 0
+  },
+  "H6 a released taker is never charged at redesignate": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C4 a release never pays the clerk": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C5 a taker that neither posts nor releases pays max(miss_bps of its bond, the seat fee) at the tally (R2-03)": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C5 the charge goes to the Review Fund": {
+   "checks": 428,
    "failed": 0
   },
   "A0 a drawn clerk commits once": {
@@ -546,7 +578,7 @@
  },
  "failures": [],
  "known": {
-  "H1 draft rules": 598
+  "H1 draft rules": 600
  },
  "observations": {
   "max prompt bytes": 9931,
@@ -563,26 +595,26 @@
   "FZ-09 every seat weighs 0: the program finds A under beyond (benches must refuse weight 0)": 42,
   "T10 every answered seat weighs 0: no finding (benches must use weights ≥ 1)": 90,
   "FZ-09 a weight-0 seat dissents and the finding is still beyond": 31,
-  "walk: posted seat": 13202,
-  "lifecycle: tallied finding": 2374,
-  "walk: posted court seat": 7891,
-  "lifecycle: review upheld": 850,
-  "lifecycle: closed": 2812,
-  "walk: tallied no finding": 5930,
-  "walk: clerk entered": 2391,
-  "walk: case closed": 2735,
-  "lifecycle: tallied no finding": 1651,
-  "walk: griefer cannot compute a secret salt": 2021,
+  "walk: posted seat": 12845,
+  "lifecycle: tallied finding": 2270,
+  "walk: posted court seat": 7385,
+  "lifecycle: review upheld": 804,
+  "lifecycle: closed": 2768,
+  "walk: tallied no finding": 5950,
+  "walk: clerk entered": 2347,
+  "walk: case closed": 2761,
+  "lifecycle: tallied no finding": 1737,
+  "walk: griefer cannot compute a secret salt": 1949,
   "walk: honest clerk slashed (public/response) by its own retry": 65,
-  "FZ-01 walks where an honest clerk lost its bond (draft rules)": 96,
-  "walk: attested void": 705,
-  "lifecycle: review overturned": 372,
-  "walk: clerk exited": 114,
-  "walk: tallied finding": 161,
-  "walk: review requested": 110,
+  "FZ-01 walks where an honest clerk lost its bond (draft rules)": 98,
+  "walk: attested void": 717,
+  "walk: clerk exited": 107,
+  "lifecycle: review overturned": 339,
+  "walk: tallied finding": 163,
+  "walk: review requested": 113,
   "walk: review upheld": 41,
-  "walk: honest clerk slashed (public/response) by a third party call": 35,
-  "walk: seat voided as redrawn (cheater)": 27,
+  "walk: honest clerk slashed (public/response) by a third party call": 38,
+  "walk: seat voided as redrawn (cheater)": 22,
   "selfdeal own: overturned": 703,
   "selfdeal own: max owner gain per overturn (lamports)": 0,
   "selfdeal own-holder: overturned": 668,
@@ -593,7 +625,8 @@
   "FZ-01 honest retry after an error slashed (public/response)": 247,
   "FZ-06 a second clerk of one operator redraws a seat unprovably (public/response)": 254,
   "FZ-10 a non-streamed, unpublished cherry-pick is unprovable by a third party (response bytes private)": 180,
-  "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 246
+  "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 246,
+  "FZ-19 a readable answer the clerk dislikes is dropped by a release on a forced upstream error, unpunished": 428
  },
  "targets": {
   "gateway": true,
@@ -615,11 +648,11 @@
    "what": "slashed 50000411"
   },
   {
-   "case": "walk:94",
+   "case": "walk:138",
    "inv": "H1 draft rules",
-   "what": "slashed 250000000"
+   "what": "slashed 750000000"
   }
  ],
- "ms": 51006,
+ "ms": 44216,
  "newFailures": 0
 }

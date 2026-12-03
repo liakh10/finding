@@ -87,6 +87,10 @@ new failure, and its fixed form is asserted.
   end. **H6** honest takers are never charged. **S4** the Review Fund never falls on a self-proof (cherry pick or redraw) and **S5** a
   clerk proving its own spare never gains (prover half of a redraw too, A2-03). A Full Court without a finding sends half the stake to
   the fund (A2-07); an upheld review gives a missing clerk's share to the fund (A2-05).
+- **C3–C5 (program 6daea6d, R2)**: a release needs a sealed answer under the taker's own commit that cannot count (bit5, or an
+  unreadable 2xx), costs nothing, clears the taker and the Take never posts again; a release twice is refused; a taker that neither
+  posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most its bond, to the fund at redesignate or at the tally.
+  FZ-19 (reported): a readable answer the clerk dislikes can be dropped by releasing on a forced upstream error.
 - **A0–A6 attested**: commits once per drawn clerk; a reveal that does not open its commit is refused (A2); no vote without two matched
   reveals (A1); a miss costs exactly miss_bps once (A3); drawn clerks distinct (A4); a second commit refused (A5); a split draws a third
   once (A6).
@@ -122,6 +126,12 @@ new failure, and its fixed form is asserted.
   refused with a program, a sysvar, a program-owned account, the system program or a mismatched owner_account as owner (A2-17); the
   callback signed by the per-case authority ["callback", case] (A2-09); upheld with a missing clerk (A2-05); no court finding keeps half
   the stake (A2-07); redraw prover half (A2-03); self-proofs (S4, S5).
+- **R2 on chain**: **D1** the stored designation = the draw over the roll as it was at the seed slot (the prefix of entries appended
+  before it), a tombstone designating nobody (FF-36); **F5** a leave leaves a tombstone, entries never move; release_seat (honest
+  upstream error, and a disliked readable answer: FZ-19), release refused with a readable answer, a wrong secret or twice, a released
+  Take cannot post; a silent taker charged at the tally (C5) and the tally refused without its Clerk account; a take locks the clerk
+  (E6); the upheld tally_review refused without a voter's Clerk account (R2-05); register_clerk refused unless the owner signs (A2-17);
+  tombstone bloat measured (FZ-20).
 - **Scripted chains at the end of every run**: a bench finds A and the Full Court finds B with one court seat voided as a redraw
   (the overturn's pay, FZ-14); a clerk enters, asks to leave, is refused before exit_after_slot and leaves after it (E2, E3); a locked
   clerk cannot leave. `prune_clerk` removes only a clerk that can no longer answer.
