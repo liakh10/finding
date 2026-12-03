@@ -361,3 +361,22 @@ test('FF-33: evidence from a notary of a lower grade than the counted seat\'s ne
   const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
   assert.ok(!r.ok && s.status === 1 && lost === 0n, `a backdated Grade B receipt minted after the reveal voided a Grade A seat (status ${s.status}) and took ${lost} lamports of the honest clerk's bond`);
 });
+
+test('FF-34: nobody but the asker can stop the asker from finishing its Record (no premature prepare_record by a stranger)', async () => {
+  const asker = await W.newKey(5);
+  const griefer = await W.newKey(2);
+  const nonce = BigInt(Date.now()) * 1000n + 7n;
+  const rec = { question: 'Was the work delivered as the record describes?', options: ['Yes', 'No'], record: 'Line of the public record. '.repeat(70) }; // 1,820 bytes: three write chunks
+  const caseKey = fc.casePda(asker.publicKey, nonce);
+  const record = fc.recordPda(asker.publicKey, nonce);
+  const raw = fof.encodeRecord(rec);
+  const esc = fof.escapedPrompt(caseKey.toBuffer(), rec);
+  const sys = W.web3.SystemProgram.programId;
+  await W.send([fc.ix('create_record', { nonce, raw_len: raw.length, prompt_len: esc.length }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, record, system_program: sys })], [asker]);
+  // the asker's first chunk lands (version, question, options, record length, the start of the record text)...
+  await W.send([fc.ix('write_record', { nonce, offset: 0, bytes: raw.subarray(0, 800) }, { asker: asker.publicKey, record })], [asker]);
+  // ...and a stranger calls the permissionless prepare_record before the rest is written
+  const g = await W.try([fc.ix('prepare_record', { nonce, max_bytes: 1 }, { record })], [griefer], { cu: 1_400_000 });
+  const w = await W.try([fc.ix('write_record', { nonce, offset: 800, bytes: raw.subarray(800, 1600) }, { asker: asker.publicKey, record })], [asker]);
+  assert.ok(w.ok, `a stranger's prepare_record (accepted: ${g.ok}) froze the half-written Record: the asker's next chunk is refused (${w.code}); it must close the Record and start again, and the stranger repeats`);
+});

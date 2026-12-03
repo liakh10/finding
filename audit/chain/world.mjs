@@ -111,7 +111,7 @@ export async function world() {
           const wpda = apda('witness', wk.publicKey);
           if (!(await adecoded('Witness', wpda))) {
             await W.fund(wk, 2);
-            await W.send([aix('register_witness', { owner: wk.publicKey, bond: BigInt(BOND) }, { key: wk.publicKey, config: ACONFIG, witness: wpda, system_program: SystemProgram.programId })], [wk]);
+            await W.send([aix('register_witness', { owner: wk.publicKey, bond: BigInt(BOND) }, { key: wk.publicKey, owner_account: wk.publicKey, config: ACONFIG, witness: wpda, system_program: SystemProgram.programId })], [wk]);
             await W.send([aix('set_genesis_witness', {}, { admin: admin.publicKey, config: ACONFIG, witness: wpda })], [admin]);
           }
         }
@@ -145,7 +145,7 @@ export async function world() {
       aix('prove_equivocation', { seq: BigInt(seq), a: head, b: null, old: null }, { prover: admin.publicKey, recipient: admin.publicKey, config: ACONFIG, notary: N.pda, batch_log: N.batchLog, fidelity: apda('pool', Uint8Array.of(2)), instructions: INSTRUCTIONS, epoch: null }),
     ], [admin]);
   };
-  W.voidFaulted = (C, seat, N) => W.try([fc.ix('void_faulted_seat', { seat }, { config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, notary: N.pda })], [admin]);
+  W.voidFaulted = (C, seat, N) => W.try([fc.ix('void_faulted_seat', { seat }, { config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, apostille_program: AP, notary: N.pda })], [admin], { cu: 400_000 });
   W.notaryA = await notary('A', 1);
   W.notaryB = await notary('B', 0);
 
@@ -267,6 +267,12 @@ export async function world() {
     const esc = fof.escapedPrompt(caseKey.toBuffer(), rec);
     await W.send([fc.ix('create_record', { nonce, raw_len: raw.length, prompt_len: esc.length }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, record, system_program: SystemProgram.programId })], [asker]);
     for (let o = 0; o < raw.length; o += 800) await W.send([fc.ix('write_record', { nonce, offset: o, bytes: raw.subarray(o, o + 800) }, { asker: asker.publicKey, record })], [asker]);
+    // FZ-16: the escaped prompt is written by prepare_record in chunks before ask (Record v2); ask only locks
+    if (fc.has('prepare_record')) for (let i = 0; i < 64; i++) {
+      const a = await fc.info(record);
+      if (Buffer.from(a.data)[82] === 2) break; // REC_PREP == PREP_READY
+      await W.send([fc.ix('prepare_record', { nonce, max_bytes: 1500 }, { record })], [asker], { cu: 1_400_000 });
+    }
     await W.send([fc.ix('ask', { nonce, bench_id: benchId, standard, answer_slots: answerSlots, review_slots: reviewSlots, callback: null }, { payer: asker.publicKey, asker: asker.publicKey, config: fc.config, bench: fc.benchPda(benchId), record, case: caseKey, finding: fc.findingPda(caseKey), review_fund: fc.pool(1), treasury: fc.pool(2), holder_token: null, review_bench: reviewSlots > 0n ? W.court : null, slot_hashes: SLOT_HASHES, system_program: SystemProgram.programId })], [asker], { cu: 1_400_000 });
     const C = { asker, nonce, key: caseKey, record, esc, rec, finding: fc.findingPda(caseKey) };
     const c = await fc.readCase(caseKey);

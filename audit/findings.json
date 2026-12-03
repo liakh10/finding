@@ -1,18 +1,18 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 4,
+ "round": 5,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
  "summary": {
-  "total": 33,
+  "total": 34,
   "open_by_severity": {
    "Medium": 1,
    "Low": 1,
-   "High": 2
+   "High": 1
   },
-  "note": "round 4: program c2c8f8f reviewed; chain proofs x2 wait for the validator queue (program first)"
+  "note": "round 5: program 27868d7 (prepare_record, Record v2, Apostille bb32e86) reviewed; chain proofs x2 running in the third validator slot"
  },
  "findings": [
   {
@@ -350,7 +350,7 @@
    "severity": "High",
    "title": "Launch blocker: the vendored Apostille pin (c9fa9d5) no longer matches Apostille HEAD: VerifyResult and Notary layouts changed, so sealed seats cannot post and void_faulted_seat never voids on the current Apostille build",
    "owner": "program + lead (which Apostille build launches; Apostille is read-only for this team)",
-   "status": "open: program now refuses any VerifyResult version but 1 and parses every byte; re-vendoring waits for Apostille's interface freeze (lead)",
+   "status": "fixed in Rust (e2436f6: vendor at Apostille's frozen interface bb32e86; VerifyResult v2 by version and length at fixed offsets; NotaryStatus by CPI, no account offsets); r0 pin check and chain proofs on the new vendor queued",
    "where": "program/programs/finding/src/apostille.rs (VerifyResult decoded by hand, version stays 1), lib.rs void_faulted_seat (Notary.status @43, fault_seq @305..313); vendor/apostille (pin c9fa9d5); apostille commits 225f007 (Notary.last_free_post_slot) and 50561d3 (VerifyResult.witness_budget)",
    "issue": "Apostille's program gained Notary.last_free_post_slot (fault_seq moved from byte 305 to 313) and VerifyResult.witness_budget (a u64 after `witnessed`) on 12-03, with VerifyResult.version still 1. Against that build every post_sealed_answer and prove_cherry_pick fails to decode the return data (fails closed: no sealed seat can ever post), and void_faulted_seat reads ops_earned/fault_kind bytes as fault_seq (never voids). Every local suite passes because all parts load the old vendored .so.",
    "proof": "r0-design FF-31 (compares the vendored IDL with apostille/program/idl and the offset in lib.rs).",
@@ -372,11 +372,22 @@
    "severity": "High",
    "title": "Evidence of any grade voids a seat: one Grade B notary key backdates receipts under revealed salts and voids every non-final sealed seat (Grade A benches included), costing each honest clerk miss_bps of its bond",
    "owner": "program",
-   "status": "open",
+   "status": "fixed in Rust (e2436f6: evidence grade + 1 >= the seat's grade); chain proof queued",
    "where": "prove_cherry_pick (c2c8f8f): the redraw path checks commit, model, bit5, fault and after_slot + EVIDENCE_GAP < posted_slot; grade is checked only for the cherry-pick slash",
    "issue": "After a post the seat's salt is public. A Grade B notary signs with a plain server key and writes after_slot itself (Apostille bounds it only from above). Its operator, or anyone holding that key, mints a receipt under the revealed salt with an after_slot before the post and proves a 'redraw': the seat is void, the fee goes back, and since c2c8f8f the honest clerk also loses miss_bps (10%) of its bond. One Grade B key therefore kills every provisional finding in the system, including benches that require Grade A, and bleeds every clerk. FF-24 limited the cherry-pick slash to Grade A evidence but not the void.",
    "proof": "audit/chain/proofs.test.mjs FF-33 (a Grade A seat, a backdated Grade B receipt minted after the reveal).",
    "fix": "Evidence counts only when its grade is at least the counted seat's grade (vr.grade + 1 >= seat.grade); below that the proof is refused. A Grade B seat stays exposed to Grade B notaries, which is what Grade B means (disclosed)."
+  },
+  {
+   "id": "FF-34",
+   "severity": "High",
+   "title": "prepare_record is permissionless from the first call: a stranger freezes a half-written Record and the asker can never finish it",
+   "owner": "program (+ devx: SDK write order)",
+   "status": "open",
+   "where": "prepare_record (27868d7): accounts = the Record only; the first call sets REC_PREP = GOING; write_record then requires REC_PREP == NONE",
+   "issue": "A Record over about 800 bytes is written in several transactions. As soon as the chunk holding the header (version, question, options, record length) has landed, the Record parses, so anyone may call prepare_record(max_bytes = 1): it writes the prompt head, marks the Record as being prepared, and every later write_record of the asker is refused. The unwritten tail is zero bytes, so preparation can never finish either. The asker must close the Record and start again; a bot repeats this on every create_record for the price of a transaction fee. Programs that ask by CPI with a fixed nonce are blocked for good. No funds move (rent comes back at close_record), but stating any case with a record over one chunk can be blocked by anyone.",
+   "proof": "audit/chain/proofs.test.mjs FF-34.",
+   "fix": "The first prepare_record call (REC_PREP NONE -> GOING) needs the asker's signature (later calls stay permissionless), or write_record stays allowed until the asker itself starts the preparation. Defence in depth in the SDK and finding-cpi docs: write the chunk holding the header last, so the Record does not parse until it is whole."
   }
  ]
 }
