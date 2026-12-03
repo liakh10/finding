@@ -259,6 +259,72 @@ export type FindingConsumer = {
       ]
     },
     {
+      "name": "prepare",
+      "docs": [
+        "prepare_record for the bounty's Record (the asker = this bounty's PDA signs), as many times as it takes."
+      ],
+      "discriminator": [
+        121,
+        155,
+        156,
+        90,
+        164,
+        252,
+        220,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "bounty",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "record",
+          "writable": true
+        },
+        {
+          "name": "findingProgram",
+          "address": "spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p"
+        }
+      ],
+      "args": [
+        {
+          "name": "maxBytes",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "settle",
       "docs": [
         "Pays the hunter on a final finding of the paying option; any other final outcome returns the escrow to the creator."

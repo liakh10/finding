@@ -2108,7 +2108,8 @@ export type Finding = {
     {
       "name": "prepareRecord",
       "docs": [
-        "Anyone, after the Record is written and full size, as many times as it takes (FZ-16): checks the text rules and writes the",
+        "The asker (a program through its PDA signer), after the Record is written and full size, as many times as it takes (FZ-16;",
+        "signed, FF-34: nobody else can freeze a record half-written): checks the text rules and writes the",
         "escaped prompt for the case [\"case\", asker, nonce] in place, at most `max_bytes` of the record text per call (the head on the",
         "first call, the closing fence, the rule and the record hash on the last). No write_record after the first call."
       ],
@@ -2123,6 +2124,10 @@ export type Finding = {
         173
       ],
       "accounts": [
+        {
+          "name": "asker",
+          "signer": true
+        },
         {
           "name": "record",
           "writable": true
