@@ -22,17 +22,30 @@ function price(d) {
   if (!bench) return '<span class="mute">Pick a bench to see the cost.</span><span></span>';
   const seats = bench.seats || [];
   const fees = seats.reduce((a, s) => a + Number(s.seat_fee || 0), 0);
-  const court = Math.round(fees * 0.10);
+  const court = Math.floor(fees * 0.10);
+  // the finding bond (CONTRACT §7, launch parameters): the largest of 0.01 SOL, the seat fees and the review bench's seat fees
+  const courtFees = (bench.court?.seats || []).reduce((a, s) => a + Number(s.seat_fee || 0), 0);
+  const bond = d.review_slots ? Math.max(10_000_000, fees, courtFees) : 0;
+  const crank = 2 * 20_000;
   const lines = seats.map(s => `<span>${esc(provider(s.provider))} · ${esc(oneLine(s.model, 26))}</span><span>${esc(sol(s.seat_fee, 4))} SOL</span>`).join('');
   return `${lines}<span>Court fee, 10% at launch (none for holders of 1M $FACT)</span><span>${esc(sol(court, 4))} SOL</span>`
     + `<span class="tot">Seat fees and court fee</span><span class="tot">${esc(sol(fees + court, 4))} SOL</span>`
-    + `<span class="mute" style="grid-column:1/-1;font-size:12px">${d.review_slots ? 'A case with a review window also escrows a finding bond, returned at close unless the finding is overturned. ' : ''}A small crank reserve pays whoever runs assign and tally. Unanswered seats refund their fee. The program's Config holds the live parameters.</span>`;
+    + (bond ? `<span>Finding bond, back at close unless overturned</span><span>${esc(sol(bond, 4))} SOL</span>` : '')
+    + `<span>Crank reserve for assign and tally</span><span>${esc(sol(crank, 5))} SOL</span>`
+    + `<span class="tot">You send with ask</span><span class="tot">${esc(sol(fees + court + bond + crank, 5))} SOL</span>`
+    + `<span class="mute" style="grid-column:1/-1;font-size:12px">At launch parameters; the program's Config holds the live ones. ${bond ? 'The finding bond is the largest of 0.01 SOL, the seat fees and the Full Court\'s seat fees, so an overturn is paid from the case itself. ' : ''}Unanswered seats refund their fee. Rent for the record and the case comes back when the case is closed after it is final.</span>`;
 }
 
 function outputs(d) {
   const body = { bench: d.bench, standard: d.standard, question: d.question, options: d.options, record: d.record, review_slots: d.review_slots };
   const json = JSON.stringify(body, null, 2);
-  if (tab === 'cli') return [`# case.json\n${json}\n\nnpx finding ask case.json`, 'The CLI derives the case and record accounts, writes the record in chunks, sends ask from your wallet and prints the case key.'];
+  if (tab === 'cli') {
+    const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+    const lines = ['npx finding ask', `  --question ${q(d.question)}`, ...d.options.map(o => `  --option ${q(o)}`)];
+    if (d.record) lines.push('  --record-file record.txt');
+    lines.push(`  --bench ${d.bench ?? 1} --standard ${d.standard} --review-slots ${d.review_slots}`, '  --keypair k.json --rpc <your RPC>');
+    return [lines.join(' \\\n'), `${d.record ? 'Save the record as record.txt first. ' : ''}The CLI creates the Record account, writes the record in chunks, runs prepare_record until the escaped prompt is ready, then sends ask and prints the case key.`];
+  }
   if (tab === 'mcp') return [`state_case ${JSON.stringify(body)}`, 'Any MCP client (Claude, Cursor and others) calls state_case with these arguments; get_finding reads it back.'];
   return [`POST /v1/cases\ncontent-type: application/json\n\n${json}`, 'Answered with 402 and an upto price; the payment funds the case. No Solana integration needed.'];
 }
@@ -80,7 +93,7 @@ const tpl = Object.fromEntries(api.listOf(t).map(x => [x.template, x]));
 // a bench's seats name templates; the template table gives each seat its provider and exact model
 const isCourt = b => api.listOf(r).some(x => Number(x.review_bench) === Number(b.bench_id ?? b.id)) || /full court/i.test(b.name || '');
 benches = api.listOf(r).filter(b => b.status === 'active' && !isCourt(b)).map(b => ({
-  ...b, id: b.bench_id ?? b.id,
+  ...b, id: b.bench_id ?? b.id, court: api.listOf(r).find(x => Number(x.bench_id ?? x.id) === Number(b.review_bench)) || null,
   seats: (b.seats || []).map(s => ({ ...s, provider: s.provider || tpl[s.template]?.provider || '', model: s.model || tpl[s.template]?.model || '' })),
 }));
 if (!r) $('[data-benches]').innerHTML = '<span class="unavail">The benches are not answering right now.</span>';

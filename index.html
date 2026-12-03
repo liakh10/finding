@@ -78,8 +78,8 @@
   <div class="wrap">
     <div class="band-head"><h2>How a case becomes a finding</h2><a class="more" href="/docs">Trust points first</a></div>
     <ol class="steps">
-      <li><span class="k">01 · ask</span><h3>A program states a case</h3><p>The question, two to six options, an optional record written to chain, a bench of named models and a standard of proof. The fees are escrowed in the case.</p></li>
-      <li><span class="k">02 · answer</span><h3>Clerks answer every seat</h3><p>A clerk drawn by slot hash sends the exact template to the named model through an Apostille notary and posts the sealed receipt. Retries share one request commit.</p></li>
+      <li><span class="k">01 · ask</span><h3>A program states a case</h3><p>The question, two to six options and an optional record are written to chain and prepared; then ask names a bench of models and a standard of proof and escrows the fees.</p></li>
+      <li><span class="k">02 · answer</span><h3>Clerks answer every seat</h3><p>A clerk drawn by slot hash takes the seat on chain, sends the exact template to the named model through an Apostille notary and posts the sealed receipt.</p></li>
       <li><span class="k">03 · check</span><h3>The chain checks every word</h3><p>The program verifies the receipt by CPI, rebuilds the request from the question on chain, hashes the answer bytes against the seal and reads the option the model stated.</p></li>
       <li><span class="k">04 · find</span><h3>The finding, then review</h3><p>The tally writes the Finding under the asked standard, or no finding. Anyone can send it to the Full Court with a bond; an overturn pays the reviewer.</p></li>
     </ol>
@@ -122,7 +122,7 @@
     <ol class="trust">
       <li><b>A sealed seat</b>The named provider's endpoint returned these exact bytes to this exact request, seen by a notary of the stated grade. It does not prove which weights ran behind the name, and it does not make the model right.</li>
       <li><b>Grades on every page</b>Sealed A (measured hardware), sealed B (the notary's server key) and attested (two bonded clerks) are labelled. A finding carries the lowest grade among its seats.</li>
-      <li><b>No lucky draws</b>Every retry for a seat lands under one request commit in Apostille's public log. Only the earliest sealed answer counts; an earlier receipt voids the seat and takes the clerk's bond.</li>
+      <li><b>No lucky draws</b>A clerk commits to its seat on chain before it calls, so every call lands under one request commit in Apostille's public log. A second sealed answer voids the seat; one that states another letter slashes the clerk's bond.</li>
       <li><b>The record is the evidence</b>Models see only the template, the question, the options and the record, all on chain. Anyone can rerun any seat. A finding is a finding on this record.</li>
       <li><b>Review by the Full Court</b>More models from more providers answer the same case. A different finding overturns the first and pays the reviewer from the Review Fund.</li>
       <li><b>Liveness</b>An unanswered seat refunds its fee. With no notary reachable, sealed benches wait and benches marked sealed or attested run attested, labelled.</li>

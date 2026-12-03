@@ -31,6 +31,7 @@ export function normalize(v) {
       clerk: s.clerk || null,
       weight: Number(s.weight || 1),
       court: !!s.court,
+      void_reason: s.void_reason || null,
     };
   });
   const f = c.finding || null;

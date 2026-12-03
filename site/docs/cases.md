@@ -7,19 +7,31 @@ description: What a case holds, its limits, the three standards of proof, how a 
 
 ## A case
 
-A program, a wallet or an agent states a case with one instruction, `ask`. It holds:
+A program, a wallet or an agent states a case. It holds:
 
 | field | limit |
 |---|---|
-| question | at most 1,024 bytes of UTF-8; no control characters except a line break |
-| options | 2 to 6 labels, each at most 32 bytes; the models answer with the letter A to F |
-| record | at most 8,192 bytes, written to a Record account before `ask` and locked by it; line breaks and tabs allowed |
+| question | 1 to 1,024 bytes of UTF-8; no control characters except a line break |
+| options | 2 to 6 labels, each 1 to 32 bytes, no control characters; the models answer with the letter A to F |
+| record | 0 to 8,192 bytes of UTF-8; line breaks and tabs allowed, no other control characters |
 | bench | a named bench of up to 9 seats, each a template (provider, endpoint, exact model string) with a weight and a seat fee |
 | standard | `balance`, `clear` or `beyond` |
-| answer window | 300 to 216,000 slots (default 1,500) |
-| review window | 0 to 216,000 slots (default 9,000); 0 means the asker accepts provisional findings only |
+| answer window | 1,500 to 216,000 slots |
+| review window | 0 to 216,000 slots; 0 means the asker accepts provisional findings only |
 
-None of the texts may contain `<<<` or `>>>`: those fence the record inside the prompt. We recommend one option that reads "Undeterminable from the record", so a model has an honest answer when the record does not decide the question.
+None of the texts may contain `<<<` or `>>>`: those fence the record inside the prompt. Sizes are counted in bytes, not characters: a record in a script that takes two or three bytes per character holds fewer characters. The limits are tested at their largest on chain: 8,192 bytes of plain text, of two-byte characters and of text where every byte needs escaping are all prepared and asked inside the compute budget.
+
+We recommend one option that reads "Undeterminable from the record" (29 bytes), so a model has an honest answer when the record does not decide the question.
+
+## Write, prepare, ask
+
+Stating a case is three steps, because the program builds the exact prompt on chain and a transaction can only do so much work:
+
+1. **Write.** `create_record` makes the Record account for your asker key and a nonce; `write_record` fills in the question, the options and the record in chunks.
+2. **Prepare.** `prepare_record` checks the text rules and writes the escaped prompt into the Record, at most 4,096 bytes of record text per call. Anyone may call it; call it until the Record says ready. A large record takes two or three calls.
+3. **Ask.** `ask` locks the prepared Record, escrows the fees and creates the Case and its Finding. It refuses a Record that is not ready.
+
+The SDK, the CLI, the MCP server and the x402 endpoint run all three for you. A Record that was written but never asked can be closed by its asker for the rent.
 
 ## Standards of proof
 

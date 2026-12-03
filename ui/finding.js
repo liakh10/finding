@@ -3,7 +3,7 @@
 import * as api from './data.js';
 import { mountBench, receiptHref } from './benchview.js';
 import { normalize } from './bench.js';
-import { esc, int, sol, short, standard, grade, finality, letterIndex, LETTERS, provider, oneLine, SEAT_STATUS, isCaseKey, need } from './fmt.js';
+import { esc, int, sol, short, standard, grade, finality, letterIndex, LETTERS, provider, oneLine, SEAT_STATUS, isCaseKey, need, voidOf } from './fmt.js';
 
 const $ = s => document.querySelector(s);
 const key = decodeURIComponent(location.pathname.replace(/^\/f\/?/, '').split('/')[0] || new URLSearchParams(location.search).get('case') || '');
@@ -77,9 +77,9 @@ function reasonCard(s, n) {
   if (s.receipt?.batch_seq !== undefined && s.receipt?.batch_seq !== null) dl.push(['batch', `${esc(int(s.receipt.batch_seq))} · leaf ${esc(int(s.receipt.leaf_index))}`]);
   if (s.receipt?.request_commit) dl.push(['request', `<span title="${esc(s.receipt.request_commit)}">${esc(short(s.receipt.request_commit, 8, 6))}</span>`]);
   if (s.clerk) dl.push(['clerk', esc(short(s.clerk))]);
-  const head = `<span>Seat ${s.index + 1}${s.provider ? ` · ${esc(provider(s.provider))}` : ''}</span><span class="${s.status === 'void' ? 'alarm' : s.letter && s.grade !== 'ATTESTED' ? 'cin' : ''}">${esc(s.letter ? grade(s.grade) : SEAT_STATUS[s.status] || s.status)}</span>`;
+  const head = `<span>Seat ${s.index + 1}${s.provider ? ` · ${esc(provider(s.provider))}` : ''}</span><span class="${s.status === 'void' && voidOf(s.void_reason).cheat ? 'alarm' : s.letter && s.grade !== 'ATTESTED' ? 'cin' : ''}">${esc(s.letter ? grade(s.grade) : s.status === 'void' ? voidOf(s.void_reason).label : SEAT_STATUS[s.status] || s.status)}</span>`;
   let body;
-  if (s.status === 'void') body = '<p class="alarm">Void. Someone proved an earlier sealed receipt for this seat under the same request commit with a different answer. The clerk\'s bond paid the prover; this seat does not vote.</p>';
+  if (s.status === 'void') body = `<p class="${voidOf(s.void_reason).cheat ? 'alarm' : 'mute'}">${esc(voidOf(s.void_reason).text)}</p>`;
   else if (!s.letter) body = `<p class="mute">${esc(SEAT_STATUS[s.status] || s.status)}.</p>`;
   else if (s.reasons) body = `<p>${esc(s.reasons)}</p>`;
   else body = '<p class="mute">The reasons text is not decoded by the API yet. Its hash is on chain with the seat.</p>';
@@ -112,8 +112,8 @@ function review(n) {
   const fees = Number(raw.fees?.seat_fees || 0) + Number(raw.fees?.court_fee || 0);
   const stake = Math.max(50_000_000, 2 * fees);
   box.innerHTML = `<p>Think the bench got it wrong on this record? Within the review window anyone can post a deposit and send the case to the Full Court: seven seats from at least four providers, none of them a model string on this bench, answering under the same standard.</p>`
-    + `<p class="mute">Deposit: the Full Court's seat fees plus a stake of ${esc(sol(stake, 4))} SOL (the larger of 0.05 SOL and twice this case's fees). If the Full Court finds otherwise, the finding is overturned and you get the stake back, the seat fees back from the Review Fund and a reward. If it finds the same, the stake goes half to this bench's clerks and half to the Review Fund.</p>`
-    + `<pre><code>npx finding review ${esc(n.key)}</code><button class="btn-copy code-copy" type="button">Copy</button></pre>`;
+    + `<p class="mute">Deposit: the Full Court's seat fees, a stake of ${esc(sol(stake, 4))} SOL (the larger of 0.05 SOL and twice this case's fees) and two crank fees. If the Full Court finds another option, the finding is overturned: you get the stake and the unused court fees back, plus the court fees spent and a reward, paid from this case's finding bond first and then from the Review Fund. If it finds the same, half the stake goes to this bench's clerks and half to the Review Fund. If it writes no finding, the stake comes back and the finding stands.</p>`
+    + `<pre><code>npx finding review ${esc(n.key)} --keypair k.json</code><button class="btn-copy code-copy" type="button">Copy</button></pre>`;
 }
 
 function record(n) {
@@ -144,7 +144,7 @@ function paint() {
   $('[data-reasons]').innerHTML = n.seats.map(s => reasonCard(s, n)).join('');
   record(n);
   if (!court) review(n);
-  $('[data-verify-cmd]').textContent = `npx finding get ${n.key} --verify`;
+  $('[data-verify-cmd]').textContent = `npx finding verify ${n.key}`;
   return n;
 }
 

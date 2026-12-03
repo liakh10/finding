@@ -71,8 +71,17 @@ export const SEAT_STATUS = {
   sealed: 'sealed',
   attested: 'attested',
   empty: 'no answer, fee refunded',
-  void: 'void, cherry-pick proven',
+  void: 'void',
 };
+
+/** why a seat is void (the API's void_reason). Only a proven cherry pick is a cheat; the rest are not */
+export const VOID = {
+  cherry_pick: { label: 'void, cherry pick proven', cheat: true, text: 'Void. Someone proved an earlier sealed answer for this seat under the same request commit that stated another letter. The clerk was slashed, the seat fee went back and this seat does not vote.' },
+  redraw: { label: 'void, another sealed answer shown', cheat: false, text: 'Void. Another sealed answer for this seat was shown under the same request commit, without proof of a different letter. No cheat is proven: the seat fee went back, the clerk lost a small share of its bond to the Review Fund and this seat does not vote.' },
+  notary_faulted: { label: 'void, its notary was faulted', cheat: false, text: 'Void. The notary that sealed this seat was faulted on Apostille, so its receipt no longer counts. The seat fee went back and this seat does not vote.' },
+  attested: { label: 'void, reveals missing or split', cheat: false, text: 'Void. The clerks drawn for this attested seat did not reveal matching answers. The seat fee went back and this seat does not vote.' },
+};
+export const voidOf = r => VOID[String(r || '')] || { label: 'void', cheat: false, text: 'Void. This seat does not vote and its fee went back.' };
 
 /** slots → a rough span in words, never a clock time ("about 40 minutes") */
 export function span(slots) {

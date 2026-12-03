@@ -17,13 +17,19 @@
     <p>Your program puts a question to a bench of named models and acts on the answer, without trusting us, the clerks or anyone beyond the model provider and the sealed hardware that watched the call. The program id is <code>{{PROGRAM}}</code>. The IDL, the shared contract and the test vectors are in the repository; when this page and the IDL disagree, the IDL wins.</p>
 
     <h2 id="ask-by-cpi">Ask by CPI</h2>
-    <p>Before <code>ask</code>, write the question, the options and the record into the Record account derived from your asker key and a nonce (<code>["record", asker, nonce]</code>), in chunks if it is long. Then one CPI states the case:</p>
-    <pre><code>ask(case_nonce, bench_id, standard, answer_slots, review_slots, callback)
-  accounts: asker (signer, your program's PDA), payer (signer), record, case, finding, bench, config, ...</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
-    <p><code>ask</code> locks the record, escrows the seat fees, the court fee and the crank reserve, and creates the Case (<code>["case", asker, nonce]</code>) and its Finding (<code>["finding", case]</code>). From here the crank assigns the seats, clerks answer, and anyone runs <code>tally</code>. The <code>finding-cpi</code> crate wraps the accounts for Anchor and for native programs.</p>
+    <p>A case is stated in three steps: write the record, prepare the prompt, ask. The Record lives at <code>["record", asker, nonce]</code>, the Case at <code>["case", asker, nonce]</code>, its Finding at <code>["finding", case]</code>.</p>
+    <pre><code>create_record(nonce, raw_len, prompt_len)      accounts: payer, asker, config, record
+write_record(nonce, offset, bytes)             the question, options and record, in chunks
+prepare_record(nonce, max_bytes)               anyone; repeat until the Record is ready (4,096 per call)
+ask(nonce, bench_id, standard, answer_slots, review_slots, callback)
+  accounts: payer, asker, config, bench, review_bench, record, case, finding,
+            review_fund, treasury, holder_token, slot_hashes, system_program</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
+    <p><code>prepare_record</code> checks the text rules and writes the escaped prompt into the Record, so no single transaction has to process a large record. <code>ask</code> only locks a ready Record: it escrows the seat fees, the court fee, the crank reserve and the finding bond, and creates the Case and its Finding. From here the crank assigns the seats, clerks answer, and anyone runs <code>tally</code>. The <code>finding-cpi</code> crate has every instruction for Anchor and for native programs, <code>prepare_record</code> included.</p>
     <ul>
+      <li>Limits, in bytes: question 1 to 1,024, each option 1 to 32, record 0 to 8,192. No <code>&lt;&lt;&lt;</code> or <code>&gt;&gt;&gt;</code> in any of them.</li>
       <li>Standards: <code>0</code> balance, <code>1</code> clear, <code>2</code> beyond. They are measured against the whole bench.</li>
-      <li>Answer window 300 to 216,000 slots; review window 0 to 216,000 (0 accepts provisional findings only).</li>
+      <li>Answer window 1,500 to 216,000 slots; review window 0 to 216,000 (0 accepts provisional findings only).</li>
+      <li>With a review window, pass the review bench: the finding bond is the largest of 0.01 SOL, the seat fees and the review bench's seat fees.</li>
       <li>Add an option "Undeterminable from the record" so a model has an honest answer when the record does not decide.</li>
     </ul>
 
@@ -36,25 +42,30 @@
         <tr><td><code>asker</code></td><td>Pubkey</td><td>who stated it</td></tr>
         <tr><td><code>option</code></td><td>u8</td><td>0 = A … 5 = F; 255 when there is no finding</td></tr>
         <tr><td><code>standard</code></td><td>u8</td><td>0 balance, 1 clear, 2 beyond</td></tr>
-        <tr><td><code>status</code></td><td>u8</td><td>pending until the tally, then provisional, final, overturned or no finding</td></tr>
+        <tr><td><code>status</code></td><td>u8</td><td>0 pending until the tally, then 1 provisional, 2 final, 3 overturned, 4 no finding</td></tr>
         <tr><td><code>votes</code></td><td>[u32; 6]</td><td>weight per option</td></tr>
         <tr><td><code>answered</code>, <code>seats</code></td><td>u8</td><td>seats that voted, seats on the bench</td></tr>
         <tr><td><code>grade</code></td><td>u8</td><td>the lowest among the voting seats: 0 attested, 1 sealed B, 2 sealed A, 3 sealed A+</td></tr>
-        <tr><td><code>final_after_slot</code></td><td>u64</td><td>a provisional finding with no review pending is final from this slot</td></tr>
+        <tr><td><code>final_after_slot</code></td><td>u64</td><td>with status 1 or 4 and no review pending, the finding is final from this slot</td></tr>
         <tr><td><code>review_pending</code></td><td>bool</td><td>the Full Court is answering</td></tr>
       </tbody>
     </table></div>
-    <p>Prefer a CPI to a raw read? <code>finding_of(case)</code> returns the same fields as return data, with the case key, and says whether the finding is final at the current slot. <code>cite(case)</code> does the same and records on chain that your program relied on it: those calls are the "programs that cited a finding" counter.</p>
-    <blockquote>A provisional finding can still be overturned. If your program moves money, read <code>final</code>, or accept the review window on purpose.</blockquote>
+    <p>Final means: status 2 or 3, or status 1 or 4 with <code>review_pending</code> false and the current slot at or past <code>final_after_slot</code>. For an overturned finding, <code>option</code> is the Full Court's.</p>
+    <p>Prefer a CPI to a raw read? <code>finding_of</code> returns the same fields as return data, with the case key and <code>is_final</code> worked out at the current slot; check the program id of the return data. <code>cite</code> records on chain that your program relied on the finding. It counts only when another program calls it by CPI: those calls are the "programs that cited a finding" counter.</p>
+    <blockquote>A provisional finding can still be overturned. If your program moves money, wait for final, or accept the review window on purpose. Never act on status 0.</blockquote>
 
     <h2 id="callback">Callback</h2>
-    <p>Name a callback program in <code>ask</code> and the crank calls it once the tally lands (and again if a review overturns the finding). The callback receives the case and the Finding account; it must check them exactly as a raw read would.</p>
+    <p>Name a callback in <code>ask</code> and the crank calls your program's <code>on_finding(case, option, status)</code> once, after the tally. The signer is the finding program's <code>["callback"]</code> authority, followed by the Finding, the Case and up to three accounts you named. Check the signer, and read the Finding exactly as a raw read would: the callback fires on the provisional finding.</p>
 
     <h2 id="sdk">SDK and CLI</h2>
-    <p><code>@finding/sdk</code> builds every transaction, derives every address, decodes findings and re-verifies a finding offline from its receipts and the test vectors. The CLI wraps it:</p>
-    <pre><code>npx finding ask case.json            # state a case from a file
-npx finding get &lt;case&gt; --verify       # read a finding and re-check every seat
-npx finding review &lt;case&gt;            # send it to the Full Court
+    <p><code>@finding/sdk</code> builds every transaction (stating a case is create, write, prepare, ask, in that order), derives every address, decodes findings and re-verifies a finding offline from its receipts. The CLI wraps it:</p>
+    <pre><code>npx finding ask --question "..." --option "Yes" --option "No" \
+    --record-file record.txt --bench 1 --standard clear --keypair k.json
+npx finding get &lt;case&gt;               # the finding: option, standard, status, grade
+npx finding case &lt;case&gt;              # every seat: model, answer, reasons, receipt
+npx finding verify &lt;case&gt;            # re-check every seat from its receipts
+npx finding review &lt;case&gt; --keypair k.json
+npx finding docket | stats | census | clerks | benches
 npx @finding/clerk run               # run a clerk</code><button class="btn-copy code-copy" type="button">Copy</button></pre>
 
     <h2 id="mcp">MCP server</h2>
@@ -71,7 +82,8 @@ npx @finding/clerk run               # run a clerk</code><button class="btn-copy
         <tr><td><code>GET /v1/stats</code></td><td>findings by status, seats sealed by grade, SOL paid to clerks, reviews, overturns, cites, clerks, the Review Fund</td></tr>
         <tr><td><code>GET /v1/cases</code></td><td>the docket, newest first; <code>status</code>, <code>limit</code> and <code>before</code></td></tr>
         <tr><td><code>GET /v1/cases/:case</code></td><td>one case: the record, the seats with their receipts and reasons, the finding, the review</td></tr>
-        <tr><td><code>GET /v1/findings/:case</code></td><td>just the finding</td></tr>
+        <tr><td><code>GET /v1/findings/:case</code></td><td>just the finding; <code>/bundle</code> adds everything an offline check needs</td></tr>
+        <tr><td><code>POST /v1/cases/prepare</code></td><td>the transactions that state a case, for a wallet to sign</td></tr>
         <tr><td><code>GET /v1/census</code></td><td>agreement between pairs of models, overturns, no finding share, latency</td></tr>
         <tr><td><code>GET /v1/clerks</code></td><td>every clerk with its providers, answers, on-time rate, earnings and cheats</td></tr>
         <tr><td><code>GET /v1/benches</code>, <code>/v1/templates</code></td><td>the active benches and templates with their notice history</td></tr>

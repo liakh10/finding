@@ -3,7 +3,7 @@
 // 375 px phone) put them below it with no leaders. A sealed answer draws its trace once in 900 ms; the finding inks once when
 // the tally lands; nothing loops, nothing bobs. prefers-reduced-motion draws at once.
 import { normalize, geometry, benchSVG, anchor, seatLine } from './bench.js';
-import { esc, oneLine, short, SEAT_STATUS } from './fmt.js';
+import { esc, oneLine, short, SEAT_STATUS, voidOf } from './fmt.js';
 
 const reduce = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cfg = (typeof window !== 'undefined' && window.FINDING) || {};
@@ -18,14 +18,14 @@ function seatHTML(s, n) {
   const st = s.status;
   let v;
   if (s.letter) v = `<b class="opt">${esc(L.option)}</b><span class="olab">${esc(L.optionLabel)}</span>`;
-  else v = `<span class="${st === 'void' ? 'alarm' : 'mute'}">${esc(SEAT_STATUS[st] || st)}</span>`;
+  else v = `<span class="${st === 'void' && voidOf(s.void_reason).cheat ? 'alarm' : 'mute'}">${esc(st === 'void' ? voidOf(s.void_reason).label : SEAT_STATUS[st] || st)}</span>`;
   let g = '';
   if (s.letter) {
     const href = receiptHref(s.receipt);
     const rid = s.receipt?.id ? `r/${short(s.receipt.id, 4, 4)}` : s.status === 'attested' ? 'two clerks, commit and reveal' : '';
     g = `<span class="gr">${esc(L.grade)}</span>${rid ? ` · ${href ? `<a href="${esc(href)}" rel="noopener">${esc(rid)}</a>` : `<span>${esc(rid)}</span>`}` : ''}`;
   } else if (st === 'void') {
-    g = '<span class="alarm">an earlier receipt was proven</span>';
+    g = '<span>does not vote, fee returned</span>';
   }
   return `<li class="b-seat" data-i="${esc((s.court ? 'c' : '') + s.index)}" data-status="${esc(st)}">`
     + `<span class="k">${esc(L.head)}</span>`

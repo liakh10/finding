@@ -9,7 +9,9 @@ The audit keeps every item with its severity, owner and proving test on the [rep
 
 | threat | impact | what stops it |
 |---|---|---|
-| A clerk posts a lucky answer after many tries | a biased finding | one request commit per seat and clerk; the earliest sealed answer counts; `prove_cherry_pick` voids the seat and takes the bond |
+| A clerk posts a lucky answer after many tries | a biased finding | the clerk commits to its salt on chain before it calls, so every call lands under one request commit; a second sealed answer voids the seat, and one that states another letter slashes the bond |
+| Someone forges evidence with a weaker key | an honest seat voided | evidence must be sealed at the seat's own grade or higher, by a notary that is not faulted |
+| A stranger seals a receipt under a clerk's commit | an honest clerk slashed | the salt holds a secret only the clerk knows, revealed with the answer |
 | A clerk fakes an answer | a false finding | sealed seats are checked against Apostille's receipt and the on-chain rebuild of the request; attested seats need two clerks and are labelled |
 | A notary is compromised (a hardware break, a Grade B key) | forged seats | a grade per seat and per finding; benches set a minimum grade; Apostille's own faults; benches across providers |
 | Clerks collude in attested mode | a false finding | two random clerks per seat, bonds, review; attested is a fallback, never the default once a notary is live |
@@ -19,7 +21,8 @@ The audit keeps every item with its severity, owner and proving test on the [rep
 | A provider changes its API shape | seats fail to verify | templates are versioned and retired with notice; vectors per template; clerks drop the capability |
 | A seat fee below the model bill | no clerk answers | a public fee table, parameters, a house clerk with a cap; unanswered seats refund |
 | Spam cases or spam reviews | load | fees escrowed up front; the review stake; per-asker rate parameters |
-| Sybil clerks to win assignments | capture | a random draw per seat, a bond per clerk, an exit delay, cheats public |
+| Sybil clerks to win assignments | capture | a random draw per seat from a slot hash fixed after `ask`, a bond per clerk, an exit delay, cheats public; anyone can prune a cheating or under-bonded clerk from a roll |
+| A record too large to process | a case that can never be asked | the prompt is prepared in chunks before `ask`; the size limits are tested at their largest on chain |
 | Acting on a provisional finding | someone acts before review | programs that need finality read `final`; the status is explicit |
 | Account substitution in a CPI | a spoofed finding | programs check the owner is the finding program and the case is the PDA they derived; `finding_of` returns the case key |
 | The admin key or the upgrade authority | a program swap | trust point 6; notice delays; the freeze plan |

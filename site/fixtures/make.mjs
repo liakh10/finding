@@ -65,7 +65,7 @@ function mkCase({ bench, question, options, record, standard = 'balance', votes,
     return {
       index: i, provider: p, model, weight: 1, seat_fee: String(FEES[model] || 4_000_000), status: st, option: drawn ? v : null, grade: drawn ? g : null,
       reasons, reasons_hash: reasons ? hex(reasons) : null, receipt: st === 'attested' ? null : r, clerk: drawn || st === 'assigned' ? key(`clerk${(caseN + i) % 9}`) : null,
-      posted_slot: drawn ? ask_slot + 160 + i * 41 : null, designated: true,
+      posted_slot: drawn ? ask_slot + 160 + i * 41 : null, designated: true, void_reason: st === 'void' ? 'cherry_pick' : undefined,
     };
   });
   const answered = seats.filter(s => s.status === 'sealed' || s.status === 'attested');

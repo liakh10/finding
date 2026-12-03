@@ -20,7 +20,9 @@ import { oneLine, grade, finality, sol, need } from '../../ui/fmt.js';
 import { linksHTML } from '../../ui/app.js';
 import { cleanEnv, HOOKS } from '../lab.mjs';
 import { filterClosing, mentionsClosing } from '../closing.mjs';
-import { prompt as programPrompt, tally, STANDARD } from '../../program/lib/bytes.mjs';
+import { prompt as programPrompt, tally, STANDARD, encodeRecord, LIMITS as PROGRAM_LIMITS } from '../../program/lib/bytes.mjs';
+import { LIMITS as SITE_LIMITS } from '../../ui/prompt.js';
+import { voidOf } from '../../ui/fmt.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/fixtures/fixture.json'), 'utf8'));
@@ -298,4 +300,52 @@ test('closing: no built page says wind-down, close_config, closing, shutdown or 
   }
   const fuzzSrc = fs.existsSync(path.join(ROOT, 'fuzz/reports/fuzz.md')) ? read('fuzz/reports/fuzz.md') : '';
   if (mentionsClosing(fuzzSrc)) assert.doesNotMatch(read('reports/fuzz.html'), /class="report-src"/);
+});
+
+/* ------------------------------------------------------------ the record the program accepts (Record v2, prepare_record) */
+
+test('record: the form accepts exactly what the program\'s encodeRecord accepts, at the limits and on 2,000 random drafts', () => {
+  for (const k of ['question', 'label', 'record', 'options_min', 'options_max']) assert.equal(SITE_LIMITS[k], PROGRAM_LIMITS[k], k);
+  const ok = d => { try { encodeRecord(d); return true; } catch { return false; } };
+  const edge = [
+    { question: 'q'.repeat(1024), options: ['a'.repeat(32), 'b'], record: 'r'.repeat(8192) },
+    { question: 'q'.repeat(1025), options: ['a', 'b'], record: '' },
+    { question: 'q', options: ['a'.repeat(33), 'b'], record: '' },
+    { question: 'q', options: ['a', 'b'], record: 'r'.repeat(8193) },
+    { question: 'q', options: ['a', 'b'], record: '\u00e9'.repeat(4096) },       // 8,192 B of two-byte characters
+    { question: 'q', options: ['a', 'b'], record: '\u00e9'.repeat(4097) },
+    { question: 'q', options: ['a', 'b'], record: '"\n'.repeat(4096) },          // every byte escapes
+    { question: 'q', options: ['a', 'b'], record: '\u{1F600}'.repeat(2048) },
+    { question: 'q', options: ['a'], record: '' },
+    { question: 'q', options: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], record: '' },
+    { question: 'a <<< b', options: ['a', 'b'], record: '' },
+    { question: 'q', options: ['a', 'b'], record: 'x\u007fy' },
+    { question: 'q\tq', options: ['a', 'b'], record: '' },
+  ];
+  for (const d of edge) assert.equal(problems(d).length === 0, ok(d), JSON.stringify(d).slice(0, 80));
+  let seed = 23;
+  const r = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+  const pool = ['a', 'B', ' ', '\n', '\t', '"', '\\', '\u00e9', '\u4e2d', '\u{1F600}', '<', '>', '\u0001', '\u007f', '\r'];
+  const str = n => Array.from({ length: Math.floor(r() * n) }, () => pool[Math.floor(r() * pool.length)]).join('');
+  for (let i = 0; i < 2000; i++) {
+    const d = { question: r() < 0.5 ? str(12) : 'q' + 'a'.repeat(Math.floor(r() * 1030)), options: Array.from({ length: 1 + Math.floor(r() * 7) }, () => (r() < 0.6 ? 'opt' : str(8))), record: r() < 0.5 ? str(40) : 'r'.repeat(Math.floor(r() * 8200)) };
+    assert.equal(problems(d).length === 0, ok(d), JSON.stringify(d).slice(0, 120));
+  }
+});
+
+test('void seats: only a proven cherry pick is a cheat; a redraw, a faulted notary and a split attested seat are not', () => {
+  assert.equal(voidOf('cherry_pick').cheat, true);
+  for (const k of ['redraw', 'notary_faulted', 'attested', undefined]) assert.equal(voidOf(k).cheat, false);
+  const c = fx.cases.find(x => x.seats.some(s => s.status === 'void'));
+  assert.equal(normalize(c).seats.find(s => s.status === 'void').void_reason, 'cherry_pick');
+});
+
+test('docs: the pages state the current steps and rules (write, prepare, ask; byte limits; evidence grade; the finding bond)', () => {
+  const cases = read('docs/cases.html'), seat = read('docs/sealed-seat.html'), review = read('docs/review.html'), dev = read('developers.html');
+  for (const w of ['create_record', 'write_record', 'prepare_record', '1,024', '8,192', '1,500 to 216,000']) assert.ok(cases.includes(w), `cases: ${w}`);
+  assert.ok(cases.indexOf('write_record') < cases.indexOf('prepare_record') && cases.indexOf('prepare_record') < cases.lastIndexOf('<code>ask</code>'));
+  for (const w of ['take_seat', 'own grade or higher', 'redraw', '10% of its bond', 'FOF-SALT-2']) assert.ok(seat.includes(w), `sealed-seat: ${w}`);
+  for (const w of ['finding bond', 'review bench', 'from the finding bond first']) assert.ok(review.includes(w), `review: ${w}`);
+  for (const w of ['prepare_record(nonce, max_bytes)', 'review_bench', 'npx finding verify', '1,500 to 216,000']) assert.ok(dev.includes(w), `developers: ${w}`);
+  for (const p of [cases, seat, review, dev, read('clerks.html'), read('index.html')]) assert.doesNotMatch(p, /first 300 slots|300 to 216,000|--verify|finding ask case\.json/);
 });

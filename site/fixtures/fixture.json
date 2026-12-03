@@ -725,7 +725,8 @@
      },
      "clerk": "9J8Li69RUk872d9fGbb6VFkWjHufSsEcSheCeu17Hz62",
      "posted_slot": 476467770,
-     "designated": true
+     "designated": true,
+     "void_reason": "cherry_pick"
     },
     {
      "index": 2,
