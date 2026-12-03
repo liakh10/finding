@@ -118,8 +118,10 @@ answer check on the response bytes (lib/bytes.mjs readAnswer):
 prove_cherry_pick(seat_code) with the prover's buffer (receipt, proof, optional response bytes):
   verify by CPI; same request_commit, another leaf and response_commit; provider, endpoint, model hash = the template's; bit5 clear;
   notary not faulted; evidence.after_slot + evidence_gap (64) < seat.posted_slot (FF-23)
-  cherry pick (slash) when grade ≥ A (FF-24) and (streamed, or the bytes hash to its response_commit and read another letter)
-  redraw (void, fee back, no slash) otherwise
+  evidence grade ≥ the seat's own grade (FF-33: a Grade B key cannot void a Grade A seat)
+  cherry pick (slash cheat_bps, prover half) when grade ≥ A (FF-24) and (streamed, or the bytes hash to its response_commit and read
+  another letter); redraw otherwise (void, fee back, miss_bps of the bond to the Review Fund, FF-30)
+  no re-tally while a review is pending: the Full Court compares with the finding as it stood (FF-30)
 ```
 2026-12-03 · program · fixed.
 
@@ -216,7 +218,8 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
 - **ask:** seat_fees = Σ bench fees; court_fee = 0 for a holder (token account of the root mint, owner = payer, ≥ threshold ×
   10^decimals), else ⌊seat_fees × court_fee_bps / 10⁴⌋; to_fund = ⌊court_fee × share / 10⁴⌋, treasury = court_fee − to_fund; crank
   reserve = crank_fee × (2, or 3 with a callback); finding bond (when review_slots > 0) = max(finding_bond_min, ⌊seat_fees ×
-  finding_bond_bps / 10⁴⌋). Escrow in the Case = seat fees + crank reserve + finding bond.
+  finding_bond_bps / 10⁴⌋, the review bench's seat fees) (FF-32: `ask` takes the review bench when review_slots > 0). Escrow in the
+  Case = seat fees + crank reserve + finding bond.
 - **Cranks:** `assign` and `tally` (and `callback`) each pay crank_fee from the escrow; `tally` refunds to the payer everything the escrow
   holds beyond the finding bond and a pending callback's crank (unanswered seats, unpaid attested shares).
 - **Attested pay:** each clerk whose reveal opened its commit gets fee / needed (needed 2, or 3 after a split; the first of a full set
@@ -228,8 +231,9 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   reward_court_mult × court_fee, reward_cap). Upheld (same option): each voting bench clerk gets ⌊⌊stake × upheld_clerk_bps / 10⁴⌋ / n⌋, the
   rest of the stake to the fund, the rest of the escrow to the reviewer. No court finding: the escrow left (stake included) back to the
   reviewer, the bench's finding final. Every outcome is final at once.
-- **Cherry pick:** slash = ⌊bond × cheat_bps / 10⁴⌋, prover min(slash, cheat_cap), the rest to the fund; the seat fee back to the payer
-  from the clerk's unclaimed (up to what is there). Redraw: no slash.
+- **Cherry pick:** the seat fee back to the payer (the reviewer for a court seat, FF-28) from the clerk's unclaimed, then from its bond
+  (FF-29); slash = ⌊bond left × cheat_bps / 10⁴⌋, prover min(⌊slash / 2⌋, cheat_cap) (FF-26), the rest to the fund. Redraw: the fee back
+  the same way, ⌊bond left × miss_bps / 10⁴⌋ to the fund, nothing to the prover (FF-30).
 - **close_case** (after final): Record and Case closed to the payer with the escrow left (the finding bond when not overturned, an unused
   callback crank), the Review to the reviewer; the Finding stays.
 - **Lamport conservation (fuzz):** Σ case escrows + Σ review escrows + Σ clerk (bond + unclaimed) + pools above rent = Σ asks + Σ review
