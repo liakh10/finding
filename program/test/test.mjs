@@ -960,7 +960,7 @@ section('treasury and counters');
   await send(admin, [await m.withdrawTreasury(new BN((t - r).toString())).accountsPartial({ admin: admin.publicKey, config: K.config, treasury: K.treasury, dev: admin.publicKey }).instruction()], 'withdraw');
   ok((await lam(K.treasury)) === r, 'withdraw_treasury: everything above rent to the dev');
   const k = (await fof.fetch('config', K.config)).counters;
-  ok(Number(k.cases) >= 9 && Number(k.findings) >= 5 && Number(k.overturned) === 1 && Number(k.cheats) === 1 && Number(k.lamportsToClerks) > 0 && Number(k.reviews) === 3, `counters: cases ${k.cases}, findings ${k.findings}, no findings ${k.noFindings}, overturned ${k.overturned}, cheats ${k.cheats}, SOL to clerks ${Number(k.lamportsToClerks) / 1e9}`);
+  ok(Number(k.cases) >= 9 && Number(k.findings) >= 5 && Number(k.overturned) === 1 && Number(k.cheats) === 3 && Number(k.lamportsToClerks) > 0 && Number(k.reviews) === 3, `counters: cases ${k.cases}, findings ${k.findings}, no findings ${k.noFindings}, overturned ${k.overturned}, cheats ${k.cheats}, SOL to clerks ${Number(k.lamportsToClerks) / 1e9}`);
 }
 
 section('wind-down (operator script on this chain, the program kept)');
