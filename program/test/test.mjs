@@ -193,7 +193,7 @@ ok(await rollTotal(1) === 5 && await rollTotal(2) === 4 && C0.caps === 0b1110 &&
   await refused(send(clerks[0], [await capIx(clerks[0], 4, true)], 'too soon'), 'TooEarly', 'set_cap: a clerk changes a roll at most once per CAP_GAP slots (A2-01)');
   const keyAt = async (p, i) => new PublicKey((await conn.getAccountInfo(K.roll(p, 0))).data.subarray(32 + 32 * i, 64 + 32 * i));
   const C1 = await fof.fetch('clerk', K.clerk(clerks[1].publicKey));
-  ok(await rollTotal(4) === 2 && (await keyAt(4, 0)).equals(PublicKey.default) && C1.rollPos[4] === 1 && (await keyAt(4, 1)).equals(clerks[1].publicKey), 'set_cap off: the entry becomes a tombstone, the other clerk keeps its place (nothing moves, FF-36)');
+  ok(await rollTotal(4) === 2 && (await keyAt(4, 0)).equals(clerks[0].publicKey) && (await conn.getAccountInfo(K.roll(4, 0))).data.readUInt32LE(8832) !== 0 && C1.rollPos[4] === 1 && (await keyAt(4, 1)).equals(clerks[1].publicKey), 'set_cap off: the entry is marked left (the key stays for a later takeover, R3-02), the other clerk keeps its place (nothing moves, FF-36)');
   for (let i = 0; i < 2; i++) {
     await waitSlots(3);
     await send(clerks[0], [await capIx(clerks[0], 4, true)], 'on');
@@ -622,9 +622,10 @@ section('prune');
     if (!prune && !low) continue;
     for (const p of [1, 2, 3]) if (c.rollPos[p] !== 0xffffffff) { await leave(k, p, prune); if (prune) pruned++; }
   }
-  const all = [...await rollKeys(1), ...await rollKeys(2), ...await rollKeys(3)].filter(k => !k.equals(PublicKey.default));
+  const liveKeys = async p => { const d = (await conn.getAccountInfo(K.roll(p, 0))).data; return (await rollKeys(p)).filter((k, i) => d.readUInt32LE(8832 + 4 * i) === 0); };
+  const all = [...await liveKeys(1), ...await liveKeys(2), ...await liveKeys(3)].filter(k => !k.equals(PublicKey.default));
   const states = await Promise.all(all.map(k => fof.fetch('clerk', K.clerk(k))));
-  ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls, tombstones), by anyone; low-bond clerks left by set_cap off`);
+  ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls, marked left), by anyone; low-bond clerks left by set_cap off`);
 }
 
 section('redraw (Grade B evidence)');
@@ -796,7 +797,7 @@ section('redesignate (A2-02: a take is a commitment)');
 
 section('withholding and refunds');
 {
-  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 2, { answer: 240, standard: 2 })], 'ask'); const ck = K.case(asker.publicKey, n);
+  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 2, { answer: 400, standard: 2 })], 'ask'); const ck = K.case(asker.publicKey, n);
   await waitSlots(3); await assignNow(ck);
   await answerSeats(ck, [0, 1], ['A', 'A']);
   // seat 2: its clerk takes it and posts nothing
