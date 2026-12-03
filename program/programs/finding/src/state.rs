@@ -39,8 +39,8 @@ pub const CALLBACK_ACCOUNTS_MAX: usize = 3;
 pub const COURT: u8 = 16; // seat codes 0..8 = the bench's seats, 16..24 = the Full Court's
 pub const NONE: u8 = 255;
 pub const PROVIDERS: usize = 8; // provider ids 1..=7 (Apostille: 1 anthropic, 2 openai, 3 google, 4 xai, 5 openrouter)
-pub const ROLL_PAGE: usize = 256;
-pub const ROLL_PAGES: u16 = 1_024; // 262,144 clerks per provider (FF-09: never full for an honest registrant)
+pub const ROLL_PAGE: usize = 240;
+pub const ROLL_PAGES: u16 = 1_024; // 245,760 entries per provider (FF-09: never full for an honest registrant)
 pub const NO_POS: u32 = u32::MAX;
 pub const NO_BENCH: u16 = u16::MAX;
 pub const MAX_ACCOUNT_GROWTH: usize = 10_240;
@@ -398,6 +398,8 @@ pub struct RollPage {
     pub keys: [[u8; 32]; ROLL_PAGE],
     /// the slot each entry was appended in: a draw for slot T counts only the entries appended before T (the roll as it was at T)
     pub joined: [u32; ROLL_PAGE],
+    /// the slot the entry's clerk left (0 = still there): an entry that left before T was not on the roll at T (a draw tries again)
+    pub left: [u32; ROLL_PAGE],
 }
 pub const ROLL_PROVIDER_AT: usize = 8;
 pub const ROLL_PAGE_AT: usize = 10;
@@ -407,7 +409,11 @@ pub const ROLL_BUMP_AT: usize = 20;
 pub const ROLL_CHANGED_AT: usize = 24;
 pub const ROLL_KEYS_AT: usize = 32;
 pub const ROLL_JOINED_AT: usize = 32 + 32 * ROLL_PAGE;
-pub const ROLL_SPACE: usize = 8 + 32 + 36 * ROLL_PAGE;
+pub const ROLL_LEFT_AT: usize = 32 + 36 * ROLL_PAGE;
+pub const ROLL_SPACE: usize = 8 + 32 + 40 * ROLL_PAGE;
+/// a draw tries at most DRAW_TRIES positions for an entry that was on the roll at its slot (a roll with 80% departed entries misses
+/// all of them with probability 0.8^32 < 0.1%)
+pub const DRAW_TRIES: u8 = 32;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub struct Seat {

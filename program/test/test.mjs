@@ -779,6 +779,32 @@ section('withholding and refunds');
   ok((await lam(asker.publicKey)) - pb === BigInt(FEES[2]), 'the unanswered seat\'s fee comes back to the payer (both cranks were used)');
 }
 
+section('a roll with 80% departed entries still designates (FF-36 liveness)');
+{
+  // a template and a bench on provider 5; 10 clerks join its roll, 8 leave; the draws skip the entries that left before the seed slot
+  const t5 = { ...T[1], provider_id: 5, model: 'gpt-test-mini-p5' };
+  const k5 = await proposeTemplate(t5);
+  await send(admin, [await m.publishTemplate().accountsPartial({ admin: admin.publicKey, config: K.config, template: k5 }).instruction()], 'publish 5');
+  await send(other, [await m.openRoll(5, 0).accountsPartial({ payer: other.publicKey, config: K.config, roll: K.roll(5, 0), previous: null }).instruction()], 'roll 5');
+  const ten = [];
+  for (let i = 0; i < 10; i++) { const k = await fresh(2); await reg(k, SOL / 10); await send(k, [await capIx(k, 5, true)], 'cap 5'); ten.push(k); }
+  await waitSlots(13);
+  await send(other, [await m.activateTemplate().accountsPartial({ template: k5 }).instruction()], 'act 5');
+  await proposeBench(6, 'Provider five', [k5, k5, k5], [1, 1, 1], [1_000_000, 1_000_000, 1_000_000]);
+  for (const k of ten.slice(0, 8)) await send(k, [await capIx(k, 5, false)], 'leave 5');
+  await waitSlots(13);
+  await activateBench(6);
+  const live = new Set(ten.slice(8).map(k => k.publicKey.toBase58()));
+  let designated = 0, seats = 0;
+  for (let round = 0; round < 3; round++) {
+    const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 6)], 'ask 5'); const ck = K.case(asker.publicKey, n);
+    await waitSlots(3);
+    for (let i = 0; i < 40; i++) { try { await send(other, [await m.assign().accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, slotHashes: K.slotHashes }).remainingAccounts([{ pubkey: K.roll(5, 0), isWritable: false, isSigner: false }]).instruction()], 'assign 5'); break; } catch (e) { if (!String(e.message).includes('BadSlotHashes')) throw e; await sleep(300); } }
+    for (const st of (await fof.fetch('case', ck)).seats) { seats++; if (live.has(st.drawn[0].toBase58())) designated++; else if (!st.drawn[0].equals(PublicKey.default)) designated = -1000; }
+  }
+  ok(designated === seats, `with 8 of 10 entries departed, ${designated} of ${seats} seats designated a clerk still on the roll (draw retries over entries on the roll at the seed slot)`);
+}
+
 section('limits (FZ-16): the largest records prepare in chunks and ask well inside the compute budget');
 {
   const cu = async (kp, ixs) => { const { blockhash } = await conn.getLatestBlockhash(); const tx = new web3.VersionedTransaction(new web3.TransactionMessage({ payerKey: kp.publicKey, recentBlockhash: blockhash, instructions: [web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs] }).compileToV0Message()); tx.sign([kp]); const r = await conn.simulateTransaction(tx, { sigVerify: false }); return { cu: r.value.unitsConsumed, err: r.value.err, logs: r.value.logs }; };

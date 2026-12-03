@@ -4,7 +4,8 @@
 set -e
 cd ${0:A:h}/..
 free=$(df -k / | awk 'NR==2{print $4}')
-(( free >= 15000000 )) || { echo "under 15 GB free on the disk: not building"; exit 1; }
+need=${FF_MIN_FREE_KB:-15000000}
+(( free >= need )) || { echo "under $((need / 1000000)) GB free on the disk: not building"; exit 1; }
 [[ -f target/deploy/finding-keypair.json ]] || cp ~/.config/finding/finding-program-keypair.json target/deploy/finding-keypair.json
 [[ -f target/deploy/finding_consumer-keypair.json ]] || cp ~/.config/finding/finding-consumer-program-keypair.json target/deploy/finding_consumer-keypair.json
 anchor build -- --features quick

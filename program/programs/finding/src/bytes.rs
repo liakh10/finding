@@ -515,6 +515,14 @@ pub fn draw(slot_hash: &[u8; 32], case: &[u8; 32], seat: u8, k: u8, len: u32) ->
     let h = sha256(&[slot_hash, case, &[seat], &[k]]);
     (u64::from_le_bytes(h[..8].try_into().unwrap()) % len as u64) as u32
 }
+/// Try `i` of a draw: try 0 is `draw`; try i > 0 is u64_le(sha256(slot_hash ‖ case ‖ u8 seat ‖ u8 k ‖ u8 i)[0..8]) mod len.
+pub fn draw_try(slot_hash: &[u8; 32], case: &[u8; 32], seat: u8, k: u8, i: u8, len: u32) -> u32 {
+    if i == 0 {
+        return draw(slot_hash, case, seat, k, len);
+    }
+    let h = sha256(&[slot_hash, case, &[seat], &[k], &[i]]);
+    (u64::from_le_bytes(h[..8].try_into().unwrap()) % len as u64) as u32
+}
 
 #[cfg(test)]
 mod tests {
@@ -689,6 +697,10 @@ mod tests {
         let d = &v["draw"];
         for x in d["draws"].as_array().unwrap() {
             let i = draw(&h32(d["slot_hash"].as_str().unwrap()), &h32(d["case"].as_str().unwrap()), x["seat"].as_u64().unwrap() as u8, x["k"].as_u64().unwrap() as u8, x["len"].as_u64().unwrap() as u32);
+            assert_eq!(i as u64, x["index"].as_u64().unwrap());
+        }
+        for x in d["tries"].as_array().unwrap() {
+            let i = draw_try(&h32(d["slot_hash"].as_str().unwrap()), &h32(d["case"].as_str().unwrap()), x["seat"].as_u64().unwrap() as u8, x["k"].as_u64().unwrap() as u8, x["i"].as_u64().unwrap() as u8, x["len"].as_u64().unwrap() as u32);
             assert_eq!(i as u64, x["index"].as_u64().unwrap());
         }
     }

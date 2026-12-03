@@ -1098,6 +1098,116 @@
     "len": 7,
     "index": 4
    }
-  ]
+  ],
+  "tries": [
+   {
+    "seat": 1,
+    "k": 64,
+    "i": 0,
+    "len": 50,
+    "index": 42
+   },
+   {
+    "seat": 1,
+    "k": 64,
+    "i": 1,
+    "len": 50,
+    "index": 35
+   },
+   {
+    "seat": 1,
+    "k": 64,
+    "i": 2,
+    "len": 50,
+    "index": 21
+   },
+   {
+    "seat": 1,
+    "k": 64,
+    "i": 31,
+    "len": 50,
+    "index": 40
+   }
+  ],
+  "roll_80_departed": {
+   "entries": [
+    {
+     "key": "live0",
+     "joined": 10,
+     "left": 0
+    },
+    {
+     "key": null,
+     "joined": 11,
+     "left": 501
+    },
+    {
+     "key": null,
+     "joined": 12,
+     "left": 502
+    },
+    {
+     "key": null,
+     "joined": 13,
+     "left": 503
+    },
+    {
+     "key": null,
+     "joined": 14,
+     "left": 504
+    },
+    {
+     "key": "live5",
+     "joined": 15,
+     "left": 0
+    },
+    {
+     "key": null,
+     "joined": 16,
+     "left": 506
+    },
+    {
+     "key": null,
+     "joined": 17,
+     "left": 507
+    },
+    {
+     "key": null,
+     "joined": 18,
+     "left": 508
+    },
+    {
+     "key": null,
+     "joined": 19,
+     "left": 509
+    }
+   ],
+   "picks": [
+    {
+     "seat": 0,
+     "k": 0,
+     "T": 1000,
+     "key": "live0"
+    },
+    {
+     "seat": 1,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    },
+    {
+     "seat": 2,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    },
+    {
+     "seat": 3,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    }
+   ]
+  }
  }
 }

@@ -61,50 +61,49 @@ fn draw_hash(sh: &AccountInfo, target: u64, late: &[u8; 32]) -> Result<[u8; 32]>
 }
 
 /// The clerk designated for a sealed seat now (phase p = (slot - assigned) / designated_slots, k = p mod 64), from the fixed seed.
-fn designated_sealed(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, t: u64) -> Result<Option<Pubkey>> {
-    let total = ext::roll_prefix(pages, provider, t)?;
-    if total == 0 {
+/// One designation (FF-36 + liveness): the roll as it was at slot `t` (entries appended before t); tries i = 0.. DRAW_TRIES - 1 of
+/// draw_try(h, case, seat, k, i) until an entry that was on the roll at t (not left before t) and not in `exclude`. An entry whose clerk
+/// left at or after t designates nobody (a leave never hands the seat to anyone); all tries missing designates nobody.
+fn pick(pages: &[AccountInfo], provider: u16, h: &[u8; 32], case: &Pubkey, code: u8, k: u8, t: u64, exclude: &[Pubkey]) -> Result<Option<Pubkey>> {
+    let n = ext::roll_prefix(pages, provider, t)?;
+    if n == 0 {
         return Ok(None);
     }
-    let i = draw(seed, &case.to_bytes(), code, (phase % 64) as u8, total);
-    let k = ext::roll_at(pages, provider, i)?;
-    // a tombstone (the clerk left) designates nobody this phase: a leave never hands the seat to someone else (FF-36)
-    Ok((k != Pubkey::default()).then_some(k))
-}
-/// The attested pair of phase p (k = 64 + 2(p mod 32), 65 + 2(p mod 32); the second moves on while equal), or the third (k = 192 + p mod 64).
-fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool, exclude: &[Pubkey], t: u64) -> Result<[Option<Pubkey>; 2]> {
-    let total = ext::roll_prefix(pages, provider, t)?;
-    if total == 0 {
-        return Ok([None, None]);
-    }
     let c = case.to_bytes();
-    if third {
-        // the third moves on past the clerks that already committed on this seat
-        let mut i = draw(seed, &c, code, 192 + (phase % 64) as u8, total);
-        for _ in 0..total {
-            let k = ext::roll_at(pages, provider, i)?;
-            if k != Pubkey::default() && !exclude.contains(&k) {
-                return Ok([Some(k), None]);
-            }
-            i = (i + 1) % total;
+    for i in 0..DRAW_TRIES {
+        let idx = draw_try(h, &c, code, k, i, n);
+        let left = ext::roll_left(pages, provider, idx)?;
+        if left != 0 && left < t {
+            continue; // not on the roll at t
         }
-        return Ok([None, None]);
+        let key = ext::roll_at(pages, provider, idx)?;
+        if key == Pubkey::default() {
+            return Ok(None); // on the roll at t, left since: nobody this phase
+        }
+        if exclude.contains(&key) {
+            continue;
+        }
+        return Ok(Some(key));
+    }
+    Ok(None)
+}
+/// The clerk designated for a sealed seat in phase p (k = p mod 64).
+fn designated_sealed(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, t: u64) -> Result<Option<Pubkey>> {
+    pick(pages, provider, seed, case, code, (phase % 64) as u8, t, &[])
+}
+/// The attested pair of phase p (k = 64 + 2(p mod 32) and the next k, the second never the first), or the third (k = 192 + p mod 64,
+/// never a committer).
+fn designated_attested(pages: &[AccountInfo], provider: u16, seed: &[u8; 32], case: &Pubkey, code: u8, phase: u64, third: bool, exclude: &[Pubkey], t: u64) -> Result<[Option<Pubkey>; 2]> {
+    if third {
+        return Ok([pick(pages, provider, seed, case, code, 192 + (phase % 64) as u8, t, exclude)?, None]);
     }
     let k = 64 + 2 * (phase % 32) as u8;
-    let a = draw(seed, &c, code, k, total);
-    let some = |k: Pubkey| (k != Pubkey::default()).then_some(k);
-    let first = ext::roll_at(pages, provider, a)?;
-    if total < 2 {
-        return Ok([some(first), None]);
-    }
-    let mut b = draw(seed, &c, code, k + 1, total);
-    if b == a {
-        b = (b + 1) % total;
-    }
-    Ok([some(first), some(ext::roll_at(pages, provider, b)?)])
+    let a = pick(pages, provider, seed, case, code, k, t, &[])?;
+    let b = pick(pages, provider, seed, case, code, k + 1, t, a.as_slice())?;
+    Ok([a, b])
 }
 
-/// Swap-remove a clerk from a provider's roll (the last key moves into its place; that clerk's Clerk account is among `pages`).
+/// Take a clerk off a provider's roll: its entry becomes a tombstone with the slot it left (append-only, nothing moves).
 fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'info>]) -> Result<()> {
     // FF-36: append-only: the entry becomes a tombstone (zero key), nothing moves
     let pi = provider as usize;
@@ -115,6 +114,7 @@ fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'
     let page = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
     require_keys_eq!(ext::roll_key(page, pos as usize % ROLL_PAGE)?, k.key, E::WrongClerk);
     ext::roll_set_key(page, pos as usize % ROLL_PAGE, &Pubkey::default())?;
+    ext::roll_set_left(page, pos as usize % ROLL_PAGE, Clock::get()?.slot)?;
     ext::roll_set_u64(p0, ROLL_CHANGED_AT, Clock::get()?.slot)?;
     k.roll_pos[pi] = NO_POS;
     k.caps &= !bit(provider);
@@ -1536,7 +1536,6 @@ pub mod finding {
             }
         }
         ctx.accounts.review_fund.inflow += charged;
-        let r = &mut ctx.accounts.review;
         let crank_fee = ctx.accounts.case.crank_fee;
         let r = &mut ctx.accounts.review;
         let paid = pay_crank(&review_info, &mut r.escrow, &cranker, crank_fee)?;

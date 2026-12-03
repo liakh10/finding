@@ -157,6 +157,10 @@ const nonce = F.sha256('nonce 1');
 const attested = { case: hex(caseKey), seat: 1, clerk: hex(clerk2), option: 0, reasons_hash: seats[0].answer.reasons_hash, nonce: hex(nonce), commit: hex(F.attestedCommit(caseKey, 1, clerk2, 0, Buffer.from(seats[0].answer.reasons_hash, 'hex'), nonce)) };
 const slotHash = F.sha256('slot hash 1');
 const draws = [0, 1, 2].flatMap(seat => [0, 1, 2].map(k => ({ seat, k, len: 7, index: F.draw(slotHash, caseKey, seat, k, 7) })));
+const tries = [0, 1, 2, 31].map(i => ({ seat: 1, k: 64, i, len: 50, index: F.draw(slotHash, caseKey, 1, 64, 50, i) }));
+// a roll of 10 entries, 8 departed before T = 1000: the designation skips them (vectors for clients and fuzz)
+const rollEntries = [...Array(10).keys()].map(j => ({ key: j % 5 === 0 ? 'live' + j : null, joined: 10 + j, left: j % 5 === 0 ? 0 : 500 + j }));
+const picks = [0, 1, 2, 3].map(seat => ({ seat, k: 0, T: 1000, key: F.pick(rollEntries, slotHash, caseKey, seat, 0, 1000) }));
 
 const vectors = {
   about: 'Finding of Fact canonical bytes (CONTRACT §3, §5, §6, §7). Recompute with program/lib/bytes.mjs; templates built with Apostille\'s canonicaliser (vendor/apostille/canon). Keys are 32-byte stand-ins (hex, base58 where the prompt shows them). Lamports are decimal strings.',
@@ -181,7 +185,7 @@ const vectors = {
   timing: { take_gap: 64, post_gap: 128, evidence_gap: 64, rules: 'post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); late seed when SlotHashes no longer holds ask_slot + 2: sha256("FOF-SEED-LATE" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 4, evidence 2.' },
   salt_inputs: { domain: hex(DOMAIN), program_id: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', secret: hex(SECRET) },
   attested,
-  draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws },
+  draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws, tries, roll_80_departed: { entries: rollEntries, picks } },
 };
 const text = JSON.stringify(vectors, null, 1) + '\n';
 if (process.argv.includes('--check')) {

@@ -7327,7 +7327,7 @@ export type Finding = {
                     32
                   ]
                 },
-                256
+                240
               ]
             }
           },
@@ -7339,7 +7339,19 @@ export type Finding = {
             "type": {
               "array": [
                 "u32",
-                256
+                240
+              ]
+            }
+          },
+          {
+            "name": "left",
+            "docs": [
+              "the slot the entry's clerk left (0 = still there): an entry that left before T was not on the roll at T (a draw tries again)"
+            ],
+            "type": {
+              "array": [
+                "u32",
+                240
               ]
             }
           }
