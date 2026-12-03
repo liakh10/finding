@@ -14,7 +14,8 @@ export function caseFees(P, seatFees, { holder = false, callback = false, review
   return { seat_fees: seatFees, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crank, finding_bond: bond, escrow, payer_pays: escrow + court };
 }
 export const reward = (P, fundFree, courtFee) => minb((bi(fundFree) * bi(P.reward_bps)) / 10_000n, bi(courtFee) * bi(P.reward_court_mult), bi(P.reward_cap));
-export function cheat(P, bond) { const slash = (bi(bond) * bi(P.cheat_bps)) / 10_000n; const toProver = minb(slash, bi(P.cheat_cap)); return { slash, to_prover: toProver, to_fund: slash - toProver }; }
+// FF-26 (program 10e19b7): the prover takes half the slash (capped), so a self-proof always costs the cheater the other half
+export function cheat(P, bond) { const slash = (bi(bond) * bi(P.cheat_bps)) / 10_000n; const toProver = minb(slash / 2n, bi(P.cheat_cap)); return { slash, to_prover: toProver, to_fund: slash - toProver }; }
 export const miss = (P, bond) => ({ bond: Number(bond), slash: (bi(bond) * bi(P.miss_bps)) / 10_000n });
 export function upheld(P, stake, nClerks) { const pool = (bi(stake) * bi(P.upheld_clerk_bps)) / 10_000n; const each = pool / bi(nClerks); return { each, to_clerks: each * bi(nClerks), to_fund: bi(stake) - each * bi(nClerks) }; }
 /** overturn: the reviewer's pay comes from the asker's finding bond first, then from what this case put into the fund; the bond's rest goes to the fund */

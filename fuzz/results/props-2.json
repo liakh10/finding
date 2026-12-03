@@ -1,51 +1,51 @@
 {
  "seed": "2",
  "scale": 1,
- "started": "2026-12-02T12:10:30.176Z",
+ "started": "2026-12-03T14:51:37.851Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 7
+   "ms": 24
   },
   "vectors": {
    "cases": 1,
-   "ms": 24
+   "ms": 44
   },
   "escape": {
    "cases": 15000,
-   "ms": 2368
+   "ms": 13691
   },
   "recompute": {
    "cases": 10000,
-   "ms": 20626
+   "ms": 84362
   },
   "record": {
    "cases": 5000,
-   "ms": 6155
+   "ms": 23250
   },
   "locator": {
    "cases": 12000,
-   "ms": 1228
+   "ms": 4295
   },
   "tally": {
    "cases": 10000,
-   "ms": 115
+   "ms": 578
   },
   "walk": {
    "cases": 4000,
-   "ms": 17591
+   "ms": 140935
   },
   "selfdeal": {
    "cases": 3000,
-   "ms": 7676
+   "ms": 47988
   },
   "cherry": {
    "cases": 3000,
-   "ms": 900
+   "ms": 9354
   },
   "attested": {
    "cases": 2000,
-   "ms": 2006
+   "ms": 21681
   }
  },
  "cases": 64002,
@@ -463,7 +463,7 @@
  "observations": {
   "max prompt bytes": 9931,
   "max escaped prompt bytes": 19368,
-  "program vectors": "about,apostille_source,tags,rule,limits,templates,case,refusals,quoted_locator,text_rules,tally,fees,cherry_pick,salt_inputs,attested,draw",
+  "program vectors": "about,apostille_source,tags,rule,limits,templates,case,refusals,quoted_locator,text_rules,tally,fees,cherry_pick,timing,salt_inputs,attested,draw",
   "max canonical request bytes": 13737,
   "recompute: generated record refused (record:Fence)": 21,
   "recompute: generated record refused (label:Fence)": 2,
@@ -533,6 +533,6 @@
    "what": "slashed 750000000"
   }
  ],
- "ms": 58700,
+ "ms": 346218,
  "newFailures": 0
 }

@@ -1,0 +1,28 @@
+{
+ "built": "2026-12-03T14:49:59.034Z",
+ "ref": "10e19b7 (10e19b7)",
+ "feature": "quick (finding), default (consumer)",
+ "sources": {
+  "Cargo.lock": "71dfd4579b0d4751c6f28520eaf4b3ad068249bbd6ba70b963bc4e50f6d97344",
+  "programs/finding-consumer/Cargo.toml": "f97504161936c3ffeb2cbf701b0de931a851869da0475d0f7f54f6f7308c5d8f",
+  "programs/finding-consumer/src/lib.rs": "25088904ae76a501b9773bc475736ce7e041310e8b33e210b158fc19fa865d76",
+  "programs/finding/Cargo.toml": "a9408e21bd51505b3b02dd8dd0ed78f5faeb2c70a2219a159aacb317ec45f4cd",
+  "programs/finding/src/apostille.rs": "7122dfd91a87fca455222e8b01cb114911ab10bf5db42f2f2689b9561adba7ce",
+  "programs/finding/src/bytes.rs": "68905d73a6e84f8905eeea6853bd5107d52d888b4df8ea79db8794b321daedac",
+  "programs/finding/src/errors.rs": "7e3bbd2441f9117ea9636d7adb81fb7dca9340fc19409f18332e6c6dea4943ce",
+  "programs/finding/src/events.rs": "88e159a353d0b9894ee9055b2715cd5216b270e60522476ce44cc6ccb18b165f",
+  "programs/finding/src/ext.rs": "817c989274dda0d69e336d54ffef0b7aaf7f7e47d6ab2f6ad4644f355be94d96",
+  "programs/finding/src/lib.rs": "98e0c910f158db14d97090bbb8083a2245791999ddc8190c6e2af8d95a428fac",
+  "programs/finding/src/state.rs": "fb3f8f59bf3bc16141c621eb6c2b8603f7fd86eb84076560047a1f2370f7937b"
+ },
+ "binaries": {
+  "finding.so": {
+   "sha256": "b59fe03fcd1edad6b4ab0e6ccc760b020fb7e247f18df38d939f6723c9d50905",
+   "bytes": 817536
+  },
+  "finding_consumer.so": {
+   "sha256": "0a20ecfcf7d3e9ad317f60bb05b2c36e654bbceb6c28e38714f1f098843f532a",
+   "bytes": 202776
+  }
+ }
+}

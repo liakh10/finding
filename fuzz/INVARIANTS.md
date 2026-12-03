@@ -81,3 +81,25 @@ new failure, and its fixed form is asserted.
 - **W1 wind-down owes exactly what the program holds** (entitlements computed from case, seat, review and clerk state, not from the
   ledger). **W2** it leaves no account. **W3** every wallet gets exactly what it is owed. Run from a random mid-state at the end of every
   walk (4,000 per run) and of every attested scenario.
+
+## On chain (`fuzz/chain/drive.mjs`, the snapshot build of `program/` with the quick feature, Apostille's vendored quick build, a Grade B
+## lab notary of our own sealing synthetic receipts; one fresh validator per seed, RPC 38899)
+- **B1 books, every live program account after every few steps**: Case and Review lamports = rent + escrow; Clerk = rent + bond +
+  unclaimed; Review Fund and treasury = rent + inflow − outflow; every other account (Finding, Record, Take, answer buffer, Config,
+  Template, Bench, roll page) = rent exactly.
+- **M1 wallet deltas from every transaction's meta = the model**, for every account the transaction touched (the fee payer's fee
+  excluded); an unlisted wallet must not move. **F0–F3** register, ask (escrow, court-fee split, rents), review deposit = the model.
+- **R7** the escaped prompt `ask` writes into the Record = the model's json_escape(prompt); record_hash = model. **S1** a sealed seat
+  holds the model's letter, reasons_hash, request commit and salt v2. **F2** a post pays the seat fee to the clerk. **E1** a post locks
+  the clerk ≥ exit_slots past the post; exit waits for the lock. **E2** exit returns bond + unclaimed + rent.
+- **T11 / T14** chain tally and court tally = model (full bench weight). **T13** provisional with a review window, final without.
+  **V1** overturned exactly when the court finds another option. **K2** overturn pay = min(court fees spent + reward, bond + this case's
+  to_fund), bond first, the fund never pays more than the case put in. **K4** upheld and no-court-finding refunds.
+- **A1/A3/A7** attested: no vote without two matched reveals, a miss costs miss_bps once, the fee split = the model's.
+- **X7–X10** the consumer: opens a record, writes it and asks by CPI; a callback fires once; it never settles on a provisional
+  finding, on another case's finding, or twice; on a final finding it pays the hunter exactly on its option; a CPI cite is counted.
+- **L4** hostile calls refused (simulated): second take, wrong secret, wrong reveal, second review, second callback, foreign claim,
+  early exit, params above a cap / below a floor / by a stranger, treasury over-withdraw, force close while running, tally while
+  open, close before final, close_config while running, a weight-0 bench (FZ-09), Grade B cherry-pick evidence (FF-24).
+- **W2/W3 wind-down from the random state the walk stopped in**: every wallet gets exactly what the decoded state owed it, no
+  tracked account stays, and the program owns no account (a local `getProgramAccounts` in test code only).
