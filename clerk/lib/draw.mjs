@@ -55,7 +55,20 @@ export async function readRoll(fc, provider) {
       const acc = await page(Math.floor(i / ROLL_PAGE));
       return acc ? Buffer.from(acc.data).readUInt32LE(ROLL_LEFT_AT + 4 * (i % ROLL_PAGE)) : 0;
     },
+    /** the slot the entry was created (one entry per clerk for life) */
+    async created(i) {
+      const acc = await page(Math.floor(i / ROLL_PAGE));
+      return acc ? Buffer.from(acc.data).readUInt32LE(ROLL_CREATED_AT + 4 * (i % ROLL_PAGE)) : 0;
+    },
     /** the keys still on the roll */
     async live() { const out = []; for (let i = 0; i < total; i++) if (!(await this.left(i))) out.push((await this.at(i)).toBase58()); return out; },
   };
+}
+
+/** R3-03: the roll bound a draw for seed slot T names: the number of entries created before T (created is increasing). */
+export async function rollBound(fc, provider, T) {
+  const r = await readRoll(fc, provider);
+  let n = 0;
+  for (let i = 0; i < r.total; i++) { if (BigInt(await r.created(i)) < BigInt(T)) n++; else break; }
+  return n;
 }

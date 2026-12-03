@@ -46,9 +46,7 @@ export async function runSealedSeat(s, ctx) {
     if (taken?.slot && ctx.waitNotaryClock) await ctx.waitNotaryClock(s.notary, BigInt(taken.slot) + BigInt(ctx.takeGap ?? 64) + 1n);
     if (next.attempts >= MAX_CALLS) {
       // every call ended in a sealed upstream error: the last one releases the seat (R2-02), else the seat is left
-      const last = journal.read(s.caseKey, s.seat).filter(e => e.kind === 'answer' && e.id && !e.readable && e.response_b64).pop();
-      if (last) return releaseOrGiveUp(s, ctx, { call: last.call, id: last.id, notaryKey: last.notary_key, canon: Buffer.from(last.response_b64, 'base64'), why: `${MAX_CALLS} calls ended in upstream errors` });
-      J({ kind: 'gave_up', why: `${MAX_CALLS} calls ended in upstream errors` }); return { state: 'gave_up' };
+      return releaseOrGiveUp(s, ctx, { why: `${MAX_CALLS} calls ended in upstream errors` });
     }
     const call = next.attempts + 1;
     J({ kind: 'call', call, notary: s.notary, template: s.template.id, request_commit: hex(rc) });
@@ -65,7 +63,7 @@ export async function runSealedSeat(s, ctx) {
       // refused before sealing (400 strict JSON, 401 tab, 402, 429 too many, 503 clock): nothing was sealed, a later call is safe
       J({ kind: 'not_sent', call, status: r.status, error: r.error || null });
       log(`seat ${s.caseKey}/${s.seat}: the notary refused the call (${r.status} ${r.error || ''})`);
-      if (r.status === 401 || r.status === 402 || r.status === 400) { J({ kind: 'gave_up', call, why: `notary refused ${r.status}` }); return { state: 'refused', status: r.status }; }
+      if (r.status === 401 || r.status === 402 || r.status === 400) return releaseOrGiveUp(s, ctx, { why: `the notary refused the call (${r.status} ${r.error || ''})`, refused: r.status });
       await new Promise(res => setTimeout(res, (ctx.retryMs ?? 2000) * call));
       continue;
     }
@@ -89,7 +87,10 @@ export async function runSealedSeat(s, ctx) {
       // audit2 A2-08: a sealed 200 is the seat's one answer even when the program cannot read it. A second call would leave two
       // sealed answers under one commit, and anyone could then void the counted seat. The clerk hands the seat back (release_seat,
       // R2-02: no penalty, the next phase's clerk answers) or, without that instruction, leaves it.
-      return releaseOrGiveUp(s, ctx, { call, id: r.id, notaryKey: r.notary, canon, why: `a sealed ${r.status} answer the program cannot read (${why})` });
+      // R3-01: an unreadable sealed 200 has no upstream error, so a release would be provable (prove_released slashes): the seat is
+      // left and the clerk pays the silent-taker miss at the tally, the smaller cost
+      J({ kind: 'gave_up', call, id: r.id, why: `a sealed ${r.status} answer the program cannot read (${why}): never called again (A2-08); not released (R3-01)` });
+      return { state: 'gave_up', why: 'unreadable' };
     }
     await new Promise(res => setTimeout(res, (ctx.retryMs ?? 1500) * call));
   }
@@ -111,18 +112,28 @@ async function postEntry(s, ctx, entry) {
   return { state: 'posted', sig, letter: answer.letter, reply: replyText(answer), id: entry.id, seq: p.view.seq, index: p.view.index };
 }
 
-/** release_seat with this sealed answer (it cannot count) when the context can; otherwise the seat is left. Never a second call. */
-async function releaseOrGiveUp(s, ctx, { call, id, notaryKey, canon, why }) {
+/**
+ * release_seat (no receipt, R3-04) when it is safe, else the seat is left; never a second call. Safe = every sealed answer this clerk
+ * holds under the seat's commit carries an upstream error (bit5) or nothing was sealed (refusals before sealing): R3-01 slashes a
+ * release made while holding a sealed answer without an upstream error, and a call whose outcome is unknown may have sealed one.
+ */
+async function releaseOrGiveUp(s, ctx, { why, refused = null }) {
   const { journal } = ctx;
   const J = e => journal.append(s.caseKey, s.seat, e);
-  if (!ctx.release) { J({ kind: 'gave_up', call, id, why: `${why}: never called again (A2-08)` }); return { state: 'gave_up', why: 'unreadable' }; }
+  const es = journal.read(s.caseKey, s.seat);
+  const callIds = new Set(es.filter(e => e.kind === 'call').map(e => e.call));
+  const answered = es.filter(e => e.kind === 'answer' || e.kind === 'not_sent');
+  const settled = new Set(answered.map(e => e.call));
+  const unknown = [...callIds].some(c => !settled.has(c));
+  const nonError = answered.some(e => e.kind === 'answer' && e.id && e.status >= 200 && e.status < 300);
+  const done = refused ? { state: 'refused', status: refused } : { state: 'gave_up', why: 'upstream_errors' };
+  if (!ctx.release || unknown || nonError) { J({ kind: 'gave_up', why: `${why}${!ctx.release ? '' : ': not released (a sealed answer may exist under the commit, R3-01)'}` }); return done; }
   try {
-    const p = await waitPosted({ base: s.notary, id, ap: ctx.ap, notaryKey, timeoutMs: ctx.postTimeoutMs ?? 240_000 });
-    const sig = await ctx.release({ receipt: Buffer.from(p.view.receipt_hex, 'hex'), proof: p.view.proof.path.map(h => Buffer.from(h, 'hex')), response: canon, batchLog: p.batchLog, notaryKey });
-    J({ kind: 'released', call, id, sig, why });
+    const sig = await ctx.release();
+    J({ kind: 'released', sig, why });
     return { state: 'released', sig, why };
   } catch (e) {
-    J({ kind: 'gave_up', call, id, why: `${why}; release_seat failed: ${scrub(e.message).slice(0, 160)}` });
-    return { state: 'gave_up', why: 'release_failed' };
+    J({ kind: 'gave_up', why: `${why}; release_seat failed: ${scrub(e.message).slice(0, 160)}` });
+    return done;
   }
 }

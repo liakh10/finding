@@ -10,7 +10,7 @@ import path from 'node:path';
 import web3 from '@solana/web3.js';
 import { FindingChain, SYSVAR_SLOT_HASHES } from './finding.mjs';
 import { Follower } from './follow.mjs';
-import { readRoll, LATE_TAKE } from './draw.mjs';
+import { readRoll, rollBound, LATE_TAKE } from './draw.mjs';
 import { scrub } from './vault.mjs';
 
 const { PublicKey } = web3;
@@ -244,15 +244,20 @@ export class Crank {
       .map(s => fc.clerkPda(new PublicKey(s.taker)).toBase58()))].map(rw);
     const pagesOf = async seats => { const out = []; for (const p of [...new Set(seats.map(s => s.provider))]) out.push(...(await this.rollPages(p)).map(ro)); return out; };
     switch (a.action) {
-      case 'assign': return add(fc.ix('assign', {}, { ...base, review: null }), await pagesOf(c.seats));
-      case 'assign_review': return add(fc.ix('assign', {}, { ...base, review: new PublicKey(c.review) }), await pagesOf(review.seats));
+      // R3-03: per seat, the entries of its provider's roll created before the seed slot (ask_slot + 2; a review's request_slot + 2)
+      case 'assign': return add(fc.ix('assign', { bounds: await Promise.all(c.seats.map(s => rollBound(fc, s.provider, B(c.ask_slot) + 2n))) }, { ...base, review: null }), await pagesOf(c.seats));
+      case 'assign_review': return add(fc.ix('assign', { bounds: await Promise.all(review.seats.map(s => rollBound(fc, s.provider, B(review.request_slot) + 2n))) }, { ...base, review: new PublicKey(c.review) }), await pagesOf(review.seats));
       case 'redesignate': {
         const court = a.seat >= 16, st = (court ? review : c).seats[a.seat % 16];
         const keys = (await this.rollPages(st.provider)).map(ro);
         if (!keys.length || !(await readRoll(fc, st.provider)).total) throw new Error(`no clerk on the roll of provider ${st.provider}: nothing to designate`);
         // A2-02: the phase's taker that posted nothing pays its miss here: its Clerk account, writable
         if (key(st.taker) !== ZERO && B(st.taken_slot) >= B(st.drawn_slot)) keys.push(rw(fc.clerkPda(new PublicKey(st.taker))));
-        return add(fc.ix('redesignate', { seat: a.seat }, { ...base, review: court ? new PublicKey(c.review) : null }), keys);
+        // R3-03: the seed slot is the phase end (the third attested clerk: drawn_slot + 1)
+        const third = !court && st.needed === 3 && key(st.drawn[2]) === ZERO && st.status === S_COMMITTING;
+        const d = B(c.designated_slots) > 0n ? B(c.designated_slots) : 1n;
+        const bound = await rollBound(fc, st.provider, third ? B(st.drawn_slot) + 1n : B(st.drawn_slot) + d);
+        return add(fc.ix('redesignate', { seat: a.seat, bound }, { ...base, review: court ? new PublicKey(c.review) : null }), keys);
       }
       case 'settle_attested': {
         const s = c.seats[a.seat];

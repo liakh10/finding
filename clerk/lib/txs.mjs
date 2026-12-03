@@ -29,6 +29,7 @@ async function rollPages(cl, provider) {
   return Array.from({ length: Math.min(pages, 16) }, (_, i) => fc.rollPda(provider, i));
 }
 const withRemaining = (ixn, keys) => { ixn.keys.push(...keys); return ixn; };
+const NO_POS = 0xffffffff; // set_cap reuse: none (R3-02 lets a newcomer take over an exited clerk's entry)
 
 /** take_seat(seat, salt_hash) with the provider's roll pages; returns {sig, slot} (the slot the Take landed in) */
 export async function takeSeat(cl, { caseKey, seat, saltHash, provider, review = null }) {
@@ -75,7 +76,7 @@ export async function register(cl, { bond, providers, owner = cl.me, ownerSigner
     // a first join appends (the page of entry `total`); a rejoin reuses the clerk's own entry for life (roll_pos)
     const entry = k && k.roll_pos[p] !== 0xffffffff ? k.roll_pos[p] : Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT);
     const keys = [...new Set([fc.rollPda(p, 0), fc.rollPda(p, Math.floor(entry / ROLL_PAGE))].map(String))].map(rw);
-    sigs.push(await fc.send([withRemaining(fc.ix('set_cap', { provider: p, on: true }, common(cl, PublicKey.default)), keys)], [cl.o.signer]));
+    sigs.push(await fc.send([withRemaining(fc.ix('set_cap', { provider: p, on: true, reuse: NO_POS }, common(cl, PublicKey.default)), keys)], [cl.o.signer]));
   }
   return sigs;
 }
@@ -85,16 +86,11 @@ export async function leave(cl, { provider }) {
   if (!k || !((k.caps >> provider) & 1)) return null; // not on this roll now
   const page = Math.floor(k.roll_pos[provider] / ROLL_PAGE);
   const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, page)].map(String))].map(rw);
-  return fc.send([withRemaining(fc.ix('set_cap', { provider, on: false }, common(cl, PublicKey.default)), keys)], [cl.o.signer]);
+  return fc.send([withRemaining(fc.ix('set_cap', { provider, on: false, reuse: NO_POS }, common(cl, PublicKey.default)), keys)], [cl.o.signer]);
 }
-/** release_seat(seat, secret) (R2-02): the taker hands an open seat back without a penalty by showing a sealed answer under its own
- *  commit that cannot count (an upstream error, receipt bit5, or a 2xx the answer check does not read). The buffer holds that receipt,
- *  its proof and the response bytes; the salt becomes public (event SeatReleased) and this Take can never post. */
-export async function releaseSeat(cl, { caseKey, seat, secret, payload, notaryKey, batchLog, templateKey, record, review = null }) {
-  const fc = cl.fc, signer = cl.o.signer;
-  const acc = { ...common(cl, caseKey, seat), review, template: templateKey, record, apostille_program: cl.ap.program,
-    apostille_config: cl.ap.configPda, notary: cl.ap.notaryPda(notaryKey), batch_log: batchLog, epoch: null };
-  if (!(await fc.info(acc.buffer))) await fc.send([fc.ix('open_answer', { seat, len: payload.length }, acc)], [signer]);
-  for (const ch of chunks(payload)) await fc.send([fc.ix('write_answer', { seat, offset: ch.offset, bytes: ch.bytes }, acc)], [signer]);
-  return fc.send([fc.ix('release_seat', { seat, secret }, acc)], [signer], { cu: 1_400_000 });
+/** release_seat(seat, secret) (R2-02/R3-04): the taker hands an open seat back with no receipt; the salt becomes public (SeatReleased,
+ *  Take.salt) and this Take can never post. R3-01: if any sealed answer without an upstream error exists under the commit from before
+ *  the release, anyone can prove it (prove_released) and the clerk is slashed, so the clerk releases only when it holds no such answer. */
+export async function releaseSeat(cl, { caseKey, seat, secret, review = null }) {
+  return cl.fc.send([cl.fc.ix('release_seat', { seat, secret }, { ...common(cl, caseKey, seat), review })], [cl.o.signer]);
 }

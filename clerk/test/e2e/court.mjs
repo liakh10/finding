@@ -9,7 +9,7 @@ import { loadTemplate } from '../../lib/templates.mjs';
 import { recordBytes, promptBytes, b58decode } from '../../lib/case.mjs';
 import { jsonEscape } from '../../lib/template.mjs';
 import { IdlCoder } from '../../lib/idl.mjs';
-import { ROLL_PAGE, readRoll } from '../../lib/draw.mjs';
+import { ROLL_PAGE, readRoll, rollBound } from '../../lib/draw.mjs';
 
 const { Connection, Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -109,7 +109,9 @@ export class Court {
   }
   /** crank: assign (roll page 0 of each provider in the bench) */
   async assign(caseKey, cranker) {
-    const ixn = this.ix('assign', {}, { cranker: cranker.publicKey, config: this.fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES });
+    const c0 = await this.fc.readCase(caseKey);
+    const bounds = await Promise.all(c0.seats.map(s => rollBound(this.fc, s.provider, BigInt(c0.ask_slot) + 2n)));
+    const ixn = this.ix('assign', { bounds }, { cranker: cranker.publicKey, config: this.fc.config, case: caseKey, review: null, slot_hashes: SLOT_HASHES });
     ixn.keys.push({ pubkey: this.fc.rollPda(1, 0), isSigner: false, isWritable: false });
     const c = await this.fc.readCase(caseKey);
     await this.waitSlot(BigInt(c.ask_slot) + 3n);
@@ -137,7 +139,7 @@ export class Court {
     const k = await fc.readClerk(kp.publicKey);
     if (!k || !((k.caps >> provider) & 1)) return null; // not on this roll now (FF-38: the caps bit)
     const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, Math.floor(k.roll_pos[provider] / ROLL_PAGE))].map(String))].map(x => ({ pubkey: new PublicKey(x), isSigner: false, isWritable: true }));
-    const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
+    const ixn = this.ix('set_cap', { provider, on: false, reuse: 0xffffffff }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
     ixn.keys.push(...keys);
     try { return await this.send([ixn], [kp]); } catch (e) {
       if (!fc.has('prune_clerk')) throw e;

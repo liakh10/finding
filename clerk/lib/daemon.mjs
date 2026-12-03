@@ -223,9 +223,9 @@ export class Clerk {
       const r = await runSealedSeat(s, {
         journal: this.journal, vault: this.o.vault, ap: this.ap, log: this.log,
         take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes, provider: L.st.provider, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
-        takeGap: this.o.takeGap, postGap: this.o.postGap,
+        takeGap: this.o.takeGap, postGap: this.o.postGap, retryMs: this.o.retryMs,
         waitNotaryClock: (base, slot) => waitNotaryClock(base, slot), waitSlot: slot => this.waitSlot(slot),
-        release: async x => tx.releaseSeat(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
+        release: async () => tx.releaseSeat(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
         post: async x => tx.postSealed(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
       });
       job.state = r.state; job.result = r;
