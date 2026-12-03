@@ -36,21 +36,31 @@ try {
   // only the two attested lab clerks stay on the provider roll
   for (const f of fs.readdirSync(path.join(run, 'keys')).filter(x => /^(clerk|cheater-\d+)\.json$/.test(x))) await court.leaveRoll(court.key(f.replace('.json', ''))).catch(() => {});
   const key = fs.readFileSync(path.join(os.homedir(), '.config/anthropic/api_key'), 'utf8').trim();
+  const wanted = new Set(); // the daemons answer only the case whose attested pair is exactly these two lab clerks
+  const clerks = [];
   for (const name of ['att1', 'att2']) {
     const kp = court.key(name);
     await court.fund(kp, 20);
     const vault = new KeyVault();
     vault.put('anthropic', Buffer.from(key));
-    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: 'http://127.0.0.1:5951', dataDir: path.join(run, `att-data-${name}-${Date.now()}`), healthPort: 0, pollMs: 800, onUsage: book, log: () => {} });
+    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: 'http://127.0.0.1:5951', dataDir: path.join(run, `att-data-${name}-${Date.now()}`), healthPort: 0, pollMs: 800, onUsage: book, caseFilter: k => wanted.has(k), log: () => {} });
     await tx.register(d, { bond: 600_000_000n, providers: [1] });
     await d.start();
-    daemons.push(d);
+    daemons.push(d); clerks.push(kp.publicKey.toBase58());
   }
   const asker = court.key('asker'), cranker = court.key('cranker');
   await court.fund(asker); await court.fund(cranker);
-  const a = await court.ask({ asker, nonce: BigInt(Date.now()), question: 'Does the record say the shipment arrived before the deadline?', options: ['Yes', 'No', 'Undeterminable from the record'],
-    record: 'Contract: delivery due by the end of day 10.\nCarrier log: delivered on day 8, signed by the receiving clerk.' });
-  await court.assign(a.case, cranker);
+  let a = null;
+  for (let attempt = 0; attempt < 40 && !a; attempt++) {
+    const x = await court.ask({ asker, nonce: BigInt(Date.now()), question: 'Does the record say the shipment arrived before the deadline?', options: ['Yes', 'No', 'Undeterminable from the record'],
+      record: 'Contract: delivery due by the end of day 10.\nCarrier log: delivered on day 8, signed by the receiving clerk.' });
+    await court.assign(x.case, cranker);
+    const drawn = (await court.fc.readCase(x.case)).seats[0].drawn.slice(0, 2).map(String).sort();
+    if (JSON.stringify(drawn) === JSON.stringify([...clerks].sort())) a = x;
+  }
+  if (!a) throw new Error('the attested pair was never the two lab clerks (other clerks stay on the roll)');
+  wanted.add(a.case.toBase58());
+  for (const d of daemons) d.enqueue(a.case.toBase58(), 0);
   let st;
   for (let i = 0; i < 300; i++) {
     st = (await court.fc.readCase(a.case)).seats[0];

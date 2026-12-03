@@ -34,7 +34,8 @@ export async function waitNotaryClock(base, slot, timeoutMs = 300_000) {
 export class Clerk {
   /**
    * @param o {rpc, wsRpc?, signer (Keypair), vault, notary (base URL), tab?, dataDir, findingIdl?, apostilleIdl?, healthPort?, log,
-   *           answerOpen (false: only seats drawn for this clerk, FF-07), claimEvery (slots), pollMs}
+   *           claimEverySlots, pollMs, takeGap/postGap (slots, FF-22/23), caseFilter (case => bool: lab runs answer only chosen cases),
+   *           onUsage (attested calls: (template, usage) => void)}
    */
   constructor(o) {
     this.o = { pollMs: 2000, claimEverySlots: 9000, answerOpen: false, takeGap: 64, postGap: 128, ...o };
@@ -114,7 +115,7 @@ export class Clerk {
   }
   enqueue(caseKey, seat) {
     const k = `${caseKey}:${seat}`;
-    if (this.jobs.has(k)) return;
+    if (this.jobs.has(k) || (this.o.caseFilter && !this.o.caseFilter(caseKey))) return;
     this.jobs.set(k, { state: 'queued', caseKey, seat });
     this.stats.seats++;
     this.runJob(k).catch(e => { this.jobs.get(k).state = 'error'; this.fail(e); });
