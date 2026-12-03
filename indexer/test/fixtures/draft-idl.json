@@ -225,6 +225,19 @@
    ]
   },
   {
+   "name": "RootMintSet",
+   "discriminator": [
+    150,
+    28,
+    6,
+    71,
+    134,
+    19,
+    215,
+    122
+   ]
+  },
+  {
    "name": "TemplateProposed",
    "discriminator": [
     160,
@@ -313,6 +326,19 @@
     155,
     170,
     46
+   ]
+  },
+  {
+   "name": "RollOpened",
+   "discriminator": [
+    8,
+    70,
+    246,
+    94,
+    103,
+    180,
+    134,
+    43
    ]
   },
   {
@@ -407,6 +433,19 @@
    ]
   },
   {
+   "name": "SeatTaken",
+   "discriminator": [
+    175,
+    78,
+    124,
+    103,
+    251,
+    182,
+    225,
+    198
+   ]
+  },
+  {
    "name": "SealedAnswerPosted",
    "discriminator": [
     144,
@@ -417,19 +456,6 @@
     32,
     160,
     158
-   ]
-  },
-  {
-   "name": "AttestedClerkDrawn",
-   "discriminator": [
-    3,
-    29,
-    198,
-    215,
-    160,
-    215,
-    174,
-    243
    ]
   },
   {
@@ -587,6 +613,19 @@
     184,
     117
    ]
+  },
+  {
+   "name": "ClosingBegun",
+   "discriminator": [
+    3,
+    21,
+    199,
+    214,
+    209,
+    212,
+    107,
+    91
+   ]
   }
  ],
  "types": [
@@ -600,7 +639,7 @@
       "type": "pubkey"
      },
      {
-      "name": "treasury",
+      "name": "dev",
       "type": "pubkey"
      },
      {
@@ -608,8 +647,13 @@
       "type": "pubkey"
      },
      {
-      "name": "root_mint",
-      "type": "pubkey"
+      "name": "domain",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
      }
     ]
    }
@@ -633,6 +677,22 @@
     "fields": [
      {
       "name": "flags",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "RootMintSet",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "mint",
+      "type": "pubkey"
+     },
+     {
+      "name": "decimals",
       "type": "u8"
      }
     ]
@@ -747,6 +807,10 @@
       "type": "u8"
      },
      {
+      "name": "require_witnessed",
+      "type": "bool"
+     },
+     {
       "name": "review_bench",
       "type": "u16"
      },
@@ -798,6 +862,22 @@
    }
   },
   {
+   "name": "RollOpened",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "provider",
+      "type": "u16"
+     },
+     {
+      "name": "page",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
    "name": "ClerkRegistered",
    "type": {
     "kind": "struct",
@@ -815,8 +895,8 @@
       "type": "u64"
      },
      {
-      "name": "caps",
-      "type": "u64"
+      "name": "region",
+      "type": "u16"
      }
     ]
    }
@@ -832,7 +912,7 @@
      },
      {
       "name": "caps",
-      "type": "u64"
+      "type": "u16"
      }
     ]
    }
@@ -960,6 +1040,10 @@
       "type": "u64"
      },
      {
+      "name": "finding_bond",
+      "type": "u64"
+     },
+     {
       "name": "fee_exempt",
       "type": "bool"
      },
@@ -992,6 +1076,15 @@
       }
      },
      {
+      "name": "seed",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
       "name": "designated_until_slot",
       "type": "u64"
      },
@@ -1002,6 +1095,43 @@
      {
       "name": "crank_fee",
       "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatTaken",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "phase",
+      "type": "u32"
+     },
+     {
+      "name": "salt_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
      }
     ]
    }
@@ -1073,6 +1203,15 @@
       "type": "bool"
      },
      {
+      "name": "salt",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
       "name": "request_commit",
       "type": {
        "array": [
@@ -1115,34 +1254,6 @@
      {
       "name": "usage_out",
       "type": "u32"
-     }
-    ]
-   }
-  },
-  {
-   "name": "AttestedClerkDrawn",
-   "type": {
-    "kind": "struct",
-    "fields": [
-     {
-      "name": "case",
-      "type": "pubkey"
-     },
-     {
-      "name": "seat",
-      "type": "u8"
-     },
-     {
-      "name": "court",
-      "type": "bool"
-     },
-     {
-      "name": "clerk",
-      "type": "pubkey"
-     },
-     {
-      "name": "third",
-      "type": "bool"
      }
     ]
    }
@@ -1325,6 +1436,10 @@
      {
       "name": "to_fund",
       "type": "u64"
+     },
+     {
+      "name": "refunded",
+      "type": "u64"
      }
     ]
    }
@@ -1396,6 +1511,10 @@
       "type": "u32"
      },
      {
+      "name": "total_weight",
+      "type": "u32"
+     },
+     {
       "name": "answered",
       "type": "u8"
      },
@@ -1413,14 +1532,6 @@
      },
      {
       "name": "refunded",
-      "type": "u64"
-     },
-     {
-      "name": "to_review_fund",
-      "type": "u64"
-     },
-     {
-      "name": "to_treasury",
       "type": "u64"
      },
      {
@@ -1482,14 +1593,6 @@
      {
       "name": "reason",
       "type": "u8"
-     },
-     {
-      "name": "cranker",
-      "type": "pubkey"
-     },
-     {
-      "name": "crank_fee",
-      "type": "u64"
      }
     ]
    }
@@ -1577,6 +1680,14 @@
       "type": "u64"
      },
      {
+      "name": "paid_from_bond",
+      "type": "u64"
+     },
+     {
+      "name": "paid_from_fund",
+      "type": "u64"
+     },
+     {
       "name": "stake_to_clerks",
       "type": "u64"
      },
@@ -1617,6 +1728,10 @@
       "type": "pubkey"
      },
      {
+      "name": "cpi",
+      "type": "bool"
+     },
+     {
       "name": "status",
       "type": "u8"
      }
@@ -1635,8 +1750,19 @@
      {
       "name": "rent_to",
       "type": "pubkey"
+     },
+     {
+      "name": "returned",
+      "type": "u64"
      }
     ]
+   }
+  },
+  {
+   "name": "ClosingBegun",
+   "type": {
+    "kind": "struct",
+    "fields": []
    }
   },
   {

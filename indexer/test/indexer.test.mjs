@@ -116,9 +116,9 @@ test('FF-19: a cite at top level is not a citing program; repeats count once per
   const c = w.cases[0].caseKey;
   const before = (await (async () => { const ix = new Indexer({ rpc: chain, coder: new IdlCoder(idl), programId: idl.address }); await ix.poll({ compare: false }); return ix.state; })());
   const by = keyFrom('signer-not-program');
-  chain.push([{ name: 'Cited', data: { case: c, finding: c, by, status: 1 } }], { form: 'log' });
+  chain.push([{ name: 'Cited', data: { case: c, finding: c, by, cpi: false, status: 1 } }], { form: 'log' });
   const p = keyFrom('consumer-x');
-  for (let i = 0; i < 3; i++) chain.push([{ name: 'Cited', data: { case: c, finding: c, by: p, status: 1 } }], { form: 'log', caller: p });
+  for (let i = 0; i < 3; i++) chain.push([{ name: 'Cited', data: { case: c, finding: c, by: p, cpi: true, status: 1 } }], { form: 'log', caller: p });
   const ix = new Indexer({ rpc: chain, coder: new IdlCoder(idl), programId: idl.address });
   await ix.poll({ compare: false });
   assert.equal(ix.state.cites[by], undefined);

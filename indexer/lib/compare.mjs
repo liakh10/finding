@@ -44,6 +44,9 @@ export const CONFIG_COUNTERS = [
   ['overturned', ['overturned']],
   ['cites', ['cites']],
   ['cheats', ['cheats']],
+  ['seats_void', ['seats_void']],
+  ['misses', ['misses']],
+  ['review_fund_paid', ['review_fund_paid']],
 ];
 
 export function compareConfig(cmp, state, config) {
@@ -61,27 +64,12 @@ export function compareCase(cmp, state, c, acc, slot) {
   const w = `case:${c.case}`;
   cmp.check(w, 'asker', c.asker, acc, ['asker']);
   cmp.check(w, 'bench_id', c.bench_id, acc, ['bench_id', 'bench']);
+  if (c.finding_bond !== undefined) cmp.check(w, 'finding_bond', c.finding_bond, acc, ['finding_bond']);
   if (c.record_hash) cmp.check(w, 'record_hash', c.record_hash, acc, ['record_hash']);
-  const seatsField = pick(acc, ['seats']);
-  const seats = Array.isArray(acc.seats) ? acc.seats : null;
-  if (seats) {
-    seats.forEach((s, i) => {
-      const ours = c.seats[i];
-      if (!ours || !s || typeof s !== 'object') return;
-      const counted = ours.status === 'sealed' || ours.status === 'attested';
-      const o = pick(s, ['option']);
-      if (o) {
-        cmp.compared.set('case.seat_option', (cmp.compared.get('case.seat_option') || 0) + 1);
-        const chainOpt = optOf(o.value);
-        const chainVoidOrOpen = chainOpt === null;
-        if (counted ? chainOpt !== ours.option : !chainVoidOrOpen && ours.status !== 'void') cmp.mismatches.push({ where: w, field: `seats.${i}.option`, ours: ours.option, chain: chainOpt });
-      }
-      const k = pick(s, ['answering_clerk', 'clerk']);
-      if (k && counted && ours.kind === 'sealed') cmp.check(w, `seats.${i}.clerk`, ours.clerk, s, ['answering_clerk', 'clerk']);
-    });
-  } else if (seatsField) { /* seats packed differently: skip */ }
+  compareSeats(cmp, w, c.seats, acc.seats);
   if (c.finding) {
-    const f = pick(acc, ['finding_option', 'option']);
+    const fv = acc.finding_option ?? acc.option;
+    const f = fv === undefined ? null : { value: fv };
     if (f) { cmp.compared.set('case.option', (cmp.compared.get('case.option') || 0) + 1); const chainOpt = optOf(f.value); if (chainOpt !== c.finding.option && c.finding.status !== 'overturned') cmp.mismatches.push({ where: w, field: 'option', ours: c.finding.option, chain: chainOpt }); }
   }
 }
@@ -114,4 +102,47 @@ export function compareClerk(cmp, state, k, acc) {
   cmp.check(w, 'answered', k.answered, acc, ['answered']);
   cmp.check(w, 'cheats', k.cheats, acc, ['cheats']);
   cmp.check(w, 'caps', k.caps, acc, ['caps', 'capabilities']);
+  cmp.check(w, 'misses', k.misses, acc, ['misses']);
+  cmp.check(w, 'earned', k.earned, acc, ['earned']);
+}
+
+/** program seat status codes (state.rs S_*): 0 open, 1 sealed, 2 attested, 3 empty, 4 void (cherry-pick), 5 committing */
+export function seatCodeOf(seat) {
+  if (seat.status === 'sealed') return [1];
+  if (seat.status === 'attested') return [2];
+  if (seat.status === 'void') return seat.void_reason === 'cherry_pick' ? [4] : [3];
+  if (seat.status === 'split') return [5, 0];
+  return [0, 3, 5];
+}
+export function compareSeats(cmp, w, ours, chain) {
+  if (!Array.isArray(chain)) return;
+  chain.forEach((s, i) => {
+    const o = ours[i];
+    if (!o || !s || typeof s !== 'object') return;
+    const bump = k => cmp.compared.set(k, (cmp.compared.get(k) || 0) + 1);
+    if (s.status !== undefined) {
+      bump('case.seat_status');
+      if (!seatCodeOf(o).includes(Number(s.status))) cmp.mismatches.push({ where: w, field: `seats.${i}.status`, ours: o.status, chain: Number(s.status) });
+    }
+    const counted = o.status === 'sealed' || o.status === 'attested';
+    if (counted && s.option !== undefined) {
+      bump('case.seat_option');
+      if (optOf(s.option) !== o.option) cmp.mismatches.push({ where: w, field: `seats.${i}.option`, ours: o.option, chain: optOf(s.option) });
+    }
+    if (o.status === 'sealed' && s.clerk !== undefined) {
+      bump('case.seat_clerk');
+      if (s.clerk !== o.clerk) cmp.mismatches.push({ where: w, field: `seats.${i}.clerk`, ours: o.clerk, chain: s.clerk });
+    }
+    if (o.status === 'sealed' && s.request_commit !== undefined) {
+      bump('case.seat_request_commit');
+      if (norm(s.request_commit) !== o.request_commit) cmp.mismatches.push({ where: w, field: `seats.${i}.request_commit`, ours: o.request_commit, chain: norm(s.request_commit) });
+    }
+  });
+}
+export function compareReview(cmp, state, c, acc) {
+  if (!acc || !c.review) return;
+  const w = `review:${c.review.review}`;
+  cmp.check(w, 'reviewer', c.review.reviewer, acc, ['reviewer']);
+  compareSeats(cmp, w, c.review.seats, acc.seats);
+  if (c.review.result && acc.overturned !== undefined) cmp.check(w, 'overturned', c.review.result.overturned, acc, ['overturned']);
 }

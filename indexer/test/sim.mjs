@@ -27,7 +27,14 @@ export class FakeChain {
     this.hidden = new Set(); // signatures whose getTransaction returns null (not visible yet)
   }
   /** one transaction: events emitted by `form` ('log' | 'cpi'), optional instruction, optional noise frames */
+  /** the world speaks the §8 draft; the program's events.rs may drop or add fields: unknown events are skipped, missing fields zero */
+  fit(events) {
+    const zero = t => (typeof t === 'string' ? (t === 'pubkey' ? SYSTEM : t === 'string' ? '' : t === 'bool' ? false : ['u64', 'i64', 'u128'].includes(t) ? 0n : 0)
+      : t.array ? (t.array[0] === 'u8' ? new Uint8Array(t.array[1]) : Array.from({ length: t.array[1] }, () => zero(t.array[0]))) : t.vec ? [] : t.option ? null : 0);
+    return events.filter(e => this.coder.eventNames.has(e.name)).map(e => ({ name: e.name, data: Object.fromEntries(this.coder.eventFields(e.name).map(f => [f.name, e.data[f.name] ?? zero(f.type)])) }));
+  }
   push(events, { form = 'log', ix = null, apostilleNoise = true, failed = false, slotStep = 1, caller = null } = {}) {
+    events = this.fit(events);
     this.slotNow += slotStep;
     const sig = b58(sha256('sig', String(this.sigs.length), String(this.slotNow)));
     const keys = [keyFrom('payer'), this.programId, APOSTILLE, SYSTEM, ...(ix?.keys || [])];
@@ -125,7 +132,7 @@ export class World {
       const k = keyFrom('clerk', i);
       this.clerks.push(k);
       this.clerkAcc[k] = { caps: 31n, answered: 0, cheats: 0 };
-      this.emit([{ name: 'ClerkRegistered', data: { clerk: k, owner: keyFrom('owner', i), bond: 100_000_000n, caps: 31n } }]);
+      this.emit([{ name: 'ClerkRegistered', data: { clerk: k, owner: keyFrom('owner', i), bond: 100_000_000n, caps: 31n } }, { name: 'ClerkCapsSet', data: { clerk: k, caps: 31 } }]);
       this.writeClerk(k);
     }
     this.writeConfig();
@@ -259,7 +266,7 @@ export class World {
     const nc = r.chance(0.3) ? 1 + r.int(3) : 0;
     for (let j = 0; j < nc; j++) {
       const by = keyFrom('consumer', r.int(4));
-      this.emit([{ name: 'Cited', data: { case: caseKey, finding, by, status: final.status } }], { caller: by });
+      this.emit([{ name: 'Cited', data: { case: caseKey, finding, by, cpi: true, status: final.status } }], { caller: by });
       this.counters.cites++;
       this.expect.cites_by[by] = (this.expect.cites_by[by] || 0) + 1;
     }

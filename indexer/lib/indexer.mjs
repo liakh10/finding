@@ -7,17 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { emptyState, apply, stats } from './fold.mjs';
 import { txEvents, programInstructions } from './events.mjs';
-import { Comparer, compareConfig, compareCase, compareFinding, compareClerk } from './compare.mjs';
-import { findPda, fromB58, dec, jsonReplacer } from './bytes.mjs';
+import { Comparer, compareConfig, compareCase, compareFinding, compareClerk, compareReview } from './compare.mjs';
+import { findPda, fromB58, dec, jsonReplacer, sha256, hex } from './bytes.mjs';
 import { pick } from './compare.mjs';
-import { parseRecordAccount, parseAnswerPayload, answerView, isRecordAccount } from './layouts.mjs';
+import { parseRecordAccount, parseAnswerPayload, answerView, isRecordAccount, parseRecordV1 } from './layouts.mjs';
 
 /** PDA seeds (CONTRACT §1 notes; the program's IDL `pda` entries win when present) */
 export const SEEDS = {
   config: () => ['config'],
   clerk: key => ['clerk', fromB58(key, 32)],
-  review_fund: () => ['review_fund'],
-  treasury: () => ['treasury'],
+  review_fund: () => ['pool', Uint8Array.of(1)],
+  treasury: () => ['pool', Uint8Array.of(2)],
 };
 
 const text = v => {
@@ -111,7 +111,8 @@ export class Indexer {
         if (t && acc.case) (this.pendingText ||= new Map()).set(acc.case, t);
       }
       if (/record/.test(ix.name) && acc.record) touched.records.add(acc.record);
-      if (/answer.*chunk|chunk.*answer/.test(ix.name)) this.chunk(acc, ix.args);
+      if (/^write_answer|answer.*chunk|chunk.*answer/.test(ix.name)) this.chunk(acc, ix.args);
+      if (/^write_record|record.*chunk/.test(ix.name) && acc.record) this.recordChunk(acc.record, ix.args);
       if (/^post_sealed|^prove_cherry/.test(ix.name)) posts.push({ acc, args: ix.args, name: ix.name });
     }
     let n = 0;
@@ -121,11 +122,33 @@ export class Indexer {
       if (d.case) touched.cases.add(d.case);
       if (d.clerk) touched.clerks.add(d.clerk);
       if (ev.name === 'CaseAsked' && this.pendingText?.has(d.case)) { this.state.cases[d.case].text = this.pendingText.get(d.case); this.pendingText.delete(d.case); }
+      if (ev.name === 'CaseAsked' && !this.state.cases[d.case].text && d.record) this.textFromChunks(this.state.cases[d.case], d.record);
       if (Array.isArray(d.clerks)) d.clerks.forEach(k => touched.clerks.add(k));
       if (ev.name === 'SealedAnswerPosted') this.attachAnswer(d, posts, sig);
       n++;
     }
     return n;
+  }
+
+  /* Record text from write_record data (offsets into the Record v1 bytes): survives close_record, needs no account read */
+  recordChunk(key, args) {
+    const data = args.bytes ?? args.data;
+    if (!data) return;
+    const b = (this.records ||= new Map()).get(key) || { parts: [] };
+    b.parts.push([Number(args.offset ?? 0), Uint8Array.from(data)]);
+    this.records.set(key, b);
+  }
+  textFromChunks(c, key) {
+    const b = this.records?.get(key);
+    if (!b) return;
+    const len = Math.max(...b.parts.map(([o, d]) => o + d.length));
+    const raw = new Uint8Array(len);
+    for (const [o, d] of b.parts) raw.set(d, o);
+    try {
+      const t = parseRecordV1(raw);
+      // only text that hashes to the case's record_hash is kept
+      if (c.record_hash && hex(sha256('FOF-RECORD-1', raw)) === c.record_hash) { c.text = t; this.records.delete(key); }
+    } catch { /* not complete yet */ }
   }
 
   /* answer payloads, rebuilt from write_answer_chunk data (devx's bundle needs receipt, proof and response bytes) */
@@ -221,9 +244,11 @@ export class Indexer {
     const [cfgInfo, fundInfo, treasInfo] = await this.rpc.accounts([this.pda('config'), this.pda('review_fund'), this.pda('treasury')]);
     const config = this.decodeAs('Config', cfgInfo);
     compareConfig(cmp, st, config);
+    const pool = info => { const p = this.decodeAs('Pool', info); return p ? { inflow: String(p.inflow), outflow: String(p.outflow) } : {}; };
     st.pools = {
       review_fund: fundInfo ? (await this.free(fundInfo)).toString() : null,
       treasury: treasInfo ? (await this.free(treasInfo)).toString() : null,
+      review_fund_flows: pool(fundInfo), treasury_flows: pool(treasInfo),
     };
     if (config) st.config = { ...(st.config || {}), paused: pick(config, ['paused'])?.value ?? st.config?.paused ?? 0 };
     const caseKeys = all ? Object.keys(st.cases) : [...(this.touched?.cases || [])];
@@ -237,6 +262,9 @@ export class Indexer {
       compareCase(cmp, st, c, acc, slot);
     });
     fCases.forEach((c, i) => compareFinding(cmp, st, c, this.decodeAs('Finding', findingInfos[i]), slot));
+    const rCases = cases.filter(c => c.review?.review);
+    const reviewInfos = await this.rpc.accounts(rCases.map(c => c.review.review));
+    rCases.forEach((c, i) => compareReview(cmp, st, c, this.decodeAs('Review', reviewInfos[i])));
     const clerkKeys = all ? Object.keys(st.clerks) : [...(this.touched?.clerks || [])].filter(k => st.clerks[k]);
     const clerkInfos = await this.rpc.accounts(clerkKeys.map(k => this.pda('clerk', k)));
     clerkKeys.forEach((k, i) => compareClerk(cmp, st, st.clerks[k], this.decodeAs('Clerk', clerkInfos[i])));

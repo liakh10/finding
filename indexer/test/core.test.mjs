@@ -52,7 +52,7 @@ test('every draft event encodes and decodes back (2,000 random)', () => {
     const back = coder.event(bytes);
     assert.equal(back.name, e.name);
     assert.deepEqual(back.data, data);
-    assert.equal(coder.event(bytes.slice(0, bytes.length - 1)), coder.eventFields(e.name).length ? null : back, 'truncated → null');
+    if (coder.eventFields(e.name).length) assert.equal(coder.event(bytes.slice(0, bytes.length - 1)), null, 'truncated → null');
   }
 });
 

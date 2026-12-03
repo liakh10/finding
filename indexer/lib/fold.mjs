@@ -20,7 +20,7 @@ export function seatCode(d) {
   return [code, !!d.court];
 }
 export const OUTCOME = ['voted', 'split', 'void'];
-export const REFUND = { 1: 'unanswered', 2: 'expired', 3: 'review_deposit' };
+export const REFUND = { 1: 'unanswered', 2: 'cherry_pick_clawback', 3: 'review_deposit', 4: 'finding_bond', 5: 'wind_down' };
 export const NONE = 255;
 const FEED_MAX = 5000;
 
@@ -103,7 +103,7 @@ const crankPaid = (state, c, d) => { if (d.crank_fee !== undefined) { add(state.
 
 const H = {
   ConfigInitialized(s, d, ctx) {
-    s.config = { ...(s.config || {}), admin: d.admin, treasury: d.treasury, apostille_program: d.apostille_program, root_mint: d.root_mint, init_slot: ctx.slot, paused: 0 };
+    s.config = { ...(s.config || {}), admin: d.admin, dev: d.dev ?? null, treasury: d.treasury ?? null, apostille_program: d.apostille_program, domain: d.domain ? hexOf(d.domain) : null, root_mint: d.root_mint ?? s.config?.root_mint ?? null, init_slot: ctx.slot, paused: 0 };
   },
   ParamsSet(s, d, ctx) { s.config = { ...(s.config || {}), params_slot: ctx.slot }; },
   PausedSet(s, d) { s.config = { ...(s.config || {}), paused: d.flags }; },
@@ -129,7 +129,7 @@ const H = {
 
   ClerkRegistered(s, d, ctx) {
     const k = clerkOf(s, d.clerk, ctx);
-    Object.assign(k, { owner: d.owner, bond: String(d.bond), caps: String(d.caps), status: 'active', registered_slot: ctx.slot, partial: false, region: d.region ?? null });
+    Object.assign(k, { owner: d.owner, bond: String(d.bond), caps: String(d.caps ?? k.caps ?? 0), status: 'active', registered_slot: ctx.slot, partial: false, region: d.region ?? null });
     s.counters.clerks_registered++;
   },
   ClerkCapsSet(s, d, ctx) { clerkOf(s, d.clerk, ctx).caps = String(d.caps); },
@@ -143,7 +143,7 @@ const H = {
       partial: false, asker: d.asker, payer: d.payer, nonce: String(d.nonce), record: d.record, record_hash: hexOf(d.record_hash),
       bench_id: d.bench_id, standard: named(d.standard, STANDARD), n_options: d.n_options, seats_n: d.seats, mode: named(d.mode, MODE),
       ask_slot: ctx.slot, ask_sig: ctx.sig, answer_end_slot: String(d.answer_end_slot), review_slots: String(d.review_slots),
-      seat_fees: String(d.seat_fees), court_fee: String(d.court_fee), fee_exempt: !!d.fee_exempt, callback: d.callback ?? null,
+      seat_fees: String(d.seat_fees), court_fee: String(d.court_fee), finding_bond: String(d.finding_bond ?? 0), fee_exempt: !!d.fee_exempt, callback: d.callback ?? null,
     });
     for (let i = 0; i < d.seats; i++) seatOf(c, i, false);
     s.counters.cases++;
@@ -160,6 +160,13 @@ const H = {
     if (!d.court && c.status === 'asked') c.status = 'assigned';
     crankPaid(s, c, d);
   },
+  SeatTaken(s, d, ctx) {
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
+    (seat.takes ||= []).push({ clerk: d.clerk, phase: d.phase, salt_hash: hexOf(d.salt_hash), slot: ctx.slot });
+  },
+  RootMintSet(s, d) { s.config = { ...(s.config || {}), root_mint: d.mint, decimals: d.decimals }; },
+  RollOpened(s, d, ctx) { (s.rolls ||= []).push({ provider: d.provider, page: d.page, slot: ctx.slot }); },
+  ClosingBegun(s, d, ctx) { s.config = { ...(s.config || {}), closing_slot: ctx.slot }; },
   SealedAnswerPosted(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
     const seat = seatOf(c, ...seatCode(d));
@@ -168,6 +175,7 @@ const H = {
       receipt: { notary: d.notary, batch_seq: String(d.batch_seq), leaf_index: d.leaf_index, leaf: hexOf(d.leaf), before_slot: String(d.before_slot), witnessed: !!d.witnessed },
       request_commit: hexOf(d.request_commit), response_commit: hexOf(d.response_commit), model_reported_hash: hexOf(d.model_reported_hash),
       reasons_hash: hexOf(d.reasons_hash), usage: { in: d.usage_in, out: d.usage_out }, posted_slot: ctx.slot, sig: ctx.sig, designated_post: !!d.designated,
+      salt: d.salt ? hexOf(d.salt) : null,
     });
     const k = clerkOf(s, d.clerk, ctx);
     k.answered++; if (d.designated) k.on_time++; k.last_slot = ctx.slot;
@@ -231,7 +239,7 @@ const H = {
     const status = named(d.status, STATUS);
     c.finding = {
       finding: d.finding, option: opt(d.option), status, standard: named(d.standard, STANDARD), weights: [...d.weights].map(Number),
-      seated_weight: d.seated_weight, answered: d.answered, lowest_grade: d.lowest_grade, provisional_slot: String(d.provisional_slot),
+      seated_weight: d.seated_weight, total_weight: d.total_weight ?? null, answered: d.answered, lowest_grade: d.lowest_grade, provisional_slot: String(d.provisional_slot),
       final_after_slot: String(d.final_after_slot), tally_slot: ctx.slot, tally_sig: ctx.sig,
     };
     c.status = 'tallied';
@@ -272,8 +280,9 @@ const H = {
     }
     if (d.overturned) {
       s.counters.overturned++;
-      // the fund pays the reward and gives back the Full Court's seat fees (deposit − stake); CONTRACT §7 decides, the account wins
-      add(s.counters, 'review_fund_paid', big(d.reward) + (big(r.deposit) > big(r.stake) ? big(r.deposit) - big(r.stake) : 0n));
+      // what the reviewer was paid for the overturn: from the finding bond and from the fund (program counter review_fund_paid)
+      if (d.paid_from_fund !== undefined || d.paid_from_bond !== undefined) add(s.counters, 'review_fund_paid', big(d.paid_from_bond) + big(d.paid_from_fund));
+      else add(s.counters, 'review_fund_paid', big(d.reward) + (big(r.deposit) > big(r.stake) ? big(r.deposit) - big(r.stake) : 0n));
     } else {
       s.counters.upheld++;
       add(s.counters, 'review_fund_in', d.stake_to_fund);
@@ -282,8 +291,8 @@ const H = {
   },
   Cited(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
-    // FF-19: a cite emitted at top level (no calling program in the log frame) is not a program relying on a finding
-    if (ctx.via === 'log' && !ctx.caller) { s.counters.cites_top_level = (s.counters.cites_top_level || 0) + 1; return; }
+    // FF-19: a cite at top level is not a program relying on a finding (the event says `cpi`; older shapes: the log frame's caller)
+    if (d.cpi === false || (d.cpi === undefined && ctx.via === 'log' && !ctx.caller)) { s.counters.cites_top_level = (s.counters.cites_top_level || 0) + 1; return; }
     c.cited++;
     const p = s.cites[d.by] || (s.cites[d.by] = { program: d.by, cites: 0, cases: [], first_slot: ctx.slot, last_slot: ctx.slot });
     p.cites++; p.last_slot = ctx.slot;

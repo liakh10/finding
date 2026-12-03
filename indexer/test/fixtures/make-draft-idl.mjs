@@ -52,6 +52,25 @@ const TYPES = {
   SeatAcc: [['option', 'u8'], ['answering_clerk', pk]],
 };
 const struct = ([name, fields]) => ({ name, type: { kind: 'struct', fields: fields.map(([n, t]) => ({ name: n, type: t })) } });
+// when the program's events.rs exists, its #[event] structs replace the draft list (the IDL itself wins once committed)
+const eventsRs = new URL('../../../program/programs/finding/src/events.rs', import.meta.url);
+function rustType(t) {
+  t = t.trim();
+  const m = /^\[(\w+);\s*(\d+)\]$/.exec(t); if (m) return { array: [rustType(m[1]), Number(m[2])] };
+  const v = /^Vec<(.+)>$/.exec(t); if (v) return { vec: rustType(v[1]) };
+  const o = /^Option<(.+)>$/.exec(t); if (o) return { option: rustType(o[1]) };
+  return { Pubkey: 'pubkey', String: 'string', bool: 'bool' }[t] ?? t;
+}
+if (fs.existsSync(eventsRs) && !process.env.DRAFT_ONLY) {
+  const src = fs.readFileSync(eventsRs, 'utf8');
+  const re = /#\[event\]\s*pub struct (\w+)\s*\{([^}]*)\}/g;
+  let m; const fromRs = {};
+  while ((m = re.exec(src))) {
+    fromRs[m[1]] = m[2].split('\n').map(l => l.replace(/\/\/.*$/, '').trim()).filter(l => l.startsWith('pub ')).map(l => { const [, n, t] = /^pub (\w+):\s*(.+?),?$/.exec(l); return [n, rustType(t)]; });
+  }
+  for (const k of Object.keys(E)) delete E[k];
+  Object.assign(E, fromRs);
+}
 const idl = {
   address: b58(sha256('finding-draft-idl')),
   metadata: { name: 'finding', version: '0.0.0-draft', spec: '0.1.0', description: 'CONTRACT §8 draft events (verifier test fixture, not the program IDL)' },
