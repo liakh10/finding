@@ -220,6 +220,16 @@ pub struct SeatVoided {
     pub notary: Pubkey,
     pub fault_seq: u64,
 }
+/// A provisional finding re-tallied after a seat lost its vote (cherry pick, redraw, faulted notary)
+#[event]
+pub struct FindingRetallied {
+    pub case: Pubkey,
+    pub option: u8,
+    pub status: u8,
+    pub votes: [u32; 6],
+    pub answered: u8,
+    pub grade: u8,
+}
 #[event]
 pub struct SeatPaid {
     pub case: Pubkey,

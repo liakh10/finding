@@ -83,6 +83,9 @@ pub mod finding_consumer {
         let seeds: &[&[u8]] = &[BOUNTY_SEED, b.creator.as_ref(), &id_b, &[b.bump]];
         let signer = &[seeds];
         let a = &ctx.accounts;
+        // this example asks without a review window (review_slots 0: final at the tally); a bounty with a review window passes the
+        // bench's review bench as `review_bench`
+        require!(review_slots == 0, ConsumerError::BadOption);
         let callback = with_callback.then(|| CallbackSpec { program: crate::ID, accounts: vec![a.bounty.key()], writable: 0 });
         finding::cpi::ask(
             CpiContext::new_with_signer(
@@ -92,6 +95,7 @@ pub mod finding_consumer {
                     asker: a.bounty.to_account_info(),
                     config: a.config.to_account_info(),
                     bench: a.bench.to_account_info(),
+                    review_bench: None,
                     record: a.record.to_account_info(),
                     case: a.case.to_account_info(),
                     finding: a.finding.to_account_info(),

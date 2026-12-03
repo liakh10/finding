@@ -128,6 +128,7 @@ const courtFees = [2_000_000, 8_000_000, 8_000_000, 8_000_000, 2_000_000, 2_000_
 const fees = {
   params: P,
   case_paying: str(F.caseFees({ seat_fees: benchFees, court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: false, callback: false })),
+  case_court_bond: str(F.caseFees({ seat_fees: benchFees, court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: false, callback: false, court_seat_fees: courtFees })),
   case_holder_exempt_with_callback: str(F.caseFees({ seat_fees: benchFees, court_fee_bps: P.court_fee_bps, review_fund_share_bps: P.review_fund_share_bps, crank_fee: P.crank_fee, exempt: true, callback: true })),
   case_odd_rounding: str(F.caseFees({ seat_fees: [1_234_567, 7], court_fee_bps: 1000, review_fund_share_bps: 6000, crank_fee: 20000, exempt: false, callback: false })),
   review_deposit: str(F.reviewDeposit({ court_seat_fees: courtFees, case_seat_fees: 18_000_000, case_court_fee: 1_800_000, review_stake_min: P.review_stake_min, review_stake_mult_bps: P.review_stake_mult_bps, crank_fee: P.crank_fee })),

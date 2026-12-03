@@ -212,14 +212,17 @@ export function tally({ seats, standard, min_seats, n_options }) {
   const met = enough && !tie && (standard === STANDARD.balance ? 2 * topW > total : standard === STANDARD.clear ? 3 * topW >= 2 * total : topW === total);
   return { option: met ? top : NONE, standard_met: met, weights, seated, total, answered, lowest_grade: answered ? lowest : 255 };
 }
-/** FF-02: a case with a review window also escrows a finding bond = max(finding_bond_min, seat fees * finding_bond_bps); it comes back
+/** FF-02/FF-32: a case with a review window also escrows a finding bond = max(finding_bond_min, seat fees * finding_bond_bps, the Full
+    Court's seat fees); it comes back
     at close unless the finding is overturned, when it pays the reviewer (with at most this case's own Review Fund inflow). */
-export function caseFees({ seat_fees, court_fee_bps, review_fund_share_bps, crank_fee, exempt, callback, review_slots = 1, finding_bond_min = 10_000_000, finding_bond_bps = 10000 }) {
+export function caseFees({ seat_fees, court_fee_bps, review_fund_share_bps, crank_fee, exempt, callback, review_slots = 1, finding_bond_min = 10_000_000, finding_bond_bps = 10000, court_seat_fees = [] }) {
   const total = seat_fees.reduce((a, x) => a + BigInt(x), 0n);
   const court = exempt ? 0n : bps(total, court_fee_bps);
   const toFund = bps(court, review_fund_share_bps);
   const crankReserve = BigInt(crank_fee) * (callback ? 3n : 2n);
-  const bond = BigInt(review_slots) > 0n ? max(BigInt(finding_bond_min), bps(total, finding_bond_bps)) : 0n;
+  // FF-32: at least the Full Court's seat fees
+  const court_fees = court_seat_fees.reduce((a, x) => a + BigInt(x), 0n);
+  const bond = BigInt(review_slots) > 0n ? max(BigInt(finding_bond_min), bps(total, finding_bond_bps), court_fees) : 0n;
   return { seat_fees: total, court_fee: court, to_review_fund: toFund, to_treasury: court - toFund, crank_reserve: crankReserve, finding_bond: bond, escrow: total + crankReserve + bond, payer_pays: total + court + crankReserve + bond };
 }
 /** FF-02: what an overturn pays the reviewer beyond the stake (and the unused court fees, refunded from the review's own escrow):
@@ -257,6 +260,8 @@ export function cheatSlash({ bond, cheat_bps, cheat_cap, fee = 0, unclaimed = 0 
     with a different letter (bit5 upstream_error clear, its response bytes hash to its response commit and readAnswer reads a letter
     other than the counted one), or when it is streamed (bit0: a seat call is never streamed). No order between the two receipts. */
 export const cherryEvidence = ({ flags, letter, counted }) => (flags & 32) === 0 && ((flags & 1) === 1 || (letter !== undefined && letter !== null && letter !== counted));
+/** FF-30: a redraw (a second sealed answer that is not a slashable cherry pick) costs miss_bps of the bond, all to the Review Fund */
+export const redrawSlash = ({ bond, miss_bps }) => bps(bond, miss_bps);
 export const missSlash = ({ bond, miss_bps }) => bps(bond, miss_bps);
 /** an attested seat's fee split among the clerks whose reveals opened their commits, in commit order; the first takes the dust */
 export function attestedPay(fee, n) { if (!n) return []; const each = BigInt(fee) / BigInt(n); return [BigInt(fee) - each * BigInt(n - 1), ...Array(n - 1).fill(each)]; }

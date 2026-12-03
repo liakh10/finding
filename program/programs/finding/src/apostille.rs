@@ -12,6 +12,8 @@ use crate::state::*;
 /// sha256("global:verify")[..8], as the vendored IDL lists it
 pub const VERIFY_DISC: [u8; 8] = [133, 161, 141, 48, 120, 198, 88, 150];
 pub const FLAG_STREAMED: u16 = 1;
+/// the VerifyResult layout this program decodes (Apostille CONTRACT §2 at the vendored commit)
+pub const VERIFY_VERSION: u8 = 1;
 /// Apostille's `Notary` account: discriminator, status at 43 (3 = faulted), fault_seq u64 at 305 (vendored IDL layout)
 pub const NOTARY_DISC: [u8; 8] = [111, 38, 1, 164, 168, 121, 0, 25];
 pub const NOTARY_FAULTED: u8 = 3;
@@ -136,5 +138,7 @@ pub fn verify<'info>(
     invoke(&ix, &infos)?;
     let (pid, ret) = get_return_data().ok_or(E::NoReturn)?;
     require_keys_eq!(pid, *expected, E::NoReturn);
+    // FF-31: only the VerifyResult version this program was built against; any other version is refused, and every byte must parse
+    require!(ret.first() == Some(&VERIFY_VERSION), E::NoReturn);
     VerifyResult::try_from_slice(&ret).map_err(|_| error!(E::NoReturn))
 }

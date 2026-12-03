@@ -147,6 +147,32 @@ export type Finding = {
           }
         },
         {
+          "name": "reviewBench",
+          "docs": [
+            "the bench's review bench (required with a review window: the finding bond covers its seat fees, FF-32)"
+          ],
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "reviewBench.id",
+                "account": "bench"
+              }
+            ]
+          }
+        },
+        {
           "name": "record",
           "writable": true
         },
@@ -4409,6 +4435,19 @@ export type Finding = {
       ]
     },
     {
+      "name": "findingRetallied",
+      "discriminator": [
+        132,
+        152,
+        111,
+        212,
+        197,
+        125,
+        34,
+        56
+      ]
+    },
+    {
       "name": "paramsSet",
       "discriminator": [
         57,
@@ -6235,6 +6274,46 @@ export type Finding = {
           },
           {
             "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "findingRetallied",
+      "docs": [
+        "A provisional finding re-tallied after a seat lost its vote (cherry pick, redraw, faulted notary)"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "option",
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "votes",
+            "type": {
+              "array": [
+                "u32",
+                6
+              ]
+            }
+          },
+          {
+            "name": "answered",
+            "type": "u8"
+          },
+          {
+            "name": "grade",
             "type": "u8"
           }
         ]

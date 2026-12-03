@@ -863,6 +863,16 @@
    "escrow": "36040000",
    "payer_pays": "37840000"
   },
+  "case_court_bond": {
+   "seat_fees": "18000000",
+   "court_fee": "1800000",
+   "to_review_fund": "1080000",
+   "to_treasury": "720000",
+   "crank_reserve": "40000",
+   "finding_bond": "38000000",
+   "escrow": "56040000",
+   "payer_pays": "57840000"
+  },
   "case_holder_exempt_with_callback": {
    "seat_fees": "18000000",
    "court_fee": "0",

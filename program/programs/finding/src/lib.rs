@@ -532,7 +532,15 @@ pub mod finding {
         let to_fund = mul_bps(court_fee, p.review_fund_share_bps as u64);
         let to_treasury = court_fee - to_fund;
         let crank_reserve = p.crank_fee * if callback.is_some() { 3 } else { 2 };
-        let finding_bond = if review_slots > 0 { p.finding_bond_min.max(mul_bps(seat_fees, p.finding_bond_bps as u64)) } else { 0 };
+        // FF-32: the finding bond covers at least the Full Court's seat fees, so an honest overturn is paid back in full
+        let court_fees: u64 = if review_slots > 0 {
+            let rb = ctx.accounts.review_bench.as_ref().ok_or(E::NoReviewBench)?;
+            require!(rb.id == b.review_bench, E::NoReviewBench);
+            rb.seats.iter().map(|s| s.fee).sum()
+        } else {
+            0
+        };
+        let finding_bond = if review_slots > 0 { p.finding_bond_min.max(mul_bps(seat_fees, p.finding_bond_bps as u64)).max(court_fees) } else { 0 };
         let escrow = seat_fees + crank_reserve + finding_bond;
         let payer = ctx.accounts.payer.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
@@ -1374,23 +1382,27 @@ pub mod finding {
         ext::shift(&clerk_info, &ctx.accounts.payer.to_account_info(), refund)?;
         k.unclaimed -= from_unclaimed;
         k.bond -= from_bond;
-        let slash = if slashable { mul_bps(k.bond, p.cheat_bps as u64) } else { 0 };
-        // FF-26: the prover takes at most half the slash (a clerk proving its own spare draw still loses half)
-        let to_prover = (slash / 2).min(p.cheat_cap);
+        // FF-30: a redraw costs miss_bps of the bond (all to the Review Fund); a cherry pick cheat_bps, the prover taking at most half
+        // (FF-26: a clerk proving its own spare draw still loses half)
+        let slash = if slashable { mul_bps(k.bond, p.cheat_bps as u64) } else { mul_bps(k.bond, p.miss_bps as u64) };
+        let to_prover = if slashable { (slash / 2).min(p.cheat_cap) } else { 0 };
         let to_fund = slash - to_prover;
         ext::shift(&clerk_info, &ctx.accounts.prover.to_account_info(), to_prover)?;
         ext::shift(&clerk_info, &ctx.accounts.review_fund.to_account_info(), to_fund)?;
         k.bond -= slash;
         if slashable {
             k.cheats += 1;
+        } else {
+            k.misses += 1;
         }
         ctx.accounts.review_fund.inflow += to_fund;
-        // a provisional finding is re-tallied
+        // a provisional finding is re-tallied, never while a review is pending (FF-30: the court compares with the finding as asked)
         if !court(seat) && ctx.accounts.case.status == C_TALLIED {
             let f = &mut ctx.accounts.finding;
-            if !f.is_final(slot) && f.status != F_OVERTURNED {
+            if !f.is_final(slot) && f.status != F_OVERTURNED && !f.review_pending {
                 let t2 = write_tally(&ctx.accounts.case, f);
                 f.status = if t2.met { F_PROVISIONAL } else { F_NO_FINDING };
+                emit!(FindingRetallied { case: case_key, option: f.option, status: f.status, votes: f.votes, answered: f.answered, grade: f.grade });
             }
         }
         let cn = &mut ctx.accounts.config.counters;
@@ -1442,9 +1454,10 @@ pub mod finding {
         }
         if !court(seat) && ctx.accounts.case.status == C_TALLIED {
             let f = &mut ctx.accounts.finding;
-            if f.status != F_OVERTURNED {
+            if f.status != F_OVERTURNED && !f.review_pending {
                 let t2 = write_tally(&ctx.accounts.case, f);
                 f.status = if t2.met { F_PROVISIONAL } else { F_NO_FINDING };
+                emit!(FindingRetallied { case: f.case, option: f.option, status: f.status, votes: f.votes, answered: f.answered, grade: f.grade });
             }
         }
         ctx.accounts.config.counters.seats_void += 1;
@@ -1899,6 +1912,9 @@ pub struct Ask<'info> {
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [BENCH_SEED, &bench_id.to_le_bytes()], bump = bench.bump)]
     pub bench: Box<Account<'info, Bench>>,
+    /// the bench's review bench (required with a review window: the finding bond covers its seat fees, FF-32)
+    #[account(seeds = [BENCH_SEED, &review_bench.id.to_le_bytes()], bump = review_bench.bump)]
+    pub review_bench: Option<Box<Account<'info, Bench>>>,
     /// CHECK: the Record (checked by hand)
     #[account(mut)]
     pub record: UncheckedAccount<'info>,

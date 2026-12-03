@@ -21,7 +21,7 @@ try {
   for (let o = 0; o < raw.length; o += 900) await send([await m.writeRecord(new BN(nonce), o, raw.subarray(o, o + 900)).accountsPartial({ asker: kp.publicKey, record: K.record(kp.publicKey, nonce) }).instruction()], 'write');
   const b = await fof.fetch('bench', K.bench(bench));
   const review = b && b.reviewBench !== 0xffff ? Number(arg('review', '300')) : 0;
-  await send([await m.ask(new BN(nonce), bench, 0, new BN(Number(cfg.params.minAnswerSlots)), new BN(review), null).accountsPartial({ payer: kp.publicKey, asker: kp.publicKey, config: K.config, bench: K.bench(bench), record: K.record(kp.publicKey, nonce), case: caseKey, finding: K.finding(caseKey), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: null, slotHashes: K.slotHashes }).instruction()], 'ask');
+  await send([await m.ask(new BN(nonce), bench, 0, new BN(Number(cfg.params.minAnswerSlots)), new BN(review), null).accountsPartial({ payer: kp.publicKey, asker: kp.publicKey, config: K.config, bench: K.bench(bench), reviewBench: review ? K.bench(b.reviewBench) : null, record: K.record(kp.publicKey, nonce), case: caseKey, finding: K.finding(caseKey), reviewFund: K.reviewFund, treasury: K.treasury, holderToken: null, slotHashes: K.slotHashes }).instruction()], 'ask');
   const c = await fof.fetch('case', caseKey);
   out({ case: caseKey.toBase58(), record: K.record(kp.publicKey, nonce).toBase58(), bench, answer_end_slot: Number(c.answerEndSlot) });
 } catch (e) { out({ error: String(e.message || e).slice(0, 300) }); }
