@@ -737,10 +737,25 @@ section('release_seat (R3-04: no receipt needed) and prove_released (R3-01: a dr
   const c0 = byKey.get(s0.drawn[0].toBase58());
   const secret0 = H('secret ' + ck.toBase58() + 0 + c0.publicKey.toBase58());
   await send(c0, [await m.takeSeat(0, [...F.saltHash(F.salt(DOMAIN, PID, ck, 0, c0.publicKey, secret0))]).accountsPartial({ key: c0.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(c0.publicKey), take: K.take(ck, 0, c0.publicKey) }).instruction()], 'take 0');
+  // its call sealed a 200 the answer check cannot read ("I would say A.")
+  const ux = (await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => c0, resp: () => Buffer.from(jcs({ v: 1, status: 200, body: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'I would say A.' }], stop_reason: 'end_turn', stop_sequence: null } })) }))[0];
+  // and a stream the client cut (bit0) under the same commit: a stream never counts as a post, so it is no free release either (R3-01)
+  const us = (await answerSeats(ck, [0], ['A'], { noPost: true, skipTake: true, clerk: () => c0, flags: A.FLAGS.salted | A.FLAGS.streamed, resp: () => Buffer.from('event: message_start') }))[0];
   const b0 = (await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString();
   await send(c0, [await relIx({ clerk: c0, secret: secret0 }, 0)], 'release 0');
   const t0 = await fof.fetch('take', K.take(ck, 0, c0.publicKey));
-  ok(t0.released && Buffer.from(t0.salt).equals(F.salt(DOMAIN, PID, ck, 0, c0.publicKey, secret0)) && (await fof.fetch('case', ck)).seats[0].taker.equals(PublicKey.default) && (await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString() === b0, 'release_seat: no receipt needed (a notary that refused): the salt revealed, the seat free, the bond untouched (R3-04)');
+  ok(t0.released && Buffer.from(t0.salt).equals(F.salt(DOMAIN, PID, ck, 0, c0.publicKey, secret0)) && (await fof.fetch('case', ck)).seats[0].taker.equals(PublicKey.default) && (await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString() === b0, 'release_seat: no receipt needed: the salt revealed, the seat free, the bond untouched (R2-02/R3-04)');
+  {
+    const p0 = await fresh(3);
+    await writeBuffer(ck, 0, p0, fof.payload(ux.receipt, ux.proof, ux.resp));
+    await refused(send(p0, [heapFrame, await m.proveReleased(0).accountsPartial({ prover: p0.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: ux.s.template, take: K.take(ck, 0, c0.publicKey), clerk: K.clerk(c0.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 0, p0.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(ux.notary.kp.publicKey), batchLog: ux.notary.log, epoch: null }).instruction()], 'unreadable'), 'NotACherryPick', 'prove_released: an unreadable sealed 200 proves nothing (a fair reason to release)');
+    const p1 = await fresh(3);
+    const prIx0 = async () => m.proveReleased(0).accountsPartial({ prover: p1.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: us.s.template, take: K.take(ck, 0, c0.publicKey), clerk: K.clerk(c0.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 0, p1.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(us.notary.kp.publicKey), batchLog: us.notary.log, epoch: null }).instruction();
+    await writeBuffer(ck, 0, p1, fof.payload(us.receipt, us.proof, us.resp));
+    await send(p1, [heapFrame, await prIx0()], 'prove streamed');
+    const k = await fof.fetch('clerk', K.clerk(c0.publicKey));
+    ok(BigInt(b0) - BigInt(k.bond.toString()) === BigInt(b0) * 5000n / 10000n, 'prove_released: a streamed receipt from before the release proves the seat was answered (R3-01): cheat_bps of the bond');
+  }
   // seat 1: the clerk got a readable sealed "B", released to throw it away: anyone proves the dropped answer
   const xs = await answerSeats(ck, [1], ['B'], { noPost: true });
   const x = xs[0];
@@ -749,14 +764,14 @@ section('release_seat (R3-04: no receipt needed) and prove_released (R3-01: a dr
   await postAnswer(ck, x, { refuse: 'WrongAccount', refuseName: 'post: a released Take can no longer post' });
   await send(x.clerk, [await m.closeAnswer(1).accountsPartial({ owner: x.clerk.publicKey, config: K.config, case: ck, buffer: K.answer(ck, 1, x.clerk.publicKey) }).instruction()], 'close');
   const prover = await fresh(3);
-  await writeBuffer(ck, 1, prover, fof.payload(x.receipt, x.proof));
+  await writeBuffer(ck, 1, prover, fof.payload(x.receipt, x.proof, x.resp));
   const prIx = async () => m.proveReleased(1).accountsPartial({ prover: prover.publicKey, config: K.config, case: ck, review: null, record: (await fof.fetch('case', ck)).record, template: x.s.template, take: K.take(ck, 1, x.clerk.publicKey), clerk: K.clerk(x.clerk.publicKey), reviewFund: K.reviewFund, buffer: K.answer(ck, 1, prover.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(x.notary.kp.publicKey), batchLog: x.notary.log, epoch: null }).instruction();
   const pb = await lam(prover.publicKey), fb = await lam(K.reviewFund);
   await send(prover, [heapFrame, await prIx()], 'prove released');
   const k1 = await fof.fetch('clerk', K.clerk(x.clerk.publicKey));
   const slash = BigInt(k0.bond.toString()) * 5000n / 10000n, half = slash / 2n;
   ok(k1.cheats === k0.cheats + 1 && BigInt(k0.bond.toString()) - BigInt(k1.bond.toString()) === slash && (await lam(K.reviewFund)) - fb === slash - half, `prove_released: a sealed non-error answer from before the release proves the dropped answer: cheat_bps (${slash}) slashed, half to the prover (R3-01)`);
-  await writeBuffer(ck, 1, prover, fof.payload(x.receipt, x.proof));
+  await writeBuffer(ck, 1, prover, fof.payload(x.receipt, x.proof, x.resp));
   await refused(send(prover, [heapFrame, await prIx()], 'twice'), 'NotACherryPick', 'prove_released: once per Take');
   // seat 0's release: nothing sealed under it, nothing to prove (a receipt under another commit is refused)
 }

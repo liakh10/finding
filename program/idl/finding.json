@@ -2574,8 +2574,9 @@
     {
       "name": "prove_released",
       "docs": [
-        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt) with no upstream error,",
-        "started before the release, from a notary of at least the seat's grade floor, not faulted, is an answer the clerk dropped. The",
+        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started before the release,",
+        "from a notary of at least the seat's grade floor, not faulted, that the answer check reads (its bytes in the prover's buffer), or",
+        "any streamed one, is an answer the clerk dropped. The",
         "clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more."
       ],
       "discriminator": [

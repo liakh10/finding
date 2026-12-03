@@ -1183,8 +1183,9 @@ pub mod finding {
         Ok(())
     }
 
-    /// R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt) with no upstream error,
-    /// started before the release, from a notary of at least the seat's grade floor, not faulted, is an answer the clerk dropped. The
+    /// R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started before the release,
+    /// from a notary of at least the seat's grade floor, not faulted, that the answer check reads (its bytes in the prover's buffer), or
+    /// any streamed one, is an answer the clerk dropped. The
     /// clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more.
     pub fn prove_released<'info>(ctx: Context<'info, ProveReleased<'info>>, seat: u8) -> Result<()> {
         let p = ctx.accounts.config.params;
@@ -1212,8 +1213,16 @@ pub mod finding {
             let prompt = &rd[REC_HEAD + raw_len..REC_HEAD + raw_len + prompt_len];
             require!(sha256(&[TAG_REQ, &take.salt, t.prefix(), prompt, t.suffix()]) == vr.request_commit, E::NotACherryPick);
             require!(vr.provider_id == t.provider && vr.endpoint_id == t.endpoint && vr.model_requested_hash == sha256(&[&t.model]), E::NotACherryPick);
-            require!(vr.flags & apostille::FLAG_UPSTREAM_ERROR == 0 && !vr.notary_faulted && vr.grade >= min_grade, E::NotACherryPick);
+            require!(!vr.notary_faulted && vr.grade >= min_grade, E::NotACherryPick);
             require!(vr.after_slot < take.released_slot, E::NotACherryPick);
+            // only an answer the program can read proves a dropped answer (an unreadable sealed 200 is a fair reason to release);
+            // a streamed call proves by itself (a seat call is never streamed: a stream cut after the letter is no way out)
+            let streamed = vr.flags & apostille::FLAG_STREAMED != 0;
+            let n_options = ctx.accounts.case.n_options;
+            let readable = vr.flags & apostille::FLAG_UPSTREAM_ERROR == 0
+                && sha256(&[TAG_RESP, &take.salt, pl.resp]) == vr.response_commit
+                && read_answer(pl.resp, &t.locator, &t.stop_ok, &t.close, n_options).is_ok();
+            require!(streamed || readable, E::NotACherryPick);
             vr
         };
         let k = &mut ctx.accounts.clerk;
