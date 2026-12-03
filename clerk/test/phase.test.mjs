@@ -148,5 +148,7 @@ test('the daemon: the attested bond is checked before any model call; the daily 
   const roll = await readRoll(fc, 1);
   assert.equal(roll.total, 3); assert.ok((await roll.at(2)).equals(keys[2]));
   assert.equal((await readRoll(fc, 3)).exists, false);
+  rpc.store.set(fc.rollPda(1, 0).toBase58(), H.rollPage(1, keys, [0, 777, 0]));
+  assert.deepEqual(await (await readRoll(fc, 1)).live(), [keys[0].toBase58(), keys[2].toBase58()], 'an entry that left is not live');
   await rpc.close();
 });

@@ -22,11 +22,12 @@ export function zero(t) {
 }
 export const seat = (o = {}) => ({ ...zero('Seat'), provider: 1, fee: 2_000_000n, needed: 2, reveals: new Uint8Array([255, 255, 255]), option: 255, ...o });
 export const account = (name, v) => Buffer.concat([Buffer.from(idl.accounts.find(a => a.name === name).discriminator), Buffer.from(coder.encode({ defined: { name } }, v))]);
-export function rollPage(provider, keys) {
-  const b = Buffer.alloc(8 + 32 + 32 * 256); // keys at 32 (changed_slot u64 @24)
+export function rollPage(provider, keys, left = []) {
+  const b = Buffer.alloc(8 + 32 + 40 * 240); // keys at 32 (changed_slot u64 @24), joined, left (b49fb6d: 240 entries a page)
   Buffer.from(idl.accounts.find(a => a.name === 'RollPage').discriminator).copy(b, 0);
   b.writeUInt16LE(provider, 8); b.writeUInt32LE(keys.length, 12); b.writeUInt32LE(keys.length, 16);
   keys.forEach((k, i) => new web3.PublicKey(k).toBuffer().copy(b, 32 + 32 * i));
+  left.forEach((slot, i) => b.writeUInt32LE(slot, 32 + 36 * 240 + 4 * i));
   return b;
 }
 /** a Record v2 account: {asker, caseKey, raw (Record bytes v1), escapedPrompt, hash, state = 1, prep = 2} */

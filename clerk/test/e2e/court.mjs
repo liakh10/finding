@@ -9,7 +9,7 @@ import { loadTemplate } from '../../lib/templates.mjs';
 import { recordBytes, promptBytes, b58decode } from '../../lib/case.mjs';
 import { jsonEscape } from '../../lib/template.mjs';
 import { IdlCoder } from '../../lib/idl.mjs';
-import { ROLL_KEYS_AT } from '../../lib/draw.mjs';
+import { ROLL_PAGE, readRoll } from '../../lib/draw.mjs';
 
 const { Connection, Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -136,7 +136,7 @@ export class Court {
     const fc = this.fc;
     const k = await fc.readClerk(kp.publicKey);
     if (!k || k.roll_pos[provider] === 0xffffffff) return null;
-    const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, Math.floor(k.roll_pos[provider] / 256))].map(String))].map(x => ({ pubkey: new PublicKey(x), isSigner: false, isWritable: true }));
+    const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, Math.floor(k.roll_pos[provider] / ROLL_PAGE))].map(String))].map(x => ({ pubkey: new PublicKey(x), isSigner: false, isWritable: true }));
     const ixn = this.ix('set_cap', { provider, on: false }, { key: kp.publicKey, config: fc.config, clerk: fc.clerkPda(kp.publicKey) });
     ixn.keys.push(...keys);
     try { return await this.send([ixn], [kp]); } catch (e) {
@@ -146,14 +146,8 @@ export class Court {
       return this.send([px], [this.admin]);
     }
   }
-  /** the keys on a provider's roll (page 0) */
-  async roll(provider = 1) {
-    const a = await this.fc.info(this.fc.rollPda(provider, 0));
-    if (!a) return [];
-    const d = Buffer.from(a.data), total = d.readUInt32LE(16);
-    // append-only (FF-36): a left clerk is a tombstone (the zero key); only live entries are listed
-    return Array.from({ length: Math.min(total, 256) }, (_, i) => new PublicKey(d.subarray(ROLL_KEYS_AT + 32 * i, ROLL_KEYS_AT + 32 * (i + 1))).toBase58()).filter(k => k !== PublicKey.default.toBase58());
-  }
+  /** the keys still on a provider's roll (append-only: an entry whose clerk left keeps its key and has a left slot) */
+  async roll(provider = 1) { return (await readRoll(this.fc, provider)).live(); }
   /** anyone sends a tallied, still provisional finding to the Full Court (deposit = the court's seat fees + the stake + two cranks) */
   async requestReview(caseKey, reviewer) {
     const fc = this.fc, c = await fc.readCase(caseKey);

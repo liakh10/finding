@@ -114,7 +114,8 @@ try {
       record: 'Contract: delivery due by the end of day 10.\nCarrier log: delivered on day 8, signed by the receiving clerk.', answerSlots: 4000n });
     const c = await until('S3 assign by the crank', async () => { const c = await fc.readCase(x.case); return c && c.assigned_slot ? c : null; });
     pair = c.seats[0].drawn.slice(0, 2).map(String);
-    if (pair.includes(attS.publicKey.toBase58())) s3 = x;
+    // the pair must be the scripted clerk and one honest daemon (a draw on the left clerk's tombstone names nobody: ask again)
+    if (pair.includes(attS.publicKey.toBase58()) && [att1, att3].some(d => pair.includes(d.me.toBase58()))) s3 = x;
   }
   assert.ok(s3, 'a case whose attested pair holds the scripted clerk');
   const key3 = s3.case.toBase58();

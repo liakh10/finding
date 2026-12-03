@@ -60,7 +60,7 @@ export async function claim(cl) {
   return cl.fc.send([cl.fc.ix('claim_clerk', {}, { ...common(cl, PublicKey.default), owner: new PublicKey(c.owner) })], [cl.o.signer]);
 }
 /** register_clerk(owner, bond, region; the owner co-signs, A2-17), then set_cap(provider, on) per provider. Remaining accounts (FF-36):
- *  roll page 0 and the page the entry is appended to (total / 256), both writable. */
+ *  roll page 0 and the page the entry is appended to (total / ROLL_PAGE), both writable. */
 export async function register(cl, { bond, providers, owner = cl.me, ownerSigner = null, region = 0 }) {
   const fc = cl.fc, sigs = [];
   const ownerKey = new PublicKey(owner);

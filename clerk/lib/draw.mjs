@@ -3,8 +3,9 @@
 // reads the stored designation. `designation` is the pure rule the daemon applies; the roll helpers read a provider's roll by address.
 import web3 from '@solana/web3.js';
 
-// RollPage (FF-36): append-only; a leave writes a zero key (a tombstone) and nothing moves; joined[256] (u32 slot) after the keys
-export const ROLL_PAGE = 256, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32, ROLL_JOINED_AT = 32 + 32 * 256;
+// RollPage (FF-36, b49fb6d): append-only, 240 entries a page: keys 240×32 @32, joined 240×u32 (the slot each entry joined), left 240×u32
+// (the slot its clerk left; 0 = still there). Nothing moves; a draw skips entries that left before its seed slot.
+export const ROLL_PAGE = 240, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32, ROLL_JOINED_AT = 32 + 32 * 240, ROLL_LEFT_AT = 32 + 36 * 240;
 export const S_OPEN = 0, S_COMMITTING = 5, MODE_SEALED_OR_ATTESTED = 1, MODE_ATTESTED = 2;
 /** take_seat is refused this close to the end of the window (program floors::LATE_TAKE, 1,100 at launch since 6daea6d) */
 export const LATE_TAKE = 1100;
@@ -49,5 +50,12 @@ export async function readRoll(fc, provider) {
       const o = ROLL_KEYS_AT + 32 * (i % ROLL_PAGE);
       return new web3.PublicKey(Buffer.from(acc.data).subarray(o, o + 32));
     },
+    /** the slot the entry's clerk left (0: still on the roll) */
+    async left(i) {
+      const acc = await page(Math.floor(i / ROLL_PAGE));
+      return acc ? Buffer.from(acc.data).readUInt32LE(ROLL_LEFT_AT + 4 * (i % ROLL_PAGE)) : 0;
+    },
+    /** the keys still on the roll */
+    async live() { const out = []; for (let i = 0; i < total; i++) if (!(await this.left(i))) out.push((await this.at(i)).toBase58()); return out; },
   };
 }
