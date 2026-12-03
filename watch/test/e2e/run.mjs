@@ -154,11 +154,13 @@ const DOCKET = [
 const cases = [];
 
 /** prepare_record until the Record is prepared (FZ-16, Record v2 prep byte @82 == 2); anyone may send it */
-async function prepare(record, nonce) {
+async function prepare(record, nonce, viaConsumer = null) {
   for (let k = 0; k < 64; k++) {
     const a = await fc.info(record);
     if (Buffer.from(a.data.subarray(0, 8)).toString('latin1') !== 'FOFREC02' || a.data[82] === 2) return;
-    await send([ix('prepare_record', { nonce, max_bytes: 4096 }, { record })], [cranker], { cu: 1_400_000 });
+    // the asker signs (FF-34); a consumer's bounty PDA is the asker, so its own `prepare` CPIs for it
+    const i = viaConsumer ? viaConsumer.cix('prepare', { max_bytes: 4096 }, viaConsumer.base) : ix('prepare_record', { nonce, max_bytes: 4096 }, { asker: asker.publicKey, record });
+    await send([i], [asker], { cu: 1_400_000 });
   }
   throw new Error('prepare_record did not finish');
 }
@@ -191,7 +193,7 @@ async function askCase(i, { benchId = 1, viaConsumer = false } = {}) {
     const base = { creator: asker.publicKey, bounty, config, record, finding_program: fc.program, system_program: SystemProgram.programId };
     await send([cix('open_bounty', { id, hunter: hunter.publicKey, pay_option: 0, lamports: 10_000_000n, raw_len: raw.length, prompt_len: plen }, base)], [asker]);
     for (const ch of chunks(raw, 800)) await send([cix('write', { offset: ch.offset, bytes: ch.bytes }, base)], [asker]);
-    await prepare(record, id);
+    await prepare(record, id, { cix, base });
     await send([cix('ask', { bench_id: benchId, standard, answer_slots: answerSlots, review_slots: 0n, with_callback: false }, { ...base, bench: fc.benchPda(benchId), case: caseKey, finding: fc.findingPda(caseKey), review_fund: reviewFund, treasury, slot_hashes: SYSVAR_SLOT_HASHES })], [asker], { cu: 1_400_000 });
     cases.push({ consumer: { bounty, cix, base } });
   }
