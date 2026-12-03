@@ -43,6 +43,11 @@ const cfgFile = path.resolve(home(flag('config', path.join(SITE, 'config.js'))))
 const coinFile = path.join(path.dirname(cfgFile), 'coin.json');
 const KEYS = home(flag('keys-dir', '~/.config/finding'));
 const PLAN = JSON.parse(fs.readFileSync(path.join(here, 'launch', 'benches.json'), 'utf8'));
+// the plan checked before anything is spent (the program would refuse it half-way)
+for (const b of PLAN.benches) {
+  const bad = Buffer.byteLength(b.name) > 32 ? 'name over 32 bytes' : b.seats.length > 9 || b.seats.length !== b.fees.length ? 'seats' : b.seats.some(x => !PLAN.templates.includes(x)) ? 'a seat outside the templates list' : b.min_seats < 1 || b.min_seats > b.seats.length ? 'min_seats' : null;
+  if (bad) { console.log(`\n  launch/benches.json: bench ${b.id} "${b.name}": ${bad}. Fix it first; nothing was sent.\n`); process.exit(1); }
+}
 const readCfg = () => fs.readFileSync(cfgFile, 'utf8');
 const fieldRe = k => new RegExp(`(\\b${k}\\s*[:=]\\s*")([^"]*)(")`);
 const field = k => (fieldRe(k).exec(readCfg()) || [])[2] || '';

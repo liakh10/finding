@@ -28,7 +28,7 @@ const conn = new Connection(RPC, 'confirmed');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const prog = path.join(here, '..'), site = path.join(prog, '..'), run = path.join(here, '.run');
 let pass = 0, total = 0;
-const ok = (cond, name, extra = '') => { total++; if (cond) { pass++; console.log('  ok   ' + name); } else console.log('  FAIL ' + name + (extra ? '  ' + String(extra).slice(0, 1500) : '')); };
+const ok = (cond, name, extra = '') => { total++; if (cond) { pass++; console.log('  ok   ' + name); } else console.log('  FAIL ' + name + (extra ? '  ' + String(extra).slice(-2500) : '')); };
 const lam = async a => BigInt(await conn.getBalance(new PublicKey(a), 'confirmed'));
 const airdrop = async (k, s) => conn.confirmTransaction(await conn.requestAirdrop(k, s * SOL), 'confirmed');
 const node = (file, args) => new Promise(res => {

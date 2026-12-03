@@ -5,7 +5,7 @@
     { "id": 9, "name": "Full Court", "seats": ["anthropic-messages-claude-haiku-5-5", "openai-chat-gpt-6-luna", "google-generate-gemini-3-8-flash", "xai-chat-grok-4-3", "openrouter-chat-qwen3-max", "anthropic-chat-claude-haiku-5-5", "openai-responses-gpt-6-luna"], "fees": [2000000, 8000000, 8000000, 8000000, 2000000, 2000000, 8000000], "min_grade": 0, "mode": 0, "min_seats": 6, "witnessed": false, "review": 65535 },
     { "id": 1, "name": "Bench of Three", "seats": ["anthropic-messages-claude-haiku-5-5", "openai-chat-gpt-6-luna", "google-generate-gemini-3-8-flash"], "fees": [2000000, 8000000, 8000000], "min_grade": 0, "mode": 0, "min_seats": 2, "witnessed": false, "review": 9 },
     { "id": 2, "name": "Bench of Five", "seats": ["anthropic-messages-claude-haiku-5-5", "openai-chat-gpt-6-luna", "google-generate-gemini-3-8-flash", "xai-chat-grok-4-3", "openrouter-chat-qwen3-max"], "fees": [2000000, 8000000, 8000000, 8000000, 2000000], "min_grade": 0, "mode": 0, "min_seats": 4, "witnessed": false, "review": 9 },
-    { "id": 3, "name": "Bench of Three, attested fallback", "seats": ["anthropic-messages-claude-haiku-5-5", "openai-chat-gpt-6-luna", "google-generate-gemini-3-8-flash"], "fees": [2000000, 8000000, 8000000], "min_grade": 0, "mode": 1, "min_seats": 2, "witnessed": false, "review": 9 }
+    { "id": 3, "name": "Bench of Three, attested", "seats": ["anthropic-messages-claude-haiku-5-5", "openai-chat-gpt-6-luna", "google-generate-gemini-3-8-flash"], "fees": [2000000, 8000000, 8000000], "min_grade": 0, "mode": 1, "min_seats": 2, "witnessed": false, "review": 9 }
   ],
   "house_clerk": { "providers": [1], "bond_sol": 0.1, "float_sol": 0.05 }
 }

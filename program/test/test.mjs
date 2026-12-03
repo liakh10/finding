@@ -538,24 +538,6 @@ section('cherry pick');
   await refused(send(early.clerk, [await m.takeSeat(1, [...H('x')]).accountsPartial({ key: early.clerk.publicKey, config: K.config, case: ck, review: null, clerk: K.clerk(early.clerk.publicKey), take: K.take(ck, 1, early.clerk.publicKey) }).remainingAccounts([pages[1]]).instruction()], 'banned'), 'ClerkState', 'a proven cheat answers no more seats');
 }
 
-section('redraw (Grade B evidence)');
-{
-  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 1, { review: 400 })], 'ask'); const ck = K.case(asker.publicKey, n);
-  await waitSlots(3); await assignNow(ck);
-  const c = await fof.fetch('case', ck);
-  const early = (await answerSeats(ck, [0], ['B'], { noPost: true }))[0];
-  const later = await answerSeats(ck, [0], ['A'], { skipTake: true, clerk: () => early.clerk, noPost: true });
-  await postAnswer(ck, later[0]);
-  const prover = await fresh(5);
-  const k0 = await fof.fetch('clerk', K.clerk(early.clerk.publicKey));
-  await writeBuffer(ck, 0, prover, fof.payload(early.receipt, early.proof));
-  const ab = await lam(asker.publicKey);
-  await send(prover, [heapFrame, await m.proveCherryPick(0).accountsPartial({ prover: prover.publicKey, config: K.config, case: ck, review: null, finding: K.finding(ck), template: c.seats[0].template, clerk: K.clerk(early.clerk.publicKey), payer: asker.publicKey, reviewFund: K.reviewFund, buffer: K.answer(ck, 0, prover.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(notaries.B.kp.publicKey), batchLog: notaries.B.log, epoch: null }).instruction()], 'redraw');
-  const k1 = await fof.fetch('clerk', K.clerk(early.clerk.publicKey));
-  const miss = F.redrawSlash({ bond: BigInt(k0.bond.toString()), miss_bps: 1000 });
-  ok((await fof.fetch('case', ck)).seats[0].status === 4 && k1.cheats === 0 && k1.misses === k0.misses + 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - miss && (await lam(asker.publicKey)) - ab === BigInt(FEES[0]), `a Grade B second answer (no bytes) is a redraw: the vote void, the fee back to the payer, ${miss} (miss_bps) of the bond to the Review Fund, no cheat (FF-24, FF-30)`);
-}
-
 section('prune');
 {
   // a proven cheat leaves every roll by anyone's prune; clerks whose bond fell under the attested bond leave by themselves
@@ -581,6 +563,24 @@ section('prune');
   const all = [...await rollKeys(1), ...await rollKeys(2), ...await rollKeys(3)];
   const states = await Promise.all(all.map(k => fof.fetch('clerk', K.clerk(k))));
   ok(pruned > 0 && states.every(x => x.cheats === 0 && BigInt(x.bond.toString()) >= BigInt(SOL / 2)), `prune_clerk: the proven cheat left every roll (${pruned} rolls), by anyone; low-bond clerks left by set_cap off`);
+}
+
+section('redraw (Grade B evidence)');
+{
+  const n = ++nonce; await writeRecord(asker, n); await send(asker, [await askIx(asker, n, 1, { review: 400 })], 'ask'); const ck = K.case(asker.publicKey, n);
+  await waitSlots(3); await assignNow(ck);
+  const c = await fof.fetch('case', ck);
+  const early = (await answerSeats(ck, [0], ['B'], { noPost: true }))[0];
+  const later = await answerSeats(ck, [0], ['A'], { skipTake: true, clerk: () => early.clerk, noPost: true });
+  await postAnswer(ck, later[0]);
+  const prover = await fresh(5);
+  const k0 = await fof.fetch('clerk', K.clerk(early.clerk.publicKey));
+  await writeBuffer(ck, 0, prover, fof.payload(early.receipt, early.proof));
+  const ab = await lam(asker.publicKey);
+  await send(prover, [heapFrame, await m.proveCherryPick(0).accountsPartial({ prover: prover.publicKey, config: K.config, case: ck, review: null, finding: K.finding(ck), template: c.seats[0].template, clerk: K.clerk(early.clerk.publicKey), payer: asker.publicKey, reviewFund: K.reviewFund, buffer: K.answer(ck, 0, prover.publicKey), apostilleProgram: ap.PID, apostilleConfig: AK.config, notary: AK.notary(notaries.B.kp.publicKey), batchLog: notaries.B.log, epoch: null }).instruction()], 'redraw');
+  const k1 = await fof.fetch('clerk', K.clerk(early.clerk.publicKey));
+  const miss = F.redrawSlash({ bond: BigInt(k0.bond.toString()), miss_bps: 1000 });
+  ok((await fof.fetch('case', ck)).seats[0].status === 4 && k1.cheats === 0 && k1.misses === k0.misses + 1 && BigInt(k1.bond.toString()) === BigInt(k0.bond.toString()) - miss && (await lam(asker.publicKey)) - ab === BigInt(FEES[0]), `a Grade B second answer (no bytes) is a redraw: the vote void, the fee back to the payer, ${miss} (miss_bps) of the bond to the Review Fund, no cheat (FF-24, FF-30)`);
 }
 
 section('attested seats');
@@ -647,7 +647,7 @@ section('attested seats');
   await settle();
   const kb1 = await fof.fetch('clerk', K.clerk(b.publicKey));
   const slash = F.missSlash({ bond: BigInt(kb.bond.toString()), miss_bps: 1000 });
-  ok(BigInt(kb1.bond.toString()) === BigInt(kb.bond.toString()) - slash && kb1.misses === 1 && (await lam(K.reviewFund)) - fb === slash && (await fof.fetch('case', ck)).seats[0].status === 3, `a missed reveal: ${slash} (miss_bps) of the bond to the Review Fund; one reveal alone does not vote`);
+  ok(BigInt(kb1.bond.toString()) === BigInt(kb.bond.toString()) - slash && kb1.misses === kb.misses + 1 && (await lam(K.reviewFund)) - fb === slash && (await fof.fetch('case', ck)).seats[0].status === 3, `a missed reveal: ${slash} (miss_bps) of the bond to the Review Fund; one reveal alone does not vote`);
 }
 
 section('withholding and refunds');
