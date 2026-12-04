@@ -96,7 +96,7 @@ export async function leave(cl, { provider }) {
 export async function releaseSeat(cl, { caseKey, seat, review = null }) {
   return cl.fc.send([cl.fc.ix('release_seat', { seat }, { ...common(cl, caseKey, seat), review })], [cl.o.signer]);
 }
-/** reveal_release(seat, secret) (R4-04, step 2): from released_slot + EVIDENCE_GAP to + RELEASE_REVEAL (600 slots); a release never
+/** reveal_release(seat, secret) (R4-04, step 2): from released_slot + EVIDENCE_GAP to + RELEASE_REVEAL (9,000 slots); a release never
  *  revealed is charged by charge_release: cheat_bps of the bond + max(miss_bps of the bond, the seat fee), barred (R5-02). */
 export async function revealRelease(cl, { caseKey, seat, secret }) {
   return cl.fc.send([cl.fc.ix('reveal_release', { seat, secret }, common(cl, caseKey, seat))], [cl.o.signer]);

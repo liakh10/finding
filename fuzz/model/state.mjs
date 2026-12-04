@@ -723,7 +723,7 @@ export const REVEAL_SLOTS = 300n;
 /** who holds a receipt's response bytes besides its caller (a test may hand them on) */
 export const o_holders = new Map();
 export const EVIDENCE_GAP = 64n; // FF-23
-export const RELEASE_REVEAL = 600n; // R4-04: the reveal window of a release, after EVIDENCE_GAP
+export const RELEASE_REVEAL = 9000n; // R4-04: the reveal window of a release, after EVIDENCE_GAP
 export const LATE_TAKE = 1100n; // CONTRACT §1 (6daea6d): take gap 64 + call and notary clock 150 + merge 600 + post gap 128 + margin
 const seatEnd = (panel, s) => s.att?.end ?? panel.answerEnd;
 export const attCommit = (id, seat, clerk, letter, nonce) => `cm:${id}|${seat}|${clerk}|${letter}|${nonce}`;

@@ -250,7 +250,7 @@ The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in
   answer that cannot count, or a notary that refused, gives the seat back in two steps (R4-04): `release_seat(seat)` (no receipt
   needed, R3-04; no penalty; any time after the take) frees the seat and bars that Take from posting but keeps the salt secret
   (SeatReleased {released_slot, reveal_from_slot, reveal_until_slot}); `reveal_release(seat, secret)` opens it from released_slot +
-  EVIDENCE_GAP (128, quick 2; TooEarly before) until RELEASE_REVEAL (600, quick 16) slots later (WindowOver after; ReleaseRevealed,
+  EVIDENCE_GAP (128, quick 2; TooEarly before) until RELEASE_REVEAL (9,000, quick 16; R6-02) slots later (WindowOver after; ReleaseRevealed,
   Take.salt); a release not revealed in that window is charged by anyone with `charge_release(seat)` (R5-02): ⌊bond × cheat_bps /
   10⁴⌋ + max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most the bond, to the Review Fund, misses + 1 and cheats + 1 (barred), once
   (ReleaseCharged): strictly more than revealing and being proven (cheat_bps, barred), so hiding the salt never pays. Once the salt is

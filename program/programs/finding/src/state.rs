@@ -113,9 +113,10 @@ pub mod floors {
     /// R2-07: take gap 64 + the model call and the notary's clock (up to 150) + batch merge 600 + post gap 192 + the post's own
     /// transactions and margin (158)
     pub const LATE_TAKE: u64 = 1_164;
-    /// R4-04: a release reveals its salt from released_slot + EVIDENCE_GAP until RELEASE_REVEAL slots later (about 4 min), else it is
+    /// R4-04/R6-02: a release reveals its salt from released_slot + EVIDENCE_GAP until RELEASE_REVEAL slots later (about an hour, so an
+    /// honest clerk survives a restart or an RPC outage; the bond stays locked past it by take_seat), else it is
     /// charged cheat_bps + the silent taker's price and barred (R5-02)
-    pub const RELEASE_REVEAL: u64 = 600;
+    pub const RELEASE_REVEAL: u64 = 9_000;
 }
 #[cfg(feature = "quick")]
 pub mod floors {

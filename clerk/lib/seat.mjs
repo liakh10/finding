@@ -117,7 +117,7 @@ async function postEntry(s, ctx, entry) {
  * the program can read under the seat's commit (upstream errors, unreadable 200s, refusals before sealing) and no call of unknown
  * outcome (it may have sealed a readable one): R3-01 slashes a release only with a readable (or streamed) sealed answer from before it.
  * R4-04: two steps. release_seat frees the seat with the salt still secret; reveal_release opens it from released_slot +
- * EVIDENCE_GAP (128 since R5-03) to + RELEASE_REVEAL (600); a release never revealed is charged cheat_bps + the miss price and barred (charge_release, R5-02).
+ * EVIDENCE_GAP (128 since R5-03) to + RELEASE_REVEAL (9,000); a release never revealed is charged cheat_bps + the miss price and barred (charge_release, R5-02).
  */
 async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false }) {
   const { journal } = ctx;

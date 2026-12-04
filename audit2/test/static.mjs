@@ -83,8 +83,8 @@ fixed('R5-02', /let charge = cheat\.saturating_add\(miss\)\.min\(k\.bond\);/.tes
 const exS = fnBody('exit_clerk'), scS = fnBody('set_cap');
 fixed('R5-01', /require_keys_eq!\(ext::roll_key\(page, j\)\?, key, E::WrongClerk\)/.test(exS) && /ROLL_LEFT_AT \+ 4 \* j\)\? != 0/.test(exS) && /ext::free_key\(head\)/.test(exS) && /let head = ext::roll_u32\(p0, ROLL_FREE_AT\)\?;/.test(scS) && /require!\(head < total/.test(scS) && /ext::free_next\(page, pos % ROLL_PAGE\)\?/.test(scS) && /d\[at \+ 4\.\.at \+ 32\]\.iter\(\)\.all\(\|b\| \*b == 0\)/.test(ex),
   'free list: exit_clerk frees only its own entry (key match) that is off the roll; a join takes the head only if it is a real free entry (left set, key = next ‖ 28 zero bytes) below total; the Clerk account closes with the exit, so an entry cannot be freed twice');
-proved('R6-02', num('RELEASE_REVEAL') === 600 && /k\.cheats \+= 1;/.test(chS),
-  'the reveal window after a release is RELEASE_REVEAL = 600 slots (~4 min) after the 128-slot gap; missing it costs 60% of the bond and a permanent cheat mark, whatever the reason (crash, RPC outage, full disk)');
+fixed('R6-02', num('RELEASE_REVEAL') >= 9000 && /k\.cheats \+= 1;/.test(chS),
+  'the reveal window after a release is RELEASE_REVEAL >= 9,000 slots (about an hour) after the 128-slot gap, so an honest clerk survives a restart or an RPC outage; take_seat locks the bond past it (lock >= answer_end + exit_slots)');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */
