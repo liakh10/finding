@@ -283,6 +283,36 @@ for (const p of providers) {
   await send([await m.openRoll(p, 0).accountsPartial({ payer: dev, config: K.config, roll: K.roll(p, 0), previous: null }).instruction()], `roll of provider ${p}: page 0 opened`, { units: 60_000 });
 }
 
+/* 7b. R5-04: an address lookup table holding every roll page (and the config, SlotHashes, the Review Fund), so a crank can pass every
+   page a draw may land on (FOF_CRANK_LOOKUP=<address>; a crank also keeps its own table for pages opened later). Made once (its
+   address in <keys dir>/roll-lookup.json), extended with the pages opened since on every later run. Rent: ~0.0016 SOL + 32 bytes a page. */
+if (c) {
+  const lkFile = path.join(KEYS, 'roll-lookup.json');
+  let lk = null;
+  try { lk = new PublicKey(JSON.parse(fs.readFileSync(lkFile, 'utf8')).address); } catch { /* first run */ }
+  const want = [K.config, web3.SYSVAR_SLOT_HASHES_PUBKEY, K.reviewFund];
+  for (const p of providers) {
+    const p0 = await conn.getAccountInfo(K.roll(p, 0), 'confirmed');
+    const pages = p0 ? Math.max(1, Math.ceil(p0.data.readUInt32LE(16) / 220)) : 0;
+    for (let g = 0; g < pages; g++) if (await conn.getAccountInfo(K.roll(p, g), 'confirmed')) want.push(K.roll(p, g));
+  }
+  const table = lk ? (await conn.getAddressLookupTable(lk, { commitment: 'confirmed' })).value : null;
+  const have = new Set((table?.state.addresses || []).map(a => a.toBase58()));
+  const missing = want.filter(a => !have.has(a.toBase58()));
+  if (DRY) console.log(`  roll lookup table: ${table ? `${missing.length} addresses would be added` : `would be made with ${want.length} addresses (~${sol(await conn.getMinimumBalanceForRentExemption(56 + 32 * want.length))} SOL rent)`}`);
+  else {
+    if (!table) {
+      const [ix, addr] = web3.AddressLookupTableProgram.createLookupTable({ authority: dev, payer: dev, recentSlot: await conn.getSlot('finalized') });
+      await send([ix], `roll lookup table ${addr.toBase58()} made`, { units: 20_000 });
+      fs.mkdirSync(KEYS, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(lkFile, JSON.stringify({ address: addr.toBase58() }));
+      lk = addr;
+    }
+    for (let i = 0; i < missing.length; i += 20) await send([web3.AddressLookupTableProgram.extendLookupTable({ lookupTable: lk, authority: dev, payer: dev, addresses: missing.slice(i, i + 20) })], `roll lookup table: ${missing.slice(i, i + 20).length} addresses added`, { units: 20_000 });
+    console.log(`  roll lookup table ${lk.toBase58()} (cranks: FOF_CRANK_LOOKUP=${lk.toBase58()})`);
+  }
+}
+
 /* 8. the house clerk */
 if (HOUSE && c) {
   const H = PLAN.house_clerk;

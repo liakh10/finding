@@ -12,7 +12,8 @@
 //   finding-clerk top-up --amount <lamports>  add to the clerk's bond
 // Environment: FOF_RPC, FOF_WS_RPC, FOF_NOTARY_URL, FOF_APOSTILLE_TAB, FOF_KEYPAIR, FOF_DATA, FOF_HEALTH_PORT, FOF_MIN_SEAT_FEE (lamports),
 // FOF_MAX_SEATS_PER_DAY (your own cap: each seat is a model bill), FOF_CRANK_KEYPAIR (default: the clerk key),
-// FOF_CRANK_MAX_LAMPORTS_PER_DAY (the crank's transaction fee limit, default 10,000,000), FOF_CRANK_CLOSE=0 (leave close_case to
+// FOF_CRANK_LOOKUP (address lookup tables to use for roll pages, comma-separated: the launch table; R5-04: the crank makes its own
+// for the rest), FOF_CRANK_MAX_LAMPORTS_PER_DAY (the crank's transaction fee limit, default 10,000,000), FOF_CRANK_CLOSE=0 (leave close_case to
 // others), and provider keys as
 // ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / XAI_API_KEY / OPENROUTER_API_KEY (or <NAME>_FILE). Keys go only to the notary's
 // pass-through (or the provider itself for attested seats); they are never logged, written or sent anywhere else.
@@ -52,7 +53,8 @@ function crank() {
   if (!fs.existsSync(kf)) throw new Error(`no crank key at ${kf}: run \`finding-clerk keygen\` or set FOF_CRANK_KEYPAIR`);
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
   return new Crank({ rpc: RPC, wsRpc: env.FOF_WS_RPC, signer: web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(kf, 'utf8')))), dataDir: DATA,
-    maxLamportsPerDay: Number(env.FOF_CRANK_MAX_LAMPORTS_PER_DAY || 10_000_000), closeCases: env.FOF_CRANK_CLOSE !== '0' });
+    maxLamportsPerDay: Number(env.FOF_CRANK_MAX_LAMPORTS_PER_DAY || 10_000_000), closeCases: env.FOF_CRANK_CLOSE !== '0',
+    lookupTables: (env.FOF_CRANK_LOOKUP || '').split(',').filter(Boolean) });
 }
 
 try {

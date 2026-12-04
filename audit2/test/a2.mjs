@@ -652,23 +652,53 @@ await guard('R5-01', async () => {
 });
 
 section('R5-04: a draw needs every roll page its tries land on');
+// Round 5 fix check (R5-04): a provider roll past 12 × 220 = 2,640 entries (live clerks, each with its own 0.1 SOL bond: R5-01 bounds
+// the roll by the Clerk accounts open at once); the shipped crank (clerk/lib/crank.mjs, the code `finding-clerk crank` runs) must pass
+// every page and send the assign through an address lookup table. The round-5 crank passed at most 12 pages.
 await guard('R5-04', async () => {
   await providerTwo();
-  const roll = await rollOfP(2);
-  if (roll.pages < 2) { mark('SKIPPED', 'R5-04', true, 'roll 2 has one page (run R5-01 with A2_R5_ENTRIES > 220)'); return; }
+  const WANT = Number(process.env.A2_R5_ROLL || 2700);
+  const funder = await fresh(1);
+  for (let i = 0; i < 4; i++) await airdrop(funder.publicKey, 100);
+  let roll = await rollOfP(2);
+  const t0 = Date.now();
+  while (roll.total < WANT) {
+    // the page the next append lands on must be open (anyone opens it once the previous one is full)
+    if (roll.total > 0 && roll.total % ROLL_PAGE === 0 && !(await conn.getAccountInfo(K.roll(2, roll.total / ROLL_PAGE)))) await send(other, [await m.openRoll(2, roll.total / ROLL_PAGE).accountsPartial({ payer: other.publicKey, config: K.config, roll: K.roll(2, roll.total / ROLL_PAGE), previous: K.roll(2, roll.total / ROLL_PAGE - 1) }).instruction()], 'open page');
+    const room = ROLL_PAGE - (roll.total % ROLL_PAGE), free = (await freeList(2)).length;
+    const n = Math.min(room + free, WANT - roll.total + free);
+    const keys = [...Array(n)].map(() => Keypair.generate());
+    for (let i = 0; i < keys.length; i += 20) await send(funder, keys.slice(i, i + 20).map(k => web3.SystemProgram.transfer({ fromPubkey: funder.publicKey, toPubkey: k.publicKey, lamports: 0.12 * SOL })), 'fund');
+    const pg = [{ pubkey: K.roll(2, 0), isWritable: true, isSigner: false }, ...(roll.total >= ROLL_PAGE ? [{ pubkey: K.roll(2, Math.floor(roll.total / ROLL_PAGE)), isWritable: true, isSigner: false }] : [])];
+    await par(keys, async k => send(k, [await regIx(k, attackerOwner, SOL / 10), await m.setCap(2, true, NO_POS).accountsPartial({ key: k.publicKey, config: K.config, clerk: K.clerk(k.publicKey) }).remainingAccounts(pg).instruction()], 'reg + join', [attackerOwnerKp], 200_000), 32);
+    roll = await rollOfP(2);
+  }
+  log(`    roll of provider 2: ${roll.total} entries on ${roll.pages} pages, ${roll.live.length} live (${Math.round((Date.now() - t0) / 1000)} s)`);
+  // a 7-seat case on provider 2, assigned by the shipped crank's own pass (track → tick: nextActions → build → lookup tables → send)
   const ck = await newCase(asker, 10, { answer: 2000, assign: false });
-  const c = await fof.fetch('case', ck), t = Number(c.askSlot) + 2;
-  await waitUntil(t + 1);
-  const n = roll.created.filter(x => x < t).length, h = await hashAt(t);
-  const paths = [...Array(7).keys()].map(i => pickPath(roll, h, ck, i, 0, t, n));
-  const tries = paths.reduce((a, x) => a + x.tries, 0), touches1 = paths.some(x => x.path.some(i => i >= ROLL_PAGE));
-  const all = await simulateCU(other, [await m.assign(Array(7).fill(n)).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, slotHashes: K.slotHashes }).remainingAccounts(pagesOf(2, roll.pages)).instruction()]);
-  const first = await simulateCU(other, [await m.assign(Array(7).fill(n)).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, slotHashes: K.slotHashes }).remainingAccounts(pagesOf(2, 1)).instruction()]);
-  proved('R5-04', !all.err && touches1 && !!first.err,
-    'assign must be passed every roll page its tries land on (a missing one: MissingRoll); the shipped crank passes at most 12 pages (clerk/lib/crank.mjs rollPages), so once a provider\'s roll passes 12 × 220 entries — reachable with recycled bonds (R5-01) — its draws fail',
-    `7-seat case on a ${roll.pages}-page roll: ${tries} tries (worst 224), ${all.cu} CU with every page${all.err ? ' (' + (all.why || JSON.stringify(all.err)) + ')' : ''}; with page 0 only: ${first.why || JSON.stringify(first.err)}`);
-  const worstNote = tries >= 200 ? 'near worst case' : `${tries} tries`;
-  log(`    worst-case check: ${worstNote}, ${all.cu} CU (the fixer's claimed worst assign: 286,545 CU)`);
+  const c = await fof.fetch('case', ck);
+  await waitUntil(Number(c.askSlot) + 4);
+  const req = createRequire(path.join(repo, 'clerk/package.json'));
+  const CW = req('@solana/web3.js');
+  const { Crank } = await import(path.join(repo, 'clerk/lib/crank.mjs'));
+  const dataDir = path.join(run, 'crank-r504');
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  const crank = new Crank({ rpc: RPC, signer: CW.Keypair.fromSecretKey(other.secretKey), dataDir, findingIdl: JSON.parse(fs.readFileSync(process.env.A2_IDL || path.join(repo, 'program/idl/finding.json'), 'utf8')), log: () => {}, pollMs: 400 });
+  const passed = (await crank.rollPages(2)).length;
+  crank.track(ck);
+  let sent = 0;
+  for (let i = 0; i < 8 && !sent; i++) sent = await crank.tick();
+  const after = await fof.fetch('case', ck);
+  const sig = crank.history.find(h => h.action === 'assign' && h.case === ck.toBase58())?.sig;
+  const tx = sig ? await conn.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }) : null;
+  const viaTable = (tx?.transaction.message.addressTableLookups || []).length > 0;
+  const loaded = (tx?.meta?.loadedAddresses?.readonly?.length || 0) + (tx?.meta?.loadedAddresses?.writable?.length || 0);
+  const drawn = after.seats.map(st => st.drawn[0].toBase58());
+  const h = await hashAt(Number(c.askSlot) + 2), n = roll.created.filter(x => x < Number(c.askSlot) + 2).length;
+  const pageOf = [...Array(7).keys()].map(i => pickPath(roll, h, ck, i, 0, Number(c.askSlot) + 2, n)).flatMap(x => x.path.map(j => Math.floor(j / ROLL_PAGE)));
+  fixed('R5-04', roll.total > 12 * ROLL_PAGE && passed === roll.pages && Number(after.assignedSlot) > 0 && viaTable && drawn.every(d => d !== ZERO) && crank.stats.errors === 0,
+    'the crank passes every roll page (no 12-page cap) and sends an assign with many accounts through an address lookup table (made and extended by the crank, or the launch table), so a draw can land on any page of a roll past 2,640 entries',
+    `roll ${roll.total} entries on ${roll.pages} pages; the crank passed ${passed} pages; assign ${sig ? 'sent' : 'NOT sent'} (${crank.stats.errors} crank errors${crank.stats.last_error ? ': ' + crank.stats.last_error : ''}), ${loaded} addresses loaded from ${(tx?.transaction.message.addressTableLookups || []).length} table(s), ${tx?.meta?.computeUnitsConsumed ?? '?'} CU; tries landed on pages ${[...new Set(pageOf)].sort((x, y) => x - y).join(',')}; 7/7 seats got a live clerk: ${drawn.every(d => d !== ZERO)}`);
 });
 
 section('R5-02: a release never revealed costs a miss, not a cheat');

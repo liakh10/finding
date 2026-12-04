@@ -120,14 +120,15 @@ export class FindingChain {
     return out;
   }
 
-  /** builds, signs and sends a v0 transaction (maxSupportedTransactionVersion 1 everywhere); returns the signature */
-  async send(ixs, signers, { cu = 0, payer = signers[0].publicKey, tries = 4 } = {}) {
+  /** builds, signs and sends a v0 transaction (maxSupportedTransactionVersion 1 everywhere), through `lookups` (address lookup table
+   *  accounts, R5-04) when given; returns the signature */
+  async send(ixs, signers, { cu = 0, payer = signers[0].publicKey, tries = 4, lookups = [] } = {}) {
     let last;
     for (let t = 0; t < tries; t++) {
       try {
         const { blockhash, lastValidBlockHeight } = await this.conn.getLatestBlockhash(this.commitment);
         const all = [...(cu ? [ComputeBudgetProgram.setComputeUnitLimit({ units: cu })] : []), ...ixs];
-        const msg = new TransactionMessage({ payerKey: pk(payer), recentBlockhash: blockhash, instructions: all }).compileToV0Message();
+        const msg = new TransactionMessage({ payerKey: pk(payer), recentBlockhash: blockhash, instructions: all }).compileToV0Message(lookups);
         const tx = new VersionedTransaction(msg);
         tx.sign(signers);
         const sig = await this.conn.sendTransaction(tx, { preflightCommitment: this.commitment, maxRetries: 3 });

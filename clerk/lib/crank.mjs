@@ -11,6 +11,7 @@ import web3 from '@solana/web3.js';
 import { FindingChain, SYSVAR_SLOT_HASHES } from './finding.mjs';
 import { Follower } from './follow.mjs';
 import { readRoll, rollBound, LATE_TAKE } from './draw.mjs';
+import { Lookups, LOOKUP_OVER } from './lookup.mjs';
 import { scrub } from './vault.mjs';
 
 const { PublicKey } = web3;
@@ -115,7 +116,8 @@ export class Crank {
   /**
    * @param o {rpc, wsRpc?, signer (Keypair), dataDir, pollMs, maxLamportsPerDay (fee limit, default 0.01 SOL), feeLamports (per
    *           transaction, default 5,000), closeCases (default true), maxAttempts (per case and action before it waits for the next
-   *           event, default 6), log, findingIdl?}
+   *           event, default 6), log, findingIdl?, lookupTables? (addresses of address lookup tables to use, e.g. the launch table;
+   *           FOF_CRANK_LOOKUP)}
    */
   constructor(o) {
     this.o = { pollMs: 2000, maxLamportsPerDay: 10_000_000, feeLamports: 5000, closeCases: true, maxAttempts: 6, lateTake: LATE_TAKE, ...o };
@@ -135,6 +137,9 @@ export class Crank {
     this.inflight = new Set();
     this.history = []; // the last cranks sent: {action, seat?, case, sig, slot}
     this.stats = { started: Date.now(), sent: 0, earned: 0n, skipped_budget: 0, errors: 0, last_error: null, by_action: {} };
+    // R5-04: an instruction with many roll pages goes through lookup tables (the given ones, then the crank's own)
+    this.lookups = new Lookups({ conn: this.conn, signer: o.signer, file: path.join(o.dataDir, 'crank-lookup.json'), tables: o.lookupTables || [],
+      send: ixs => this.fc.send(ixs, [o.signer]), log: m => this.log(m) });
     this.follower = new Follower({ fc: this.fc, cursorFile: path.join(o.dataDir, 'crank-cursor.json'), pollMs: this.o.pollMs, txTries: o.txTries, txRetryMs: o.txRetryMs,
       onEvent: ev => this.onEvent(ev), onError: e => this.fail(e) });
   }
@@ -240,7 +245,8 @@ export class Crank {
       this.inflight.add(id);
       try {
         const ixn = await this.build(a, { caseKey, c, finding, review });
-        const sim = await this.simulate(ixn);
+        const lookups = await this.lookupsFor(ixn);
+        const sim = await this.simulate(ixn, lookups);
         if (sim.err) { // not due after all, or another cranker was first: nothing is sent, nothing is spent
           const n = (f?.n || 0) + 1;
           w.fails.set(id, { n, until: slot + BigInt(Math.min(600, 15 * 2 ** n)), why: sim.why });
@@ -251,7 +257,7 @@ export class Crank {
         // CU (program suite, R4-01/R4-03): an assign of 7 seats on a roll with 94% departed entries 97,085 (105,382 past SlotHashes);
         // the most an assign can draw (9 attested seats, 576 tries all missing) 286,545, flat however late the crank is
         const cu = a.action === 'assign' || a.action === 'assign_review' ? ASSIGN_CU : a.action === 'tally_review' ? 600_000 : 400_000;
-        const sig = await this.fc.send([ixn], [this.o.signer], { cu });
+        const sig = await this.fc.send([ixn], [this.o.signer], { cu, lookups });
         this.stats.sent++; this.stats.by_action[a.action] = (this.stats.by_action[a.action] || 0) + 1; sent++;
         w.fails.delete(id);
         this.history.push({ action: a.action, seat: a.seat, case: k, sig, slot: Number(slot) }); if (this.history.length > 1000) this.history.shift();
@@ -266,18 +272,21 @@ export class Crank {
     w.wakeAt = sent ? 0n : waiting ? slot + 15n : r.wakeAt ?? slot + 1500n;
     return sent;
   }
-  async simulate(ixn) {
+  /** R5-04: the lookup tables for an instruction with more than LOOKUP_OVER accounts (every roll page of a draw); none otherwise */
+  async lookupsFor(ixn) { return ixn.keys.length > LOOKUP_OVER ? this.lookups.tablesFor([ixn]) : []; }
+  async simulate(ixn, lookups = []) {
     const { blockhash } = await this.conn.getLatestBlockhash('confirmed');
-    const msg = new web3.TransactionMessage({ payerKey: this.me, recentBlockhash: blockhash, instructions: [web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 600_000 }), ixn] }).compileToV0Message();
+    const msg = new web3.TransactionMessage({ payerKey: this.me, recentBlockhash: blockhash, instructions: [web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 600_000 }), ixn] }).compileToV0Message(lookups);
     const r = await this.conn.simulateTransaction(new web3.VersionedTransaction(msg), { sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' });
     if (!r.value.err) return { err: null };
     return { err: r.value.err, why: /Error Code: (\w+)/.exec((r.value.logs || []).join('\n'))?.[1] || JSON.stringify(r.value.err).slice(0, 80) };
   }
 
-  /** every page of a provider's roll (page 0 holds the total), read-only */
+  /** every page of a provider's roll (page 0 holds the total), read-only: a draw may land on any of them (R5-04: no cap; the
+   *  transaction carries them through lookup tables) */
   async rollPages(provider) {
     const r = await readRoll(this.fc, provider);
-    return r.exists ? Array.from({ length: Math.min(r.pages, 12) }, (_, i) => this.fc.rollPda(provider, i)) : [];
+    return r.exists ? Array.from({ length: r.pages }, (_, i) => this.fc.rollPda(provider, i)) : [];
   }
   async build(a, { caseKey, c, finding, review }) {
     const fc = this.fc, me = this.me;

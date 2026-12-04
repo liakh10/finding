@@ -77,8 +77,8 @@ const crankSrc = read('clerk/lib/crank.mjs');
 const scS = fnBody('set_cap'), exS = fnBody('exit_clerk');
 fixed('R5-01', /ROLL_FREE_AT, \*pos\)/.test(exS) && /free_key\(head\)/.test(exS) && /let head = ext::roll_u32\(p0, ROLL_FREE_AT\)\?;\s*if head != NO_POS/.test(scS) && /ROLL_FREE_AT, next\)/.test(scS) && !/old_pda/.test(scS),
   'exit_clerk pushes the exited clerk\'s entries on their rolls\' free lists; a first join (set_cap on) takes the free head before it appends; the client-chosen takeover is gone');
-proved('R5-04', /Math\.min\(r\.pages, 12\)/.test(crankSrc) && /fn page\(&self, i: u32\)[\s\S]{0,200}MissingRoll/.test(ex),
-  'a draw reads the page of every entry it tries (MissingRoll when that page is not passed); the shipped crank passes at most 12 pages, so a provider roll beyond 12 × ' + 220 + ' entries cannot be drawn by it; departed entries of exited keys never go away (R5-01)');
+fixed('R5-04', !/Math\.min\(r\.pages/.test(crankSrc) && /Array\.from\(\{ length: r\.pages \}/.test(crankSrc) && /lookupsFor\(ixn\)/.test(crankSrc) && /compileToV0Message\(lookups\)/.test(crankSrc) && /createLookupTable/.test(read('clerk/lib/lookup.mjs')) && /extendLookupTable/.test(read('program/launch.mjs')),
+  'the crank passes every roll page a draw may land on and sends instructions with many accounts through address lookup tables (its own, made and extended as pages open, and the launch table)');
 const gw = 20, ms = [400, 350, 312, 280];
 proved('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && num('EVIDENCE_GAP') === 64,
   'the margin of prove_released rests on the gateway refusing clock readings older than ' + gw + ' s: that is ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' against EVIDENCE_GAP 64: the margin is gone when slots run faster than ~312 ms; the gap should be bounded in slots by the notary, not in seconds');
