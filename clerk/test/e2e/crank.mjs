@@ -47,7 +47,7 @@ try {
   const mkClerk = async (name, bond, extra = {}) => {
     const kp = court.key(name); await court.fund(kp, 20);
     const vault = new KeyVault(); vault.put('anthropic', Buffer.from(apiKey));
-    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: NOTARY, dataDir: path.join(run, `crank-e2e-${name}-${stamp}`), healthPort: 0, takeGap: 2, postGap: 16, lateTake: 24, pollMs: 800, onUsage: book, log: m => step(`clerk ${name}`, { m }), ...extra });
+    const d = new Clerk({ rpc: RPC, signer: kp, vault, notary: NOTARY, dataDir: path.join(run, `crank-e2e-${name}-${stamp}`), healthPort: 0, takeGap: 2, postGap: 16, evidenceGap: 2, lateTake: 24, pollMs: 800, onUsage: book, log: m => step(`clerk ${name}`, { m }), ...extra });
     await tx.register(d, { bond, providers: [1] });
     return d;
   };

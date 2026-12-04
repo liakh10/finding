@@ -37,7 +37,7 @@ try {
   await court.setup({ templates: [cut], benchId: 6, minSeats: 1, name: 'Lab Cut Bench' });
   const kp = court.key('clerk'); await court.fund(kp, 20);
   const vault = new KeyVault(); vault.put('anthropic', Buffer.from(fs.readFileSync(path.join(os.homedir(), '.config/anthropic/api_key'), 'utf8').trim()));
-  clerk = new Clerk({ rpc: RPC, signer: kp, vault, notary: NOTARY, dataDir: path.join(run, `release-clerk-${Date.now()}`), healthPort: 0, takeGap: 2, postGap: 16, lateTake: 24, pollMs: 800, retryMs: 300, log: m => step('clerk', { m }) });
+  clerk = new Clerk({ rpc: RPC, signer: kp, vault, notary: NOTARY, dataDir: path.join(run, `release-clerk-${Date.now()}`), healthPort: 0, takeGap: 2, postGap: 16, evidenceGap: 2, lateTake: 24, pollMs: 800, retryMs: 300, log: m => step('clerk', { m }) });
   clerk.templates.push(refused, cut);
   await tx.register(clerk, { bond: 100_000_000n, providers: [1] });
   assert.deepEqual(await court.roll(1), [kp.publicKey.toBase58()], 'the only clerk on the roll');

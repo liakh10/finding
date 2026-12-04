@@ -129,7 +129,20 @@ async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false
   const done = refused ? { state: 'refused', status: refused } : { state: 'gave_up', why: unreadable ? 'unreadable' : 'upstream_errors' };
   if (!ctx.release || unknown || readable) { J({ kind: 'gave_up', why: `${why}${!ctx.release ? '' : ': not released (a sealed answer may exist under the commit, R3-01)'}` }); return done; }
   try {
-    const sig = await ctx.release();
+    // FF-39: release_seat is refused before take + TAKE_GAP + EVIDENCE_GAP (128 slots at launch): wait for it, still holding the seat
+    const taken = es.find(e => e.kind === 'taken');
+    if (taken?.slot && ctx.waitSlot) {
+      const at = BigInt(taken.slot) + BigInt(ctx.takeGap ?? 64) + BigInt(ctx.evidenceGap ?? 64);
+      J({ kind: 'release_wait', until_slot: String(at) });
+      await ctx.waitSlot(at);
+    }
+    let sig;
+    for (let i = 0; ; i++) {
+      try { sig = await ctx.release(); break; } catch (e) {
+        if (i < 3 && /TooEarly/.test(e.code || e.message) && ctx.waitSlot) { await new Promise(r => setTimeout(r, ctx.retryMs ?? 1500)); continue; }
+        throw e;
+      }
+    }
     J({ kind: 'released', sig, why });
     return { state: 'released', sig, why };
   } catch (e) {

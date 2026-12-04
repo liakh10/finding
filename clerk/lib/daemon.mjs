@@ -55,12 +55,12 @@ export async function waitNotaryClock(base, slot, timeoutMs = 300_000) {
 export class Clerk {
   /**
    * @param o {rpc, wsRpc?, signer (Keypair), vault, notary (base URL), tab?, dataDir, findingIdl?, apostilleIdl?, healthPort?, log,
-   *           claimEverySlots, pollMs, takeGap/postGap/lateTake (slots: the program's floors), caseFilter (case => bool: lab runs answer only chosen cases),
+   *           claimEverySlots, pollMs, takeGap/postGap/evidenceGap/lateTake (slots: the program's floors), caseFilter (case => bool: lab runs answer only chosen cases),
    *           minSeatFee (lamports: seats below it are left), maxSeatsPerDay (the operator's daily cap; each seat is a model bill),
    *           onUsage (attested calls: (template, usage) => void)}
    */
   constructor(o) {
-    this.o = { pollMs: 2000, claimEverySlots: 9000, takeGap: 64, postGap: 128, lateTake: LATE_TAKE, ...o };
+    this.o = { pollMs: 2000, claimEverySlots: 9000, takeGap: 64, postGap: 128, evidenceGap: 64, lateTake: LATE_TAKE, ...o };
     this.conn = new web3.Connection(o.rpc, { commitment: 'confirmed', wsEndpoint: o.wsRpc });
     this.fc = new FindingChain({ conn: this.conn, ...(o.findingIdl ? { idl: o.findingIdl } : {}) });
     this.ap = new ApostilleChain({ conn: this.conn, ...(o.apostilleIdl ? { idl: o.apostilleIdl } : {}) });
@@ -223,7 +223,7 @@ export class Clerk {
       const r = await runSealedSeat(s, {
         journal: this.journal, vault: this.o.vault, ap: this.ap, log: this.log,
         take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes, provider: L.st.provider, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
-        takeGap: this.o.takeGap, postGap: this.o.postGap, retryMs: this.o.retryMs,
+        takeGap: this.o.takeGap, postGap: this.o.postGap, evidenceGap: this.o.evidenceGap, retryMs: this.o.retryMs,
         waitNotaryClock: (base, slot) => waitNotaryClock(base, slot), waitSlot: slot => this.waitSlot(slot),
         release: async () => tx.releaseSeat(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
         post: async x => tx.postSealed(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),

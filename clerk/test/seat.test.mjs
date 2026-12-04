@@ -178,3 +178,22 @@ test('R3-04: refused before sealing → release; a lost answer (unknown outcome)
   assert.equal((await runSealedSeat(seat(m2.url), c2)).state, 'gave_up'); assert.equal(rel2, 0); assert.equal(m2.seen.length, 1);
   await m.close(); await m2.close();
 });
+
+test('FF-39: release_seat waits until take + TAKE_GAP + EVIDENCE_GAP, holding the seat; a TooEarly refusal is retried', async () => {
+  const m = await mockNotary(['unreadable']); const c = ctx([]); c.retryMs = 5;
+  let chain = 1000n; const waits = []; const calls = [];
+  c.takeGap = 64; c.evidenceGap = 64;
+  c.take = async () => ({ sig: 'take', slot: 1000n });
+  c.waitSlot = async s => { waits.push(s); if (chain < s) chain = s; };
+  let tooEarly = 1;
+  c.release = async () => { calls.push(chain); if (tooEarly-- > 0) throw Object.assign(new Error('TooEarly: release_seat'), { code: 'TooEarly' }); return 'release-sig'; };
+  const r = await runSealedSeat(seat(m.url), c);
+  assert.equal(r.state, 'released');
+  assert.ok(waits.includes(1128n), `waited for slot 1128, saw ${waits}`);
+  assert.equal(calls.length, 2, 'one TooEarly refusal, then the release');
+  assert.ok(calls.every(s => s >= 1128n), 'no release before take + 128');
+  const j = c.journal.read('Case1', 0);
+  assert.ok(j.findIndex(e => e.kind === 'release_wait') < j.findIndex(e => e.kind === 'released'));
+  assert.equal(m.seen.length, 1, 'still one model call');
+  await m.close();
+});
