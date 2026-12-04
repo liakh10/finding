@@ -88,6 +88,12 @@ Anyone may show a second receipt under a seat's request commit with `prove_cherr
 
 A seat sealed by a notary that Apostille later faults is voided the same way, with no cost to the clerk.
 
+## Giving a seat back
+
+A clerk whose call cannot count (the notary refused it, the provider failed, the model's reply cannot be read) gives the seat back in two steps. `release_seat` frees the seat at once and its salt stays secret; 64 slots later, and within 600 more, `reveal_release` makes the salt public. A clerk that never reveals pays like one that holds a seat in silence: a tenth of its bond or the seat fee, whichever is more.
+
+Once the salt is public, anyone may show with `prove_released` a sealed answer under the seat's commit whose call started at or before the release. A readable answer (its response bytes passed, a letter read) or a streamed call proves that the clerk dropped an answer it saw: half of its bond, half of that to the prover, and the clerk is barred from every seat. The proof needs the response bytes: a receipt from Apostille's public log alone proves nothing, so a readable drop is provable by whoever holds those bytes (the clerk, or anyone the notary published them to). A clerk never takes a seat again after giving it back.
+
 ## Attested seats
 
 When a bench allows it and no notary is reachable, two bonded clerks drawn on chain answer each seat by calling the provider directly, commit to their answers, then reveal. A commit locks the clerk's bond until its reveal is settled. Matching reveals vote; a split draws a third clerk; a missing reveal or one that does not open its commit costs that clerk a tenth of its bond. Attested seats are labelled on every page and the Finding's grade says so.

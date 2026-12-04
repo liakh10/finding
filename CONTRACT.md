@@ -226,18 +226,35 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   FF-25: it matters only if no cranker acts for 512 slots). The draw reads the roll **as it was at the target T**: n = the entries
   created before T (a prefix; the caller names n and the program checks created[n-1] < T ≤ created[n] in O(1), R3-03: `assign(bounds)`
   one per seat, `redesignate(seat, bound)`); tries i = 0..31: index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k [‖ u8 i if i > 0])[0..8]) mod n; an
-  entry that (re)joined at or after T, or left at or after T, designates nobody for that phase (no leave or join after T moves a seat
-  to anyone); an entry that left before T, or is excluded, tries again; 32 misses designate nobody (lib/bytes.mjs `pick`, vectors
-  draw.tries / draw.roll_80_departed). Sealed k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and the next k (the second
+  entry on the roll at T whose clerk left at or after T designates nobody for that phase (a leave hands the seat to nobody); an entry
+  that left before T, one that (re)joined at or after T (its state at T is not kept, so it is skipped like a departed one: a rejoin
+  after T never empties a phase, R4-02), or an excluded one tries again; 32 misses designate nobody (lib/bytes.mjs `pick`, vectors
+  draw.tries / draw.roll_80_departed / draw.roll_rejoined_after_t). Only the entry the draw stopped at can move it after T, by its own
+  leave and rejoin (two set_caps CAP_GAP apart before the crank): the seat then goes to the next try, which it could have taken itself.
+  Cost (R4-01/R4-03): `assign` searches SlotHashes once (binary search, whatever the crank's delay) and every seat draws from that
+  seed; each provider's roll pages are checked once per instruction and a try reads one entry in place. Measured (suite):
+  a 7-seat bench on a roll of 34 entries with 32 departed (94%, 69 tries): 97,085 CU at +8 slots, 97,079 at +505 (the deepest
+  SlotHashes search), 105,382 at +537 (late seed, other tries); a 9-seat attested bench on a roll with every entry departed (18
+  picks × 32 tries = 576, the most an assign can draw): 286,545 CU, flat from +1 to +530 slots (≈ 440 CU a try). DRAW_TRIES stays 32
+  (liveness on rolls of departed entries); the crank budgets 400,000 CU for an assign. Sealed k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and the next k (the second
   excludes the first); third k = 192 + (phase mod 64), excluding committers. A clerk changes a provider's roll at most once per CAP_GAP.
 - **Commitments (A2-02/A2-18/A2-04, R2-02/03/04/05):** a take locks the clerk's bond (like an answer); no take within LATE_TAKE (1,100:
   take gap 64 + the call and notary clock 150 + merge 600 + post gap 128 + margin) of the window end; a taker whose call sealed an
-  answer that cannot count, or a notary that refused, gives the seat back with `release_seat(seat, secret)` (no receipt needed, R3-04;
-  no penalty; not before take + TAKE_GAP + EVIDENCE_GAP = 128 slots, quick 4, else TooEarly, FF-39); the salt is revealed (SeatReleased, Take.salt); that Take can never post; anyone who then shows a sealed answer under
-  that commit, started EVIDENCE_GAP before the release (after_slot + EVIDENCE_GAP < released_slot, FF-39: a lagging read cannot date a
-  griefer's call after the public salt to before it), of at least the bench's grade floor, from a notary not faulted, and either
-  streamed (bit0) or readable (bit5 clear, response commit matches, the answer check passes and yields a letter; an unreadable sealed
-  200 is a fair release), proves a dropped answer (`prove_released`, R3-01/FF-37): cheat_bps of the bond, the prover half (cap), banned; a taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
+  answer that cannot count, or a notary that refused, gives the seat back in two steps (R4-04): `release_seat(seat)` (no receipt
+  needed, R3-04; no penalty; any time after the take) frees the seat and bars that Take from posting but keeps the salt secret
+  (SeatReleased {released_slot, reveal_from_slot, reveal_until_slot}); `reveal_release(seat, secret)` opens it from released_slot +
+  EVIDENCE_GAP (64, quick 2; TooEarly before) until RELEASE_REVEAL (600, quick 16) slots later (WindowOver after; ReleaseRevealed,
+  Take.salt); a release not revealed in that window is charged by anyone with `charge_release(seat)` as a silent taker:
+  max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most the bond, to the Review Fund, misses + 1, once (ReleaseCharged). Once the salt is
+  revealed, anyone who shows a sealed answer under that commit whose call started at or before the release (after_slot ≤
+  released_slot: nobody but the clerk could call under the salt before the reveal, and a notary's clock lags less than EVIDENCE_GAP,
+  so a griefer's call after the reveal never reads as earlier, FF-39), of at least the bench's grade floor, from a notary not
+  faulted, and either streamed (bit0) or readable (bit5 clear, its response bytes passed and matching the response commit, the answer
+  check passes and yields a letter; an unreadable sealed 200 is a fair release), proves a dropped answer (`prove_released`,
+  R3-01/FF-37/R4-04): cheat_bps of the bond, the prover half (cap), banned. R3-01 residual: the proof needs the answer's response
+  bytes; a receipt from Apostille's public log alone (no plaintext unless the notary publishes it) proves nothing, so only the clerk
+  or a holder of a published copy can prove a readable drop (a streamed one proves without bytes). A clerk can never take a seat
+  again after releasing it (one Take per clerk per seat). A taker that neither posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat
   fee), at most its bond, to the Review Fund at `redesignate` or at `tally` / `tally_review` (the taker's Clerk address is a required
   remaining account); a Take stays until the case closes; a commit locks the bond until its reveal can be settled; settle_attested and
   the upheld tally_review require every committer's / voter's Clerk address and skip only an account that is really closed.

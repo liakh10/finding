@@ -17,6 +17,7 @@ out=$(cargo test --lib -p finding 2>&1 | grep -E 'test result' | awk '{p+=$4; f+
 echo "${out% *}/$(( ${out% *} + ${out#* } ))" > $here/.run/result-unit.txt
 node test/vectors.mjs --check > /dev/null && echo 1/1 > $here/.run/result-vectors.txt || echo 0/1 > $here/.run/result-vectors.txt
 zsh test/chain.sh
+[[ -n $FF_PORTS ]] && export FF_RPC=http://127.0.0.1:${FF_PORTS%%,*}
 node test/test.mjs 2>&1 | tee $here/.run/test.log || true
 for s in unit vectors suite; do
   r=$(cat $here/.run/result-$s.txt 2>/dev/null || echo 0/1)

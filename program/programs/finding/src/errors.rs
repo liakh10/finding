@@ -130,4 +130,6 @@ pub enum FindingError {
     Timing,
     #[msg("wrong recipient")]
     WrongRecipient,
+    #[msg("the release is not in the state this needs (not released, already revealed or already charged)")]
+    ReleaseState,
 }

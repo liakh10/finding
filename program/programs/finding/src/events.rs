@@ -149,9 +149,30 @@ pub struct SeatReleased {
     pub seat: u8,
     pub court: bool,
     pub clerk: Pubkey,
+    /// R4-04: step 1; every call under the seat commit started at or before this slot is evidence once the salt is revealed
+    pub released_slot: u64,
+    /// the clerk reveals its salt (reveal_release) in [reveal_from_slot, reveal_until_slot], else charge_release charges it
+    pub reveal_from_slot: u64,
+    pub reveal_until_slot: u64,
+}
+#[event]
+pub struct ReleaseRevealed {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub clerk: Pubkey,
+    pub released_slot: u64,
     /// the revealed salt: hunters can check every receipt under this seat commit
     pub salt: [u8; 32],
-    pub leaf: [u8; 32],
+}
+#[event]
+pub struct ReleaseCharged {
+    pub case: Pubkey,
+    pub seat: u8,
+    pub court: bool,
+    pub clerk: Pubkey,
+    pub to_fund: u64,
+    pub cranker: Pubkey,
 }
 #[event]
 pub struct ReleaseProven {

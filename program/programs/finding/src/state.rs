@@ -111,6 +111,9 @@ pub mod floors {
     /// R2-07: take gap 64 + the model call and the notary's clock (up to 150) + batch merge 600 + post gap 128 + the post's own
     /// transactions and margin (158)
     pub const LATE_TAKE: u64 = 1_100;
+    /// R4-04: a release reveals its salt from released_slot + EVIDENCE_GAP until RELEASE_REVEAL slots later (about 4 min), else it is
+    /// charged as a silent taker
+    pub const RELEASE_REVEAL: u64 = 600;
 }
 #[cfg(feature = "quick")]
 pub mod floors {
@@ -126,6 +129,7 @@ pub mod floors {
     pub const EVIDENCE_GAP: u64 = 2;
     pub const CAP_GAP: u64 = 2;
     pub const LATE_TAKE: u64 = 24;
+    pub const RELEASE_REVEAL: u64 = 16;
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
@@ -655,12 +659,17 @@ pub struct Take {
     pub clerk: Pubkey,
     pub salt_hash: [u8; 32],
     pub slot: u64,
-    /// R2-02/R3-01: released by release_seat (the salt is then public): this Take can no longer post, and any sealed non-error answer
-    /// under it that started before the release is a provable dropped answer (prove_released)
+    /// R2-02/R3-01/R4-04: released by release_seat (step 1): this Take can no longer post; its salt is revealed by reveal_release
+    /// (step 2, from released_slot + EVIDENCE_GAP), and then any readable sealed answer under it whose call started at or before the
+    /// release is a provable dropped answer (prove_released)
     pub released: bool,
     pub released_slot: u64,
+    /// the revealed salt (zero until reveal_release)
     pub salt: [u8; 32],
     pub proven: bool,
+    pub revealed: bool,
+    /// R4-04: the reveal never came: charged as a silent taker by charge_release
+    pub charged: bool,
     pub bump: u8,
 }
 

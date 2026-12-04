@@ -11,7 +11,9 @@ set -e
 here=${0:A:h}
 run=$here/.run
 vendor=$here/../../vendor/apostille
-base=30899; faucet=31900; gossip=30000
+# FF_PORTS=29899,29901,29000,29100-29300 moves the chain to another block (RPC,faucet,gossip,dynamic range); test.mjs then reads FF_RPC
+ports=(${(s:,:)${FF_PORTS:-30899,31900,30000,30100-30300}})
+base=$ports[1]; faucet=$ports[2]; gossip=$ports[3]; dyn=$ports[4]
 mkdir -p $run
 led=${FF_LEDGERS:-$run}
 mkdir -p $led
@@ -37,7 +39,7 @@ need=${FF_MIN_FREE_KB:-15000000}
 (( free >= need )) || { echo "under $((need / 1000000)) GB free on the disk: not starting"; exit 1; }
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
 args=(--reset --quiet --ledger $led/ledger$sfx --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet --gossip-port $gossip
-      --dynamic-port-range 30100-30300)
+      --dynamic-port-range $dyn)
 [[ -n $FF_TICKS ]] && args+=(--ticks-per-slot $FF_TICKS)
 args+=(--upgradeable-program 3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym $vendor/apostille-quick.so $run/authority.json)
 if [[ $FF_CHAIN == site ]]; then

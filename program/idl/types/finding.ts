@@ -503,6 +503,133 @@ export type Finding = {
       "args": []
     },
     {
+      "name": "chargeRelease",
+      "docs": [
+        "R4-04: anyone, once a released Take's reveal window passed without the reveal: the clerk pays as a silent taker (max(bond *",
+        "miss_bps, the seat fee), at most its bond) to the Review Fund. Once per Take."
+      ],
+      "discriminator": [
+        59,
+        60,
+        204,
+        74,
+        214,
+        142,
+        80,
+        252
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "review",
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  101,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "take",
+          "writable": true
+        },
+        {
+          "name": "clerk",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  101,
+                  114,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "clerk"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reviewFund",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "cite",
       "docs": [
         "\"Program P relied on finding F\": counted only when called by another program (CPI, FF-19); emits the caller (the top-level",
@@ -2580,11 +2707,10 @@ export type Finding = {
     {
       "name": "proveReleased",
       "docs": [
-        "R3-01: anyone, against a released Take: a sealed answer under its request commit (the revealed salt), started EVIDENCE_GAP slots",
-        "before the release (FF-39),",
-        "from a notary of at least the seat's grade floor, not faulted, that the answer check reads (its bytes in the prover's buffer), or",
-        "any streamed one, is an answer the clerk dropped. The",
-        "clerk pays cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more."
+        "R3-01/R4-04: anyone, against a released Take whose salt was revealed: a sealed answer under its request commit (the revealed",
+        "salt) whose call started at or before the release (step 1), from a notary of at least the seat's grade floor, not faulted, that",
+        "the answer check reads (its bytes in the prover's buffer), or any streamed one, is an answer the clerk dropped. The clerk pays",
+        "cheat_bps of its bond (the prover takes half, up to cheat_cap; the rest to the Review Fund) and answers no more."
       ],
       "discriminator": [
         114,
@@ -3050,10 +3176,11 @@ export type Finding = {
     {
       "name": "releaseSeat",
       "docs": [
-        "R2-02/R3-04: the seat's taker hands the seat back, with no receipt needed (an answer that cannot count, a notary that refused,",
-        "a failed call), not before take + TAKE_GAP + EVIDENCE_GAP (FF-39). It reveals its salt (SeatReleased; kept in the Take); the Take can never post. If the clerk did get a sealed",
-        "non-error answer under that commit before the release, anyone proves it with `prove_released` and the clerk pays as for a cherry",
-        "pick (R3-01)."
+        "R2-02/R3-04/R4-04: the seat's taker hands the seat back, with no receipt needed (an answer that cannot count, a notary that",
+        "refused, a failed call). Step 1 of 2: the seat is free and the Take can never post, but the salt stays secret; the clerk reveals",
+        "it with `reveal_release` from released_slot + EVIDENCE_GAP to released_slot + EVIDENCE_GAP + RELEASE_REVEAL (else",
+        "`charge_release` charges it as a silent taker). Every call started at or before the release is then evidence (prove_released):",
+        "nobody but the clerk could call under the salt before the reveal, and a notary's clock lags less than EVIDENCE_GAP."
       ],
       "discriminator": [
         222,
@@ -3148,15 +3275,6 @@ export type Finding = {
         {
           "name": "seat",
           "type": "u8"
-        },
-        {
-          "name": "secret",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
         }
       ]
     },
@@ -3569,6 +3687,92 @@ export type Finding = {
         },
         {
           "name": "nonce",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revealRelease",
+      "docs": [
+        "R4-04, step 2 of a release: the clerk reveals its salt (ReleaseRevealed; kept in the Take) no earlier than EVIDENCE_GAP after",
+        "the release and no later than RELEASE_REVEAL after that. Hunters then check every receipt under the seat commit (prove_released)."
+      ],
+      "discriminator": [
+        253,
+        250,
+        125,
+        73,
+        234,
+        107,
+        117,
+        222
+      ],
+      "accounts": [
+        {
+          "name": "key",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "case",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "case.asker",
+                "account": "case"
+              },
+              {
+                "kind": "account",
+                "path": "case.nonce",
+                "account": "case"
+              }
+            ]
+          }
+        },
+        {
+          "name": "take",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        },
+        {
+          "name": "secret",
           "type": {
             "array": [
               "u8",
@@ -5060,6 +5264,19 @@ export type Finding = {
       ]
     },
     {
+      "name": "releaseCharged",
+      "discriminator": [
+        50,
+        147,
+        183,
+        217,
+        198,
+        35,
+        8,
+        188
+      ]
+    },
+    {
       "name": "releaseProven",
       "discriminator": [
         27,
@@ -5070,6 +5287,19 @@ export type Finding = {
         243,
         161,
         121
+      ]
+    },
+    {
+      "name": "releaseRevealed",
+      "discriminator": [
+        76,
+        66,
+        136,
+        38,
+        93,
+        222,
+        49,
+        2
       ]
     },
     {
@@ -5588,6 +5818,11 @@ export type Finding = {
       "code": 6063,
       "name": "wrongRecipient",
       "msg": "wrong recipient"
+    },
+    {
+      "code": 6064,
+      "name": "releaseState",
+      "msg": "the release is not in the state this needs (not released, already revealed or already charged)"
     }
   ],
   "types": [
@@ -7190,6 +7425,38 @@ export type Finding = {
       }
     },
     {
+      "name": "releaseCharged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "clerk",
+            "type": "pubkey"
+          },
+          {
+            "name": "toFund",
+            "type": "u64"
+          },
+          {
+            "name": "cranker",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "releaseProven",
       "type": {
         "kind": "struct",
@@ -7230,6 +7497,46 @@ export type Finding = {
           {
             "name": "toFund",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "releaseRevealed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "case",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat",
+            "type": "u8"
+          },
+          {
+            "name": "court",
+            "type": "bool"
+          },
+          {
+            "name": "clerk",
+            "type": "pubkey"
+          },
+          {
+            "name": "releasedSlot",
+            "type": "u64"
+          },
+          {
+            "name": "salt",
+            "docs": [
+              "the revealed salt: hunters can check every receipt under this seat commit"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
@@ -8019,25 +8326,22 @@ export type Finding = {
             "type": "pubkey"
           },
           {
-            "name": "salt",
+            "name": "releasedSlot",
             "docs": [
-              "the revealed salt: hunters can check every receipt under this seat commit"
+              "R4-04: step 1; every call under the seat commit started at or before this slot is evidence once the salt is revealed"
             ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "type": "u64"
           },
           {
-            "name": "leaf",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "revealFromSlot",
+            "docs": [
+              "the clerk reveals its salt (reveal_release) in [reveal_from_slot, reveal_until_slot], else charge_release charges it"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "revealUntilSlot",
+            "type": "u64"
           }
         ]
       }
@@ -8186,8 +8490,9 @@ export type Finding = {
           {
             "name": "released",
             "docs": [
-              "R2-02/R3-01: released by release_seat (the salt is then public): this Take can no longer post, and any sealed non-error answer",
-              "under it that started before the release is a provable dropped answer (prove_released)"
+              "R2-02/R3-01/R4-04: released by release_seat (step 1): this Take can no longer post; its salt is revealed by reveal_release",
+              "(step 2, from released_slot + EVIDENCE_GAP), and then any readable sealed answer under it whose call started at or before the",
+              "release is a provable dropped answer (prove_released)"
             ],
             "type": "bool"
           },
@@ -8197,6 +8502,9 @@ export type Finding = {
           },
           {
             "name": "salt",
+            "docs": [
+              "the revealed salt (zero until reveal_release)"
+            ],
             "type": {
               "array": [
                 "u8",
@@ -8206,6 +8514,17 @@ export type Finding = {
           },
           {
             "name": "proven",
+            "type": "bool"
+          },
+          {
+            "name": "revealed",
+            "type": "bool"
+          },
+          {
+            "name": "charged",
+            "docs": [
+              "R4-04: the reveal never came: charged as a silent taker by charge_release"
+            ],
             "type": "bool"
           },
           {

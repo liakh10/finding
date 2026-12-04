@@ -1024,7 +1024,8 @@
   "take_gap": 64,
   "post_gap": 128,
   "evidence_gap": 64,
-  "rules": "post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); late seed when SlotHashes no longer holds ask_slot + 2: sha256(\"FOF-SEED-LATE\" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 4, evidence 2."
+  "release_reveal": 600,
+  "rules": "post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); release (R4-04): release_seat frees the seat with the salt secret, reveal_release(secret) from released_slot + evidence_gap until released_slot + evidence_gap + release_reveal (else charge_release: max(miss_bps of the bond, the seat fee)), prove_released evidence: evidence.after_slot <= released_slot, readable or streamed; late seed when SlotHashes no longer holds ask_slot + 2: sha256(\"FOF-SEED-LATE\" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 16, evidence 2, release reveal 16."
  },
  "salt_inputs": {
   "domain": "4d5581ff336a408309b1caf6ef5727971549ed34f242e8cdb0a51be517f0ebd6",
@@ -1190,6 +1191,96 @@
      "created": 19,
      "joined": 19,
      "left": 509
+    }
+   ],
+   "picks": [
+    {
+     "seat": 0,
+     "k": 0,
+     "T": 1000,
+     "key": "live0"
+    },
+    {
+     "seat": 1,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    },
+    {
+     "seat": 2,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    },
+    {
+     "seat": 3,
+     "k": 0,
+     "T": 1000,
+     "key": "live5"
+    }
+   ]
+  },
+  "roll_rejoined_after_t": {
+   "entries": [
+    {
+     "key": "live0",
+     "created": 10,
+     "joined": 10,
+     "left": 0
+    },
+    {
+     "key": "back11",
+     "created": 11,
+     "joined": 1011,
+     "left": 0
+    },
+    {
+     "key": "back12",
+     "created": 12,
+     "joined": 1012,
+     "left": 0
+    },
+    {
+     "key": "back13",
+     "created": 13,
+     "joined": 1013,
+     "left": 0
+    },
+    {
+     "key": "back14",
+     "created": 14,
+     "joined": 1014,
+     "left": 0
+    },
+    {
+     "key": "live5",
+     "created": 15,
+     "joined": 15,
+     "left": 0
+    },
+    {
+     "key": "back16",
+     "created": 16,
+     "joined": 1016,
+     "left": 0
+    },
+    {
+     "key": "back17",
+     "created": 17,
+     "joined": 1017,
+     "left": 0
+    },
+    {
+     "key": "back18",
+     "created": 18,
+     "joined": 1018,
+     "left": 0
+    },
+    {
+     "key": "back19",
+     "created": 19,
+     "joined": 1019,
+     "left": 0
     }
    ],
    "picks": [

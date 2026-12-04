@@ -161,6 +161,10 @@ const tries = [0, 1, 2, 31].map(i => ({ seat: 1, k: 64, i, len: 50, index: F.dra
 // a roll of 10 entries, 8 departed before T = 1000: the designation skips them (vectors for clients and fuzz)
 const rollEntries = [...Array(10).keys()].map(j => ({ key: j % 5 === 0 ? 'live' + j : null, created: 10 + j, joined: 10 + j, left: j % 5 === 0 ? 0 : 500 + j }));
 const picks = [0, 1, 2, 3].map(seat => ({ seat, k: 0, T: 1000, key: F.pick(rollEntries, slotHash, caseKey, seat, 0, 1000) }));
+// R4-02: the same roll after every departed entry rejoined after T (joined >= T): those entries are skipped like departed ones, so
+// the picks are the same (a rejoin after the seed slot never empties a phase)
+const rejoinedEntries = rollEntries.map(e => (e.left ? { ...e, key: 'back' + e.created, joined: 1000 + e.created, left: 0 } : e));
+const rejoinedPicks = [0, 1, 2, 3].map(seat => ({ seat, k: 0, T: 1000, key: F.pick(rejoinedEntries, slotHash, caseKey, seat, 0, 1000) }));
 
 const vectors = {
   about: 'Finding of Fact canonical bytes (CONTRACT §3, §5, §6, §7). Recompute with program/lib/bytes.mjs; templates built with Apostille\'s canonicaliser (vendor/apostille/canon). Keys are 32-byte stand-ins (hex, base58 where the prompt shows them). Lamports are decimal strings.',
@@ -182,10 +186,10 @@ const vectors = {
   tally: tallies,
   fees,
   cherry_pick: cherry,
-  timing: { take_gap: 64, post_gap: 128, evidence_gap: 64, rules: 'post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); late seed when SlotHashes no longer holds ask_slot + 2: sha256("FOF-SEED-LATE" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 4, evidence 2.' },
+  timing: { take_gap: 64, post_gap: 128, evidence_gap: 64, release_reveal: 600, rules: 'post: receipt.after_slot >= take.slot + take_gap and post slot >= receipt.after_slot + post_gap (FF-22/23); cherry-pick evidence: evidence.after_slot + evidence_gap < seat.posted_slot, evidence grade >= A, notary not faulted (FF-23/24); release (R4-04): release_seat frees the seat with the salt secret, reveal_release(secret) from released_slot + evidence_gap until released_slot + evidence_gap + release_reveal (else charge_release: max(miss_bps of the bond, the seat fee)), prove_released evidence: evidence.after_slot <= released_slot, readable or streamed; late seed when SlotHashes no longer holds ask_slot + 2: sha256("FOF-SEED-LATE" || seed0 || case), seed0 = the newest SlotHashes entry at ask (FF-25). Quick build (local suites): take 2, post 16, evidence 2, release reveal 16.' },
   salt_inputs: { domain: hex(DOMAIN), program_id: 'spgDoTVEkwvR5R75zziFkJChEVTvT1ifxaKXrcNS42p', secret: hex(SECRET) },
   attested,
-  draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws, tries, roll_80_departed: { entries: rollEntries, picks } },
+  draw: { slot_hash: hex(slotHash), case: hex(caseKey), draws, tries, roll_80_departed: { entries: rollEntries, picks }, roll_rejoined_after_t: { entries: rejoinedEntries, picks: rejoinedPicks } },
 };
 const text = JSON.stringify(vectors, null, 1) + '\n';
 if (process.argv.includes('--check')) {

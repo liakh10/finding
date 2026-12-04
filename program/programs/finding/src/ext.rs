@@ -59,7 +59,8 @@ pub enum Seed {
     FellOut,
 }
 /// FF-06: the hash of the first slot >= target that SlotHashes holds; NotYet before it is hashed, FellOut once it left the sysvar
-/// (the caller then uses the late seed fixed at ask, FF-25).
+/// (the caller then uses the late seed fixed at ask, FF-25). R4-03: entries are newest first, so the entry is found by binary search
+/// (at most 10 reads of the 512), whatever the number of slots since the target.
 pub fn seed_from(sysvar: &AccountInfo, target: u64) -> Result<Seed> {
     require_keys_eq!(sysvar.key(), SLOT_HASHES_ID, E::BadSlotHashes);
     let d = sysvar.try_borrow_data()?;
@@ -73,14 +74,17 @@ pub fn seed_from(sysvar: &AccountInfo, target: u64) -> Result<Seed> {
     if target > slot_at(0) {
         return Ok(Seed::NotYet);
     }
-    let mut found = [0u8; 32];
-    for i in 0..n {
-        if slot_at(i) < target {
-            break;
+    // the last (oldest) index whose slot is still >= target: slot_at(lo) >= target holds throughout
+    let (mut lo, mut hi) = (0usize, n - 1);
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2;
+        if slot_at(mid) >= target {
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
-        found = d[16 + 40 * i..48 + 40 * i].try_into().unwrap();
     }
-    Ok(Seed::Ready(found))
+    Ok(Seed::Ready(d[16 + 40 * lo..48 + 40 * lo].try_into().unwrap()))
 }
 /// The newest SlotHashes entry (the seed0 kept at ask and at request_review).
 pub fn newest_hash(sysvar: &AccountInfo) -> Result<[u8; 32]> {
@@ -203,18 +207,6 @@ pub fn roll_set_key(info: &AccountInfo, i: usize, k: &Pubkey) -> Result<()> {
     d[ROLL_KEYS_AT + 32 * i..ROLL_KEYS_AT + 32 * i + 32].copy_from_slice(k.as_ref());
     Ok(())
 }
-pub fn roll_joined(accs: &[AccountInfo], provider: u16, i: u32) -> Result<u64> {
-    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
-    let d = page.try_borrow_data()?;
-    let at = ROLL_JOINED_AT + 4 * (i as usize % ROLL_PAGE);
-    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
-}
-pub fn roll_left(accs: &[AccountInfo], provider: u16, i: u32) -> Result<u64> {
-    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
-    let d = page.try_borrow_data()?;
-    let at = ROLL_LEFT_AT + 4 * (i as usize % ROLL_PAGE);
-    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
-}
 pub fn roll_set_left(info: &AccountInfo, i: usize, slot: u64) -> Result<()> {
     let mut d = info.try_borrow_mut_data()?;
     let at = ROLL_LEFT_AT + 4 * i;
@@ -227,33 +219,58 @@ pub fn roll_set_joined(info: &AccountInfo, i: usize, slot: u64) -> Result<()> {
     d[at..at + 4].copy_from_slice(&(slot.min(u32::MAX as u64) as u32).to_le_bytes());
     Ok(())
 }
-pub fn roll_created(accs: &[AccountInfo], provider: u16, i: u32) -> Result<u64> {
-    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
-    let d = page.try_borrow_data()?;
-    let at = ROLL_CREATED_AT + 4 * (i as usize % ROLL_PAGE);
-    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
-}
 pub fn roll_set_u32_at(info: &AccountInfo, base: usize, i: usize, v: u64) -> Result<()> {
     let mut d = info.try_borrow_mut_data()?;
     let at = base + 4 * i;
     d[at..at + 4].copy_from_slice(&(v.min(u32::MAX as u64) as u32).to_le_bytes());
     Ok(())
 }
-/// FF-36: the roll as it was at slot `t`: the number of entries created before `t` (entries are created in slot order, so it is a
-/// prefix; only the newest entries are read).
-pub fn roll_prefix(accs: &[AccountInfo], provider: u16, t: u64) -> Result<u32> {
-    let mut n = roll_total(accs, provider)?;
-    while n > 0 && roll_created(accs, provider, n - 1)? >= t {
-        n -= 1;
+/// R4-01: one provider's roll pages among `accs`, each checked once (owner, layout, PDA) when the table is made; a draw try then reads
+/// its entry (joined, left, key) from one page in place, with no further lookup or PDA check.
+pub struct Roll<'a, 'info> {
+    pub provider: u16,
+    pub total: u32,
+    pages: Vec<(u16, &'a AccountInfo<'info>)>,
+}
+impl<'a, 'info> Roll<'a, 'info> {
+    pub fn load(accs: &'a [AccountInfo<'info>], provider: u16) -> Result<Self> {
+        let mut pages: Vec<(u16, &'a AccountInfo<'info>)> = Vec::new();
+        for a in accs.iter() {
+            if *a.owner != crate::ID || a.data_len() != ROLL_SPACE {
+                continue;
+            }
+            let page = {
+                let d = a.try_borrow_data()?;
+                if d[..8] != *RollPage::DISCRIMINATOR || u16::from_le_bytes([d[ROLL_PROVIDER_AT], d[ROLL_PROVIDER_AT + 1]]) != provider {
+                    continue;
+                }
+                u16::from_le_bytes([d[ROLL_PAGE_AT], d[ROLL_PAGE_AT + 1]])
+            };
+            if pages.iter().any(|(p, _)| *p == page) {
+                continue; // the same page passed twice (a PDA: one account per page)
+            }
+            roll_check(a, provider, page)?;
+            pages.push((page, a));
+        }
+        let p0 = pages.iter().find(|(p, _)| *p == 0).ok_or(E::MissingRoll)?.1;
+        let total = roll_u32(p0, ROLL_TOTAL_AT)?;
+        Ok(Roll { provider, total, pages })
     }
-    Ok(n)
-}
-/// The clerk at global index `i` of a provider's roll (pages among `accs`).
-pub fn roll_at(accs: &[AccountInfo], provider: u16, i: u32) -> Result<Pubkey> {
-    let page = find_page(accs, provider, (i as usize / ROLL_PAGE) as u16)?;
-    roll_key(page, i as usize % ROLL_PAGE)
-}
-/// The provider's total (page 0).
-pub fn roll_total(accs: &[AccountInfo], provider: u16) -> Result<u32> {
-    roll_u32(find_page(accs, provider, 0)?, ROLL_TOTAL_AT)
+    fn page(&self, i: u32) -> Result<&'a AccountInfo<'info>> {
+        let want = (i as usize / ROLL_PAGE) as u16;
+        Ok(self.pages.iter().find(|(p, _)| *p == want).ok_or(E::MissingRoll)?.1)
+    }
+    /// the slot entry `i` was created
+    pub fn created(&self, i: u32) -> Result<u64> {
+        let d = self.page(i)?.try_borrow_data()?;
+        let at = ROLL_CREATED_AT + 4 * (i as usize % ROLL_PAGE);
+        Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64)
+    }
+    /// entry `i`: (joined, left, key), one page borrow
+    pub fn entry(&self, i: u32) -> Result<(u64, u64, Pubkey)> {
+        let d = self.page(i)?.try_borrow_data()?;
+        let j = i as usize % ROLL_PAGE;
+        let u = |at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as u64;
+        Ok((u(ROLL_JOINED_AT + 4 * j), u(ROLL_LEFT_AT + 4 * j), key_at(&d, ROLL_KEYS_AT + 32 * j)))
+    }
 }
