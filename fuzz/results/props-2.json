@@ -1,63 +1,67 @@
 {
  "seed": "2",
  "scale": 1,
- "started": "2026-12-03T19:53:01.789Z",
+ "started": "2026-12-03T22:28:25.643Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 6
+   "ms": 9
   },
   "vectors": {
    "cases": 1,
-   "ms": 14
+   "ms": 20
   },
   "escape": {
    "cases": 15000,
-   "ms": 1774
+   "ms": 2211
   },
   "recompute": {
    "cases": 10000,
-   "ms": 13379
+   "ms": 12822
   },
   "record": {
    "cases": 5000,
-   "ms": 4469
+   "ms": 4590
   },
   "prepare": {
    "cases": 4000,
-   "ms": 725
+   "ms": 706
   },
   "locator": {
    "cases": 12000,
-   "ms": 1086
+   "ms": 1080
   },
   "tally": {
    "cases": 10000,
-   "ms": 122
+   "ms": 108
   },
   "walk": {
    "cases": 4000,
-   "ms": 15399
+   "ms": 23182
   },
   "selfdeal": {
    "cases": 3000,
-   "ms": 4006
+   "ms": 6204
   },
   "cherry": {
    "cases": 3000,
-   "ms": 617
+   "ms": 685
   },
   "commit": {
    "cases": 3000,
-   "ms": 683
+   "ms": 853
+  },
+  "draw": {
+   "cases": 4000,
+   "ms": 1219
   },
   "attested": {
    "cases": 2000,
-   "ms": 1934
+   "ms": 2140
   }
  },
- "cases": 71002,
- "checks": 530634,
+ "cases": 75002,
+ "checks": 539250,
  "byInv": {
   "K1 tags prefix-free": {
    "checks": 42,
@@ -515,11 +519,15 @@
    "checks": 429,
    "failed": 0
   },
-  "C3 a release needs an answer that cannot count: a readable one is refused": {
+  "C3 a release needs no receipt and costs nothing (R3-04)": {
    "checks": 428,
    "failed": 0
   },
-  "C3 a release with an upstream-error receipt is accepted, no penalty": {
+  "C3 an unreadable 200 never proves a dropped answer": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 an answer sealed after the release (the salt is public) never proves": {
    "checks": 428,
    "failed": 0
   },
@@ -535,7 +543,19 @@
    "checks": 428,
    "failed": 0
   },
-  "C4 a release never pays the clerk": {
+  "C4 the release itself is accepted": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C4 whoever holds the bytes of a dropped readable answer proves it: cheat_bps, prover half, banned (R3-01)": {
+   "checks": 355,
+   "failed": 0
+  },
+  "C4 a dropped answer is proven once": {
+   "checks": 355,
+   "failed": 0
+  },
+  "C4 the forced upstream error proves nothing": {
    "checks": 428,
    "failed": 0
   },
@@ -545,6 +565,22 @@
   },
   "C5 the charge goes to the Review Fund": {
    "checks": 428,
+   "failed": 0
+  },
+  "S4 the Review Fund never falls on a self-proof of a drop": {
+   "checks": 174,
+   "failed": 0
+  },
+  "C4 a streamed answer before the release proves by itself": {
+   "checks": 73,
+   "failed": 0
+  },
+  "DR2 changes after T never move a seat to another clerk": {
+   "checks": 4000,
+   "failed": 0
+  },
+  "DR1 the pick was created before T, on the roll at T, joined before T and not excluded": {
+   "checks": 2803,
    "failed": 0
   },
   "A0 a drawn clerk commits once": {
@@ -626,7 +662,11 @@
   "FZ-06 a second clerk of one operator redraws a seat unprovably (public/response)": 254,
   "FZ-10 a non-streamed, unpublished cherry-pick is unprovable by a third party (response bytes private)": 180,
   "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 246,
-  "FZ-19 a readable answer the clerk dislikes is dropped by a release on a forced upstream error, unpunished": 428
+  "FZ-19 residual: a hunter without the response bytes cannot prove a dropped readable answer": 355,
+  "DR3 nobody share with 24 departed of 28 (expected 0.7 %), per mille": 15,
+  "DR3 nobody share with 90 departed of 100 (expected 3.4 %), per mille": 55,
+  "DR3 nobody share with 200 departed of 220 (expected 4.7 %), per mille": 55,
+  "DR3 nobody share with 980 departed of 1000 (expected 52.4 %), per mille": 558
  },
  "targets": {
   "gateway": true,
@@ -653,6 +693,6 @@
    "what": "slashed 750000000"
   }
  ],
- "ms": 44216,
+ "ms": 55832,
  "newFailures": 0
 }

@@ -1,7 +1,7 @@
 # Finding of Fact invariants (fuzz)
 
 Three checkers, one list of ids:
-- `fuzz/props.mjs`: 71,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
+- `fuzz/props.mjs`: 75,000 seeded cases per run against the model in `fuzz/model/` (written from CONTRACT, SPEC and the BOARD lines that
   fix bytes, never from code), each also run differentially through the other implementations it can load: Apostille's gateway
   canonicaliser (`apostille/gateway/src`, read-only), `program/lib/bytes.mjs`, `clerk/lib`, the clerk's `templates/`. Replay one case:
   `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
@@ -91,6 +91,11 @@ new failure, and its fixed form is asserted.
   unreadable 2xx), costs nothing, clears the taker and the Take never posts again; a release twice is refused; a taker that neither
   posts nor releases pays max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most its bond, to the fund at redesignate or at the tally.
   FZ-19 (reported): a readable answer the clerk dislikes can be dropped by releasing on a forced upstream error.
+- **DR1–DR3 draws over the roll (round 3)**: the pick was created before T, on the roll at T, joined before T and not excluded; a
+  leave, rejoin or new entry after T never moves a seat to another clerk; nobody share ≈ (departed / n)^32. **C3/C4 (round 3)**: a
+  release needs no receipt and costs nothing; prove_released succeeds exactly for a readable answer (with its bytes) or a streamed one
+  sealed before the release, once, at cheat_bps with the prover half; an unreadable 200, an upstream error or a call after the release
+  never proves.
 - **A0–A6 attested**: commits once per drawn clerk; a reveal that does not open its commit is refused (A2); no vote without two matched
   reveals (A1); a miss costs exactly miss_bps once (A3); drawn clerks distinct (A4); a second commit refused (A5); a split draws a third
   once (A6).

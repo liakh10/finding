@@ -300,3 +300,22 @@ export function prepareChunks(text, maxBytes) {
     cur = end;
   }
 }
+
+/* ------------------------------------------------------------------ §1 draws over the roll (FF-36/FF-38, R3-02) */
+// CONTRACT §1: index = u64_le(sha256(h ‖ case ‖ u8 seat ‖ u8 k [‖ u8 i if i > 0])[0..8]) mod n, n = entries created before T (a prefix).
+// Tries i = 0..31: an entry that (re)joined at or after T, or left at or after T, designates nobody; one that left before T, or is
+// excluded, tries again; 32 misses designate nobody. entries: [{key, created, joined, left}] (left 0 = on the roll).
+export const drawIndex = (h, caseKey, seat, k, n, i = 0) => Number(sha256(h, caseKey, u8(seat), u8(k), ...(i > 0 ? [u8(i)] : [])).readBigUInt64LE(0) % BigInt(n));
+export function pickEntry(entries, h, caseKey, seat, k, T, exclude = []) {
+  let n = 0; while (n < entries.length && entries[n].created < T) n++;
+  if (!n) return { key: null, why: 'empty' };
+  for (let i = 0; i < 32; i++) {
+    const e = entries[drawIndex(h, caseKey, seat, k, n, i)];
+    if (e.joined >= T) return { key: null, why: 'joined at or after T', i };
+    if (e.left && e.left < T) continue;
+    if (e.left) return { key: null, why: 'left at or after T', i };
+    if (exclude.includes(e.key)) continue;
+    return { key: e.key, i };
+  }
+  return { key: null, why: '32 misses' };
+}

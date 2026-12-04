@@ -1,6 +1,6 @@
 {
- "built": "2026-12-03T19:39:37.511Z",
- "ref": "6daea6d (6daea6d)",
+ "built": "2026-12-03T22:30:37.464Z",
+ "ref": "0110dd2 (0110dd2)",
  "feature": "quick (finding), default (consumer)",
  "sources": {
   "Cargo.lock": "71dfd4579b0d4751c6f28520eaf4b3ad068249bbd6ba70b963bc4e50f6d97344",
@@ -8,20 +8,20 @@
   "programs/finding-consumer/src/lib.rs": "73b527d4813a6f6f5069f1a39a03c939c6fd0886ee97ed42e0e1f7bd0a8ea6ba",
   "programs/finding/Cargo.toml": "a9408e21bd51505b3b02dd8dd0ed78f5faeb2c70a2219a159aacb317ec45f4cd",
   "programs/finding/src/apostille.rs": "c76c483ba8b48823c266d07f6671740fdaaae4ac86e6335a7f6cd1b70046ebef",
-  "programs/finding/src/bytes.rs": "992b4e81f01788db4b12796420616ee8fa4b01c2a094521abe7fa4177e3ba451",
+  "programs/finding/src/bytes.rs": "aa08ec26b05b0b8140fc3d6bfc255bdea362db3d9791608c37e1b337fdba9c61",
   "programs/finding/src/errors.rs": "7e3bbd2441f9117ea9636d7adb81fb7dca9340fc19409f18332e6c6dea4943ce",
-  "programs/finding/src/events.rs": "6bf804d50f8dddd2dc8cfc1c966b92306b7a993051e9f7c8e6321f958c1a8573",
-  "programs/finding/src/ext.rs": "f4fed9deb48034e72d66a77438c4ef933d500bd5658b9578dd05c74d9be439f5",
-  "programs/finding/src/lib.rs": "fc9c4bc5d3fba540c86fa2f9c97a03ab4eb962e8c20b50969ebf826564d19873",
-  "programs/finding/src/state.rs": "3274e575fb88f577c07714f094549bea5d2e98d39df895c58ac1e753be379009"
+  "programs/finding/src/events.rs": "8a7fede44b06774bfc639600d0d650057bf4b14ccd2271082d0692f120b6fe18",
+  "programs/finding/src/ext.rs": "8d374c35b5e2773044e777e7c345c3b6dc7e299722d6093bbb412109b65f01e6",
+  "programs/finding/src/lib.rs": "0044c53b3f49ed75343117b3c265aa67082ee9bf7c829a1492905a16ebcf2916",
+  "programs/finding/src/state.rs": "4c52fca55636c392925be9979934184d3f10f7060c3f5b20a78b748e21dd877d"
  },
  "binaries": {
   "finding.so": {
-   "sha256": "b2f0b5eae509cc209f4789f9a5116ca004899db85969b7c4aa626092805ac0e1",
-   "bytes": 888632
+   "sha256": "5904b42bc4ad10b8e8bc0de1beb8b1a1c47824a2d19072b11d5b7499fc632dcd",
+   "bytes": 911304
   },
   "finding_consumer.so": {
-   "sha256": "feae635a18a9b01ea7a0f7e574e5277c0a56ae5acaebbf64efc1563e9d27b066",
+   "sha256": "3b94ef169370bf7840a722db1fca5c144230ae879f52fdbe744e9365c8069809",
    "bytes": 208480
   }
  },

@@ -239,19 +239,39 @@ export class World {
       k.lastPost = maxb(k.lastPost, this.slot); // a take locks the bond like an answer
     });
   }
-  /** R2-02 (program 6daea6d): the taker gives the seat back by showing a sealed answer under its own commit that cannot count (an
-   *  upstream error, or a 2xx the answer check does not read); no penalty; that Take can never post */
-  releaseSeat(owner, id, court, seat, clerk, receiptId) {
+  /** R2-02/R3-04: the taker gives the seat back (an answer that cannot count, or a notary that refused): no receipt, no penalty; the
+   *  salt becomes public and that Take never posts */
+  releaseSeat(owner, id, court, seat, clerk) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
       const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
       const s = panel.seats[seat]; need(s && s.status === 'open', 'SeatState');
       const k = this.clerks.get(clerk); need(k && k.owner === owner, 'NotOwner');
       need((s.takers || []).includes(clerk) && !(s.released || []).includes(clerk), 'WrongAccount');
-      const x = this.receipt(receiptId); need(x && this.slot >= x.beforeSlot && x.rq === this.ownRequestCommit(id, court, seat, clerk), 'WrongRequest');
-      need(x.error || x.letter === null, 'Policy');
-      (s.released ||= []).push(clerk); if (s.taker === clerk) s.taker = null;
+      (s.released ||= []).push(clerk); (s.releasedSlot ||= {})[clerk] = this.slot; if (s.taker === clerk) s.taker = null;
       const sc = this.saltCommits.get(`${id}|${court ? 1 : 0}|${seat}|${clerk}`); if (sc) sc.revealed = true;
+    });
+  }
+  /** R3-01/FF-37 + b00a02c: anyone shows a sealed answer under a released commit, started before the release, that the answer check
+   *  reads (its bytes: only who holds them), or any streamed one: cheat_bps of the bond, the prover half (cap), the clerk banned.
+   *  An unreadable 200 or an upstream error proves nothing. */
+  proveReleased(prover, id, court, seat, clerk, receiptId) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
+      const s = panel.seats[seat]; need(s && (s.released || []).includes(clerk) && !(s.provenReleased || []).includes(clerk), 'NotACherryPick');
+      const x = this.receipt(receiptId); need(x && this.slot >= x.beforeSlot && x.rq === this.ownRequestCommit(id, court, seat, clerk), 'NotACherryPick');
+      need(x.afterSlot < s.releasedSlot[clerk] && !x.error, 'NotACherryPick');
+      const bytesKnown = x.published || this.clerks.get(x.caller)?.owner === prover || x.caller === prover || (o_holders.get(x.id) || []).includes(prover);
+      need(x.streamed || (bytesKnown && x.letter !== null), 'NotACherryPick');
+      const k = this.clerks.get(clerk);
+      const { slash, to_prover: toProver } = cheatOf(this.params, k.bond);
+      this.mv('clerk:' + clerk, 'w:' + prover, toProver); this.mv('clerk:' + clerk, 'fund', slash - toProver); k.bond -= slash; k.cheats++;
+      this.stats.fundIn += slash - toProver; this.stats.cheats++;
+      if (k.honest) this.stats.honestSlashed += slash;
+      if (k.status === 'active') { for (const p of k.caps) this.rollDel(p, clerk); k.status = 'cheated'; }
+      (s.provenReleased ||= []).push(clerk);
+      return { slash, toProver };
     });
   }
   /** R2-03: a seat still held by its phase taker at the tally: the taker pays max(bond × miss_bps, the seat fee), at most its bond */
@@ -668,6 +688,8 @@ function restoreMap(live, snap) {
   for (const [k, v] of snap) { const cur = live.get(k); if (isPlain(cur) && isPlain(v)) deepAssign(cur, v); else live.set(k, v); }
 }
 export const REVEAL_SLOTS = 300n;
+/** who holds a receipt's response bytes besides its caller (a test may hand them on) */
+export const o_holders = new Map();
 export const LATE_TAKE = 1100n; // CONTRACT §1 (6daea6d): take gap 64 + call and notary clock 150 + merge 600 + post gap 128 + margin
 const seatEnd = (panel, s) => s.att?.end ?? panel.answerEnd;
 export const attCommit = (id, seat, clerk, letter, nonce) => `cm:${id}|${seat}|${clerk}|${letter}|${nonce}`;

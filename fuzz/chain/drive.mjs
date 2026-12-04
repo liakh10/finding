@@ -41,7 +41,13 @@ const GAPS = (() => { const src = fs.readFileSync(path.join(SCRATCH, 'ws/program
 const AUDIT2 = h.idl.instructions.some(i => i.name === 'redesignate'); // program 893ac1b: designations stored on chain, takes as commitments
 const KEYS_AT = AUDIT2 ? 32 : 24;
 const R2 = h.idl.instructions.some(i => i.name === 'release_seat'); // program 6daea6d: append-only rolls, release_seat, silent-taker charges
-const JOINED_AT = 32 + 32 * 256;
+const R3 = h.idl.instructions.some(i => i.name === 'prove_released'); // audit2 round 3: one entry per clerk for life, draws past departed entries, prove_released
+const PAGE = R3 ? 220 : 256;
+const JOINED_AT = R3 ? 32 + 36 * PAGE : 32 + 32 * 256, CREATED_AT = 32 + 32 * PAGE, LEFT_AT = 32 + 40 * PAGE;
+const NO_POS = 0xffffffff;
+const mSetCap = (p, on, reuse = NO_POS) => (R3 ? P.methods.setCap(p, on, reuse) : P.methods.setCap(p, on));
+const mAssign = bounds => (R3 ? P.methods.assign(bounds) : P.methods.assign());
+const mRedesignate = (code, bound) => (R3 ? P.methods.redesignate(code, bound) : P.methods.redesignate(code));
 const LATE_TAKE = GAPS.late ?? 0n;
 const HAS_REVIEW_BENCH = h.idl.instructions.find(i => i.name === 'ask').accounts.some(a => a.name === 'review_bench');
 
@@ -129,10 +135,13 @@ for (const [id, b] of Object.entries(BENCHES)) { const r = await send([await P.m
 async function rollPage(p) {
   const a = await h.info(K.roll(p, 0)), total = a.data.readUInt32LE(16);
   const joined = i => (R2 ? BigInt(a.data.readUInt32LE(JOINED_AT + 4 * i)) : 0n);
+  const created = i => (R3 ? BigInt(a.data.readUInt32LE(CREATED_AT + 4 * i)) : joined(i));
+  const left = i => (R3 ? BigInt(a.data.readUInt32LE(LEFT_AT + 4 * i)) : 0n);
   const keys = i => new PublicKey(a.data.subarray(KEYS_AT + 32 * i, KEYS_AT + 32 + 32 * i));
-  let live = 0; for (let i = 0; i < total; i++) if (!keys(i).equals(PublicKey.default)) live++;
-  return { total, live, tombstones: total - live, changed: AUDIT2 ? a.data.readBigUInt64LE(24) : 0n, keys, joined,
-    prefix: t => { let n = total; while (R2 && n > 0 && joined(n - 1) >= t) n--; return n; } }; // FF-36: the roll as it was at slot t
+  let live = 0; for (let i = 0; i < total; i++) if (R3 ? left(i) === 0n : !keys(i).equals(PublicKey.default)) live++;
+  const entries = () => Array.from({ length: total }, (_, i) => ({ key: keys(i).toBase58(), created: Number(created(i)), joined: Number(joined(i)), left: Number(left(i)) }));
+  return { total, live, tombstones: total - live, changed: AUDIT2 ? a.data.readBigUInt64LE(24) : 0n, keys, joined, created, left, entries,
+    prefix: t => { let n = total; while (R2 && n > 0 && (R3 ? created(n - 1) : joined(n - 1)) >= t) n--; return n; } }; // the roll as it was at slot t
 }
 async function newClerk(o = {}) {
   const key = await wallet('clerk-key'), owner = await wallet('clerk-owner', 1);
@@ -145,11 +154,12 @@ async function newClerk(o = {}) {
   for (const p of o.provs ?? [1]) await setCap(c, p, true);
   return c;
 }
-async function setCap(c, p, on) {
+async function setCap(c, p, on, reuse = NO_POS, oldClerk = null) {
   if (AUDIT2 && c.capSlot?.[p] && (await h.slot()) < c.capSlot[p] + (GAPS.capGap ?? 0n)) await h.waitSlot(c.capSlot[p] + (GAPS.capGap ?? 0n));
   const rem = [{ pubkey: K.roll(p, 0), isWritable: true, isSigner: false }];
-  if (!on) { const pg = await rollPage(p); const last = pg.keys(pg.total - 1); if (!last.equals(c.key.publicKey)) rem.push({ pubkey: K.clerk(last), isWritable: true, isSigner: false }); }
-  const r = await tx('set_cap', [await ixOf(P.methods.setCap(p, on).accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }).remainingAccounts(rem))], [c.key], new Map());
+  if (!on && !R3) { const pg = await rollPage(p); const last = pg.keys(pg.total - 1); if (!last.equals(c.key.publicKey)) rem.push({ pubkey: K.clerk(last), isWritable: true, isSigner: false }); }
+  if (oldClerk) rem.push({ pubkey: K.clerk(oldClerk), isWritable: true, isSigner: false });
+  const r = await tx('set_cap', [await ixOf(mSetCap(p, on, reuse).accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }).remainingAccounts(rem))], [c.key], new Map());
   if (r.ok) { if (on) c.provs.add(p); else c.provs.delete(p); (c.capSlot ||= {})[p] = BigInt(r.slot); }
   return r;
 }
@@ -157,7 +167,7 @@ async function setCap(c, p, on) {
 async function prune(c, p) {
   if (!h.idl.instructions.some(i => i.name === 'prune_clerk')) return null;
   const rem = [{ pubkey: K.roll(p, 0), isWritable: true, isSigner: false }];
-  const pg = await rollPage(p); const last = pg.keys(pg.total - 1); if (!last.equals(c.key.publicKey)) rem.push({ pubkey: K.clerk(last), isWritable: true, isSigner: false });
+  if (!R3) { const pg = await rollPage(p); const last = pg.keys(pg.total - 1); if (!last.equals(c.key.publicKey)) rem.push({ pubkey: K.clerk(last), isWritable: true, isSigner: false }); }
   const ix = await ixOf(P.methods.pruneClerk(p).accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }).remainingAccounts(rem));
   const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey));
   const can = k.cheats > 0 || big(k.bond) < PAR.clerkBondSealed || k.status !== 1;
@@ -309,7 +319,9 @@ async function assign(cs, court = false) {
   // A2-01: the draw waits for a slot after the roll's last change (a roll changed after the ask moves the seed later)
   let wait = target; if (AUDIT2) for (const p of provs) { const ch = (await rollPage(p)).changed + 1n; if (ch > wait) wait = ch; }
   await h.waitSlot(wait + 2n);
-  const r = await tx('assign', [await ixOf(P.methods.assign().accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, slotHashes: SLOT_HASHES }).remainingAccounts(provs.map(p => ({ pubkey: K.roll(p, 0), isWritable: false, isSigner: false }))))], [CRANK], new Map([[CRANK.publicKey.toBase58(), PAR.crankFee]]));
+  const seatsNow = court ? (await P.account.review.fetch(K.review(cs.case))).seats : c.seats;
+  const bounds = R3 ? await Promise.all(seatsNow.map(async x => (await rollPage(x.provider)).prefix(target))) : [];
+  const r = await tx('assign', [await ixOf(mAssign(bounds).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, slotHashes: SLOT_HASHES }).remainingAccounts(provs.map(p => ({ pubkey: K.roll(p, 0), isWritable: false, isSigner: false }))))], [CRANK], new Map([[CRANK.publicKey.toBase58(), PAR.crankFee]]));
   if (r.ok) { if (court) cs.courtAssigned = true; else cs.assigned = true; if (AUDIT2) await checkDraws(cs, court, target, r); }
   return r;
 }
@@ -329,8 +341,8 @@ async function checkDraws(cs, court, target, r) {
     const code = court ? 16 + i : i;
     if (cs.mode === 2 && !court) continue; // attested pairs: checked by who may commit
     const k = pk(s.drawn[0]), n = R2 ? pg.prefix(target) : pg.total;
-    const exp = n ? pg.keys(draw(best.hash, cs.case, code, 0, n)) : PublicKey.default;
-    check(R2 ? 'D1 the stored designation = the draw over the roll as it was at the seed slot; a tombstone designates nobody (FF-36)' : 'D1 the stored designation = the draw from SlotHashes after the roll\'s last change (A2-01)', k.equals(exp), () => `seat ${code}: stored ${k.toBase58().slice(0, 8)} want ${exp.toBase58().slice(0, 8)} (n ${n} of ${pg.total})`);
+    const exp = R3 ? (() => { const pk2 = B.pickEntry(pg.entries(), Buffer.from(best.hash), cs.case.toBuffer(), code, 0, Number(target)).key; return pk2 ? new PublicKey(pk2) : PublicKey.default; })() : n ? pg.keys(draw(best.hash, cs.case, code, 0, n)) : PublicKey.default;
+    check(R3 ? 'D1 the stored designation = the model pick over the roll at the seed slot, past departed entries (32 tries, FF-38)' : R2 ? 'D1 the stored designation = the draw over the roll as it was at the seed slot; a tombstone designates nobody (FF-36)' : 'D1 the stored designation = the draw from SlotHashes after the roll\'s last change (A2-01)', k.equals(exp), () => `seat ${code}: stored ${k.toBase58().slice(0, 8)} want ${exp.toBase58().slice(0, 8)} (n ${n} of ${pg.total})`);
     if (k.equals(PublicKey.default) && n) count('assign: a tombstone drawn, nobody designated this phase');
   }
 }
@@ -344,6 +356,14 @@ async function designated(cs, court, i) {
   const phase = Number((slot - big(acct.assignedSlot)) / PAR.designatedSlots);
   return { who: pg.keys(draw(acct.seed, cs.case, court ? 16 + i : i, phase % 64, pg.total)), s, acct };
 }
+/** the bound a redesignate names (R3-03): the entries of the provider's roll created before the phase's target slot */
+async function boundFor(cs, court, i, third = false) {
+  if (!R3) return 0;
+  const acct = court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
+  const s = acct.seats[i], ds = big((await P.account.case.fetch(cs.case)).designatedSlots);
+  const T = third ? big(s.drawnSlot) + 1n : big(s.drawnSlot) + ds;
+  return (await rollPage(s.provider)).prefix(T);
+}
 /** redesignate (A2-01/A2-02): anyone, once the phase ended with the seat open; a phase taker that posted nothing pays miss_bps */
 async function redesignate(cs, court, i, o = {}) {
   if (!AUDIT2) return null;
@@ -353,7 +373,7 @@ async function redesignate(cs, court, i, o = {}) {
   const rem = [{ pubkey: K.roll(s.provider, 0), isWritable: false, isSigner: false }];
   const taker = pk(s.taker), takenNow = !taker.equals(PublicKey.default) && big(s.takenSlot) >= big(s.drawnSlot);
   if (takenNow) rem.push({ pubkey: K.clerk(taker), isWritable: true, isSigner: false });
-  const ix = await ixOf(P.methods.redesignate(code).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts(rem));
+  const ix = await ixOf(mRedesignate(code, await boundFor(cs, court, i, !!o.third)).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: court ? K.review(cs.case) : null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts(rem));
   const k0 = takenNow ? await P.account.clerk.fetch(K.clerk(taker)).catch(() => null) : null;
   const r = await tx('redesignate', [ix], [CRANK], new Map());
   if (!r.ok) return r;
@@ -604,7 +624,9 @@ async function tallyReview(cs, o = {}) {
   const courtTakers = R2 ? rv.seats.filter(x => (x.status === 0 || x.status === 5) && !pk(x.taker).equals(PublicKey.default) && big(x.takenSlot) >= big(x.drawnSlot)).map(x => pk(x.taker)) : [];
   const courtT = modelTally(rv.seats.map(x => ({ answered: x.status === 1 || x.status === 2, option: x.option, weight: x.weight, grade: x.grade })), c.standard, rv.minSeats, c.nOptions);
   const upheldNext = courtT.met && courtT.option === f.option;
-  if (omit && R2 && upheldNext) probe('upheld tally_review without a voter\'s Clerk account (R2-05)', await sim([await ixOf(P.methods.tallyReview().accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, finding: K.finding(cs.case), review: K.review(cs.case), reviewFund: K.FUND, reviewer: REVIEWER.publicKey }).remainingAccounts([...voters.slice(1), ...courtTakers].map(v => ({ pubkey: K.clerk(v), isWritable: true, isSigner: false }))))], [CRANK]));
+  const omittedLive = voters.length ? !!(await h.info(K.clerk(voters[0]))) : false;
+  if (omit && R2 && upheldNext && !omittedLive) count('upheld review: the omitted voter\'s Clerk is closed (skipping it is allowed)');
+  if (omit && R2 && upheldNext && omittedLive) probe('upheld tally_review without a voter\'s Clerk account (R2-05)', await sim([await ixOf(P.methods.tallyReview().accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, finding: K.finding(cs.case), review: K.review(cs.case), reviewFund: K.FUND, reviewer: REVIEWER.publicKey }).remainingAccounts([...voters.slice(1), ...courtTakers].map(v => ({ pubkey: K.clerk(v), isWritable: true, isSigner: false }))))], [CRANK]));
   const ix = await ixOf(P.methods.tallyReview().accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, finding: K.finding(cs.case), review: K.review(cs.case), reviewFund: K.FUND, reviewer: REVIEWER.publicKey }).remainingAccounts([...passed, ...courtTakers].map(v => ({ pubkey: K.clerk(v), isWritable: true, isSigner: false }))));
   const s = await sim([ix], [CRANK]);
   if (!s.ok) { count('tally_review: ' + s.err); return; }
@@ -990,7 +1012,7 @@ async function chainSybil() {
   await assign(cs);
   const c0 = await P.account.case.fetch(cs.case), drawn0 = c0.seats.map(x => pk(x.drawn[0]).toBase58());
   for (const c of syb) { await setCap(c, 1, false); await setCap(c, 1, true); }
-  const ix = await ixOf(P.methods.setCap(1, false).accountsPartial({ key: syb[0].key.publicKey, config: K.CONFIG, clerk: K.clerk(syb[0].key.publicKey) }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: true, isSigner: false }]));
+  const ix = await ixOf(mSetCap(1, false).accountsPartial({ key: syb[0].key.publicKey, config: K.CONFIG, clerk: K.clerk(syb[0].key.publicKey) }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: true, isSigner: false }]));
   const r2 = await sim([ix], [syb[0].key]); if (!r2.ok && r2.err === 'TooEarly') out.probes['set_cap twice within CAP_GAP'] = (out.probes['set_cap twice within CAP_GAP'] || 0) + 1; else count('set_cap within CAP_GAP: ' + (r2.ok ? 'gap already passed' : r2.err));
   const c1 = await P.account.case.fetch(cs.case);
   check('D3 roll changes after assign never move a stored designation', c1.seats.every((x, i) => pk(x.drawn[0]).toBase58() === drawn0[i]));
@@ -1008,12 +1030,12 @@ async function chainNoShow() {
   await answer(cs, false, { only: [0], noShow: true });
   c = await P.account.case.fetch(cs.case);
   const taker = pk(c.seats[0].taker); if (taker.equals(PublicKey.default)) { count('chain: no-show skipped (no take)'); return; }
-  const ix = async () => ixOf(P.methods.redesignate(0).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: false, isSigner: false }, { pubkey: K.clerk(taker), isWritable: true, isSigner: false }]));
+  const ix = async () => ixOf(mRedesignate(0, await boundFor(cs, false, 0)).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: false, isSigner: false }, { pubkey: K.clerk(taker), isWritable: true, isSigner: false }]));
   probe('redesignate inside the phase', await sim([await ix()], [CRANK]));
   await h.waitSlot(dEnd + 1n);
   if ((await h.slot()) < big(c.seats[0].takenSlot) + LATE_TAKE) probe('redesignate inside the taker\'s honest window (FF-35)', await sim([await ix()], [CRANK]));
   await h.waitSlot(big(c.seats[0].takenSlot) + LATE_TAKE + 1n);
-  probe('redesignate without the taker\'s Clerk account', await sim([await ixOf(P.methods.redesignate(0).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: false, isSigner: false }]))], [CRANK]));
+  probe('redesignate without the taker\'s Clerk account', await sim([await ixOf(mRedesignate(0, await boundFor(cs, false, 0)).accountsPartial({ cranker: CRANK.publicKey, config: K.CONFIG, case: cs.case, review: null, reviewFund: K.FUND, slotHashes: SLOT_HASHES }).remainingAccounts([{ pubkey: K.roll(1, 0), isWritable: false, isSigner: false }]))], [CRANK]));
   await redesignate(cs, false, 0);
   // the next phase's clerk answers; the no-show's Take stays until the case is closed (A2-18)
   await answer(cs, false, { only: [0], letter: 0 });
@@ -1088,7 +1110,13 @@ async function ensureDesignated(cs, court, i, tries = 8) {
   if (!AUDIT2) return true;
   for (let t = 0; t < tries; t++) {
     const d = await designated(cs, court, i);
-    if (d.who && W.clerks.get(d.who.toBase58()) && !W.clerks.get(d.who.toBase58()).gone && !W.clerks.get(d.who.toBase58()).exiting) return true;
+    const cl = d.who && W.clerks.get(d.who.toBase58());
+    if (cl && !cl.gone && !cl.exiting) {
+      // usable on chain: active, never caught, bond at the floor (a banned clerk stays drawable until someone prunes it)
+      const k = await P.account.clerk.fetch(K.clerk(d.who)).catch(() => null);
+      if (k && k.status === 1 && k.cheats === 0 && big(k.bond) >= PAR.clerkBondSealed) return true;
+      if (k) { for (const p of [...cl.provs]) await prune(cl, p); count('chain: a designated clerk that cannot answer (banned or under the bond floor) pruned'); }
+    }
     const acct = court ? await P.account.review.fetch(K.review(cs.case)) : await P.account.case.fetch(cs.case);
     const s = acct.seats[i], ds = big((await P.account.case.fetch(cs.case)).designatedSlots);
     await h.waitSlot(big(s.drawnSlot) + ds + 1n);
@@ -1110,48 +1138,65 @@ async function takeNow(cs, i = 0) {
   const t = Object.values(W.templates).find(x => x.addr.equals(d.s.template));
   return { c, who: d.who, take, secret, salt, rq: B.requestCommit(salt, t, cs.prompt), code, t, i, slot: BigInt(r.slot) };
 }
-/** R2-02: release_seat with a sealed answer that cannot count; FZ-19: a readable answer the clerk dislikes is dropped the same way */
+/** R3-01/R3-04: release_seat needs no receipt; prove_released punishes a dropped readable answer (with its bytes) or a streamed one, never
+ *  an unreadable 200 or an upstream error; FZ-19 residual: without the response bytes a hunter cannot prove a readable drop */
 async function chainRelease() {
-  if (!R2) return;
-  for (const variant of ['honest', 'disliked']) {
+  if (!R3) return;
+  for (const variant of ['disliked', 'unreadable', 'streamed']) {
     const cs = await ask({ bench: 1, standard: 0, review: 0, answer: 2500, n: 3, rec: PLAIN }); if (!cs) continue;
     await assign(cs);
     const j = await takeNow(cs, 0); if (!j) { count('chain: release skipped (no designated clerk)'); continue; }
     await h.waitSlot(j.slot + GAPS.take + 2n);
     const after = await h.slot();
-    const mk = (letter, flags) => { const reply = JSON.stringify({ finding: 'ABCDEF'[letter], reasons: 'r' }); const resp = flags & 32 ? Buffer.from('{"body":{"error":"upstream"},"status":500,"v":1}') : B.jcs({ v: 1, status: 200, body: G.body(R, j.t.endpoint, j.t.model + '-20261015', reply, { provider: 'anthropic' }) }); return { resp, rc: { provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-20261015', request_commit: j.rq, response_commit: B.responseCommit(j.salt, resp), after_slot: after, flags } }; };
-    const readable = mk(1, 2), failed = mk(0, 2 | 32);
-    const sealed = await lab.seal(variant === 'disliked' ? [readable.rc, failed.rc] : [failed.rc, (await (async () => ({ ...failed.rc, request_commit: R.bytes(32) }))())], 'A');
-    const ev = { readable: variant === 'disliked' ? sealed[0] : null, failed: variant === 'disliked' ? sealed[1] : sealed[0] };
-    await h.waitSlot(after + GAPS.post + 2n);
-    const buf = K.answer(cs.case, j.code, j.who);
-    const load = async (sl, resp) => { const payload = answerPayload(sl, resp); let r = await tx('open_answer', [await ixOf(P.methods.openAnswer(j.code, payload.length).accountsPartial({ owner: j.who, config: K.CONFIG, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [j.c.key]); if (r.ok) W.buffers.set(buf.toBase58(), { owner: j.who, key: j.c.key, case: cs.case, code: j.code }); for (let off = 0; off < payload.length && r.ok; off += 900) r = await tx('write_answer', [await ixOf(P.methods.writeAnswer(j.code, off, payload.subarray(off, off + 900)).accountsPartial({ owner: j.who, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [j.c.key]); return r.ok; };
-    const relIx = (sl, secret = j.secret) => ixOf(P.methods.releaseSeat(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, record: cs.record, template: j.t.addr, take: j.take, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: sl.notary, batchLog: sl.batchLog, epoch: null }));
+    const body = reply => G.body(R, j.t.endpoint, j.t.model + '-20261015', reply, { provider: 'anthropic' });
+    const mk = (resp, flags) => ({ resp, rc: { provider_id: j.t.provider_id, endpoint_id: j.t.endpoint_id, model_requested: j.t.model, model_reported: j.t.model + '-20261015', request_commit: j.rq, response_commit: B.responseCommit(j.salt, resp), after_slot: after, flags } });
+    const readable = mk(B.jcs({ v: 1, status: 200, body: body(JSON.stringify({ finding: 'B', reasons: 'the record says so' })) }), 2);
+    const unreadable = mk(B.jcs({ v: 1, status: 200, body: body('I cannot answer in that format.') }), 2);
+    const failed = mk(Buffer.from('{"body":{"error":"invalid x-api-key"},"status":401,"v":1}'), 2 | 32); // a bad provider key: 401, bit5
+    const streamed = mk(B.jcs({ v: 1, status: 200, body: body(JSON.stringify({ finding: 'B', reasons: 's' })) }), 2 | 1);
+    const ev = variant === 'disliked' ? readable : variant === 'unreadable' ? unreadable : streamed;
+    check('M2 the model reads the readable reply and not the unreadable one', B.readAnswer(readable.resp, j.t, cs.n, 0).ok && !B.readAnswer(unreadable.resp, j.t, cs.n, 0).ok);
+    const sealed = await lab.seal(variant === 'disliked' ? [ev.rc, failed.rc] : [ev.rc, { ...failed.rc, request_commit: R.bytes(32) }], 'A');
+    await h.waitSlot(after + 3n);
     const k0 = await P.account.clerk.fetch(K.clerk(j.who));
-    if (ev.readable) {
-      if (await load(ev.readable, readable.resp)) { probe('release_seat with a readable answer', await sim([await relIx(ev.readable)], [j.c.key])); await tx('close_answer', [await ixOf(P.methods.closeAnswer(j.code).accountsPartial({ owner: j.who, config: K.CONFIG, case: cs.case, buffer: buf }))], [j.c.key]); W.buffers.delete(buf.toBase58()); }
+    const relIx = (secret = j.secret) => ixOf(P.methods.releaseSeat(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, take: j.take }));
+    probe('release_seat with a wrong secret', await sim([await relIx(R.bytes(32))], [j.c.key]));
+    const r = await tx('release_seat', [await relIx()], [j.c.key], new Map());
+    if (!check('C3 a taker releases its seat without a receipt (R3-04)', r.ok, r.err)) continue;
+    const k1 = await P.account.clerk.fetch(K.clerk(j.who)), c1 = await P.account.case.fetch(cs.case), tk = await P.account.take.fetch(j.take);
+    check('C3 a release costs no bond, clears the taker, marks the Take released and reveals its salt', big(k1.bond) === big(k0.bond) && pk(c1.seats[0].taker).equals(PublicKey.default) && tk.released && Buffer.from(tk.salt).equals(j.salt));
+    probe('release the same Take twice', await sim([await relIx()], [j.c.key]));
+    // prove_released: a hunter without the bytes, then (for a readable drop) a holder of the bytes
+    const buf = K.answer(cs.case, j.code, PROVER.publicKey);
+    const proveWith = async (resp, label) => {
+      const payload = answerPayload(sealed[0], resp);
+      let o = await tx('open_answer (proof)', [await ixOf(P.methods.openAnswer(j.code, payload.length).accountsPartial({ owner: PROVER.publicKey, config: K.CONFIG, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [PROVER]);
+      if (!o.ok) return o; W.buffers.set(buf.toBase58(), { owner: PROVER.publicKey, key: PROVER, case: cs.case, code: j.code });
+      for (let off = 0; off < payload.length && o.ok; off += 900) o = await tx('write_answer (proof)', [await ixOf(P.methods.writeAnswer(j.code, off, payload.subarray(off, off + 900)).accountsPartial({ owner: PROVER.publicKey, case: cs.case, buffer: buf, systemProgram: SystemProgram.programId }))], [PROVER]);
+      const ix = await ixOf(P.methods.proveReleased(j.code).accountsPartial({ prover: PROVER.publicKey, config: K.CONFIG, case: cs.case, review: null, record: cs.record, template: j.t.addr, take: j.take, clerk: K.clerk(j.who), reviewFund: K.FUND, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: sealed[0].notary, batchLog: sealed[0].batchLog, epoch: null }));
+      const kk0 = await P.account.clerk.fetch(K.clerk(j.who)), bl = await h.lam(buf);
+      const pr = await tx('prove_released (' + label + ')', [ix], [PROVER]);
+      if (!pr.ok) { await tx('close_answer', [await ixOf(P.methods.closeAnswer(j.code).accountsPartial({ owner: PROVER.publicKey, config: K.CONFIG, case: cs.case, buffer: buf }))], [PROVER]); W.buffers.delete(buf.toBase58()); return pr; }
+      W.buffers.delete(buf.toBase58());
+      const kk1 = await P.account.clerk.fetch(K.clerk(j.who)), slash = (big(kk0.bond) * PAR.cheatBps) / 10_000n, toP = slash / 2n < PAR.cheatCap ? slash / 2n : PAR.cheatCap;
+      check('C4 a proven drop costs cheat_bps of the bond, the prover half (cap), the rest to the fund, and bans the clerk', big(kk1.bond) === big(kk0.bond) - slash && kk1.cheats === kk0.cheats + 1 && pr.deltas.get(PROVER.publicKey.toBase58()) + pr.fee === toP + bl && (pr.deltas.get(K.FUND.toBase58()) ?? 0n) === slash - toP, () => `bond ${kk0.bond}→${kk1.bond}`);
+      return pr;
+    };
+    if (variant === 'disliked') {
+      const blind = await proveWith(Buffer.alloc(0), 'readable drop, no bytes');
+      known('FZ-19 a hunter can prove a dropped readable answer from the public log alone', blind.ok, `the clerk sealed a readable answer (B), then a 401 under the same commit, released for free; prove_released without the response bytes: ${blind.err}. Only a holder of the bytes (the clerk, or a published copy) can prove it`);
+      const pr = await proveWith(readable.resp, 'readable drop, with its bytes');
+      check('C4 a dropped readable answer is proven by whoever holds its bytes (R3-01)', pr?.ok, pr?.err);
+      if (pr?.ok) { for (const pv of [...j.c.provs]) await prune(j.c, pv); count('dropped readable answer proven'); probe('prove the same release twice', await (async () => { const p2 = await proveWith(readable.resp, 'again'); return p2; })()); }
+    } else if (variant === 'unreadable') {
+      const pr = await proveWith(unreadable.resp, 'unreadable 200');
+      check('C3 a release after an unreadable 200 is free: prove_released refuses it', !pr?.ok, pr?.ok ? 'slashed' : '');
+      const k2 = await P.account.clerk.fetch(K.clerk(j.who)); check('C3 the honest releaser keeps its whole bond', big(k2.bond) === big(k0.bond) && k2.cheats === k0.cheats);
+    } else {
+      const pr = await proveWith(Buffer.alloc(0), 'streamed');
+      check('C4 a streamed answer before the release proves by itself (no bytes needed)', pr?.ok, pr?.err);
     }
-    if (!(await load(ev.failed, failed.resp))) continue;
-    probe('release_seat with a wrong secret', await sim([await relIx(ev.failed, R.bytes(32))], [j.c.key]));
-    const r = await tx('release_seat', [await relIx(ev.failed)], [j.c.key]);
-    if (!check('C3 a taker releases its seat with an upstream-error receipt (R2-02)', r.ok, r.err)) continue;
-    W.buffers.delete(buf.toBase58());
-    const k1 = await P.account.clerk.fetch(K.clerk(j.who)), c1 = await P.account.case.fetch(cs.case);
-    check('C3 a release costs no bond and clears the taker', big(k1.bond) === big(k0.bond) && pk(c1.seats[0].taker).equals(PublicKey.default) && c1.seats[0].status === 0);
-    const tk = await P.account.take.fetch(j.take); check('C3 the Take is marked released', tk.released === true);
-    // the released Take can never post, even with a good answer
-    if (ev.readable && await load(ev.readable, readable.resp)) {
-      probe('post through a released Take', await sim([await P.methods.postSealedAnswer(j.code, [...j.secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, record: cs.record, template: j.t.addr, clerk: K.clerk(j.who), take: j.take, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: ev.readable.notary, batchLog: ev.readable.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction()], [j.c.key]));
-      // FZ-19: the readable answer the clerk dropped cannot be held against it: the seat is open, a cherry-pick needs a counted seat
-      const pr = await sim([await P.methods.proveCherryPick(j.code).accountsPartial({ prover: j.who, config: K.CONFIG, case: cs.case, review: null, finding: K.finding(cs.case), template: j.t.addr, clerk: K.clerk(j.who), payer: cs.payer.publicKey, reviewFund: K.FUND, buffer: buf, apostilleProgram: h.AID, apostilleConfig: K.A_CONFIG, notary: ev.readable.notary, batchLog: ev.readable.batchLog, epoch: null, eventAuthority: K.EVENT_AUTH, program: h.PID }).instruction()], [j.c.key]);
-      known('FZ-19 a clerk cannot drop a readable answer it dislikes for free', pr.ok, `the clerk sealed a readable answer (letter B), then a failing call under the same commit (bit5), released the seat with the failing one at no cost (bond ${k0.bond} → ${k1.bond}); the readable receipt is unprovable (prove_cherry_pick: ${pr.err}); the next phase draws again`);
-      await tx('close_answer', [await ixOf(P.methods.closeAnswer(j.code).accountsPartial({ owner: j.who, config: K.CONFIG, case: cs.case, buffer: buf }))], [j.c.key]); W.buffers.delete(buf.toBase58());
-    }
-    probe('release the same Take twice', await (async () => { try { return await sim([await relIx(ev.failed)], [j.c.key]); } catch (e) { return { ok: false, err: 'no buffer' }; } })());
-    // after the phase, redesignate charges nobody (the seat was released)
-    await h.waitSlot(big(c1.seats[0].drawnSlot) + big(c1.designatedSlots) + 1n);
-    await redesignate(cs, false, 0);
-    count('chain: release_seat (' + variant + ')');
+    count('chain: release (' + variant + ')');
   }
 }
 /** R2-03 as a DoS surface: a silent taker is charged at the tally; the tally needs its Clerk account but no one can block it */
@@ -1168,15 +1213,17 @@ async function chainSilentTaker() {
   await tallyCase(cs);
   count('chain: silent taker charged at the tally');
 }
-/** FF-36: tombstones never leave the roll. Sybils join and leave; every draw that lands on a tombstone designates nobody */
-async function chainTombstones() {
-  if (!R2) return;
-  const before = await rollPage(2), cost0 = W.fees;
+/** FF-38/R3-02: sybil churn. One entry per clerk for life, draws walk past departed entries: the share of phases with nobody stays
+ *  ≈ (departed / n)^32; a rejoin reuses its entry; a newcomer takes over the entry of a clerk that exited for good */
+async function chainChurn() {
+  if (!R3) return;
+  const before = await rollPage(2);
   const syb = []; for (let k = 0; k < 24; k++) { const c = await newClerk({ provs: [2], honest: false, bond: 100_000_000n }); if (c) syb.push(c); }
   for (const c of syb) await setCap(c, 2, false);
+  // a rejoin reuses the clerk's own entry
+  if (syb[0]) { await setCap(syb[0], 2, true); await setCap(syb[0], 2, false); }
   const pg = await rollPage(2);
-  check('F5 a leave leaves a tombstone: entries never move or shrink', pg.total === before.total + syb.length && pg.tombstones >= syb.length);
-  // sample draws on the provider-2 seat of bench 2 (assign + two redesignations per case)
+  check('F5 one entry per clerk for life: 24 sybils add 24 entries, a rejoin adds none', pg.total === before.total + syb.length);
   let draws = 0, nobody = 0;
   for (let k = 0; k < 4; k++) {
     const cs = await ask({ bench: 2, standard: 0, review: 0, answer: 2500, n: 3, rec: PLAIN }); if (!cs) continue;
@@ -1187,27 +1234,28 @@ async function chainTombstones() {
       if (ph < 2) { await h.waitSlot(big(s1.drawnSlot) + big(c.designatedSlots) + 1n); const r = await redesignate(cs, false, 1); if (!r?.ok) break; }
     }
   }
-  const share = Number(pg.tombstones) / Number(pg.total);
-  out.tombstones = { roll_total: pg.total, live: pg.live, tombstones: pg.tombstones, draws, nobody, expected_share: +share.toFixed(3) };
-  say(`tombstones: ${pg.tombstones} of ${pg.total} entries; ${nobody} of ${draws} draws designated nobody (expected ≈ ${(share * 100).toFixed(0)} %)`);
-  // the sybils leave with their whole bonds: the attack costs only fees and the rent of accounts that come back
+  const share = (pg.tombstones / pg.total) ** 32;
+  out.churn = { roll_total: pg.total, live: pg.live, departed: pg.tombstones, draws, nobody, expected_nobody_share: +share.toFixed(4) };
+  say(`churn: ${pg.tombstones} departed of ${pg.total} entries; ${nobody} of ${draws} draws designated nobody (expected ${(share * 100).toFixed(2)} %)`);
+  check('FZ-20 sybil churn leaves seats with a clerk: no more nobody-draws than (departed / n)^32 allows', nobody <= Math.max(1, Math.ceil(draws * share * 3)), () => `${nobody} of ${draws}`);
+  // the sybils exit with their bonds; a newcomer takes over an exited sybil's entry: the roll does not grow
   await h.waitSlot((await h.slot()) + PAR.exitSlots + 2n);
-  let back = 0n, bonds = 0n;
-  for (const c of syb) {
-    const r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map());
-    if (r.ok) c.exiting = true;
-  }
+  for (const c of syb.slice(0, 3)) { const r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map()); if (r.ok) c.exiting = true; }
   await h.waitSlot((await h.slot()) + PAR.exitSlots + 2n);
-  for (const c of syb) {
-    const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey)).catch(() => null); if (!k) continue;
-    const lam = await h.lam(K.clerk(c.key.publicKey));
-    const r = await tx('exit_clerk', [await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }))], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]]));
-    if (r.ok) { c.gone = true; back += lam; bonds += big(k.bond); }
+  let gone = null;
+  for (const c of syb.slice(0, 3)) { const lam = await h.lam(K.clerk(c.key.publicKey)); const r = await tx('exit_clerk', [await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }))], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]])); if (r.ok) { c.gone = true; gone ||= c; } }
+  if (gone) {
+    const pos = (await rollPage(2)).entries().findIndex(e => e.key === gone.key.publicKey.toBase58());
+    const nc = await newClerk({ provs: [] });
+    const live = syb.find(c => !c.gone);
+    if (live) { const pos2 = (await rollPage(2)).entries().findIndex(e => e.key === live.key.publicKey.toBase58()); probe('take over the entry of a clerk that did not exit', await sim([await ixOf(mSetCap(2, true, pos2).accountsPartial({ key: nc.key.publicKey, config: K.CONFIG, clerk: K.clerk(nc.key.publicKey) }).remainingAccounts([{ pubkey: K.roll(2, 0), isWritable: true, isSigner: false }, { pubkey: K.clerk(live.key.publicKey), isWritable: true, isSigner: false }]))], [nc.key])); }
+    await h.waitSlot((await h.slot()) + (GAPS.capGap ?? 2n) + 1n);
+    const t0 = (await rollPage(2)).total;
+    const r = await setCap(nc, 2, true, pos, gone.key.publicKey);
+    const pg2 = await rollPage(2);
+    check('F6 a newcomer takes over an exited clerk\'s entry: the roll does not grow (R3-02)', r.ok && pg2.total === t0 && pg2.keys(pos).equals(nc.key.publicKey) && pg2.left(pos) === 0n, r.err);
   }
-  const after = await rollPage(2);
-  out.tombstones.bonds_returned = bonds.toString(); out.tombstones.fees_lamports = (W.fees - cost0).toString(); out.tombstones.tombstones_after_exit = after.tombstones;
-  known('FZ-20 sybils cannot leave a roll that designates nobody for most phases', !(nobody * 2 > draws && after.tombstones >= syb.length), `${syb.length} sybils joined and left provider 2's roll: ${after.tombstones} of ${after.total} entries are tombstones for good; ${nobody} of ${draws} draws designated nobody; every sybil exited with its whole bond (${bonds} lamports back); the attack cost ${W.fees - cost0} lamports of fees`);
-  count('chain: tombstones');
+  count('chain: sybil churn');
 }
 /** a receipt whose batch the ring no longer holds verifies through its folded epoch */
 async function chainEpoch() {
@@ -1393,7 +1441,7 @@ try {
   else {
     await walk();
     { const r1 = await rollPage(1), r2 = await rollPage(2); out.rollsAfterWalk = { provider1: { total: r1.total, live: r1.live, tombstones: r1.tombstones }, provider2: { total: r2.total, live: r2.live, tombstones: r2.tombstones }, nobodyDraws: out.counts['assign: a tombstone drawn, nobody designated this phase'] || 0 }; say('rolls after the walk: ' + JSON.stringify(out.rollsAfterWalk)); }
-    for (const [name, fn] of [['release', chainRelease], ['silent taker', chainSilentTaker], ['tombstones', chainTombstones], ['bad owner', chainBadOwner], ['sybil', chainSybil], ['no-show', chainNoShow], ['exit after commit', chainExitAfterCommit], ['upheld missing', chainUpheldMissing], ['phases and third', chainPhasesThird], ['court void', chainCourtVoid], ['exit', chainExit], ['max records', chainMaxRecords], ['prepare edges', chainPrepareEdges], ['holder', chainHolder], ['witnessed', chainWitnessed], ['epoch', chainEpoch], ['faulted', chainFaulted]]) {
+    for (const [name, fn] of [['release', chainRelease], ['silent taker', chainSilentTaker], ['churn', chainChurn], ['bad owner', chainBadOwner], ['sybil', chainSybil], ['no-show', chainNoShow], ['exit after commit', chainExitAfterCommit], ['upheld missing', chainUpheldMissing], ['phases and third', chainPhasesThird], ['court void', chainCourtVoid], ['exit', chainExit], ['max records', chainMaxRecords], ['prepare edges', chainPrepareEdges], ['holder', chainHolder], ['witnessed', chainWitnessed], ['epoch', chainEpoch], ['faulted', chainFaulted]]) {
       if (process.env.CHAINS && !process.env.CHAINS.split(',').includes(name)) continue;
       say('chain: ' + name);
       try { await fn(); } catch (e) { check('X0 no harness exception', false, `chain ${name}: ${e.stack?.split('\n').slice(0, 3).join(' | ')}`); }

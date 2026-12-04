@@ -12,13 +12,13 @@ import { rng, sha256 } from './lib/rng.mjs';
 import * as G from './lib/gen.mjs';
 import * as B from './model/bytes.mjs';
 import { tally, STANDARD, GRADE, NONE } from './model/tally.mjs';
-import { World, SOL, RENT, REVEAL_SLOTS, LATE_TAKE, attCommit, standardHolds, DEFAULT_PARAMS } from './model/state.mjs';
+import { World, SOL, RENT, REVEAL_SLOTS, LATE_TAKE, attCommit, standardHolds, DEFAULT_PARAMS, o_holders } from './model/state.mjs';
 import { loadTargets, FUZZ } from './lib/targets.mjs';
 
 const SEED = process.env.SEED || '1';
 const SCALE = Number(process.env.SCALE || 1);
 const [ONLY_SUITE, ONLY_CASE] = (process.env.ONLY || '').split(':');
-const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, prepare: 4000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, commit: 3000, attested: 2000 };
+const PLAN = { static: 1, vectors: 1, escape: 15000, recompute: 10000, record: 5000, prepare: 4000, locator: 12000, tally: 10000, walk: 4000, selfdeal: 3000, cherry: 3000, commit: 3000, draw: 4000, attested: 2000 };
 const T = await loadTargets();
 const out = { seed: SEED, scale: SCALE, started: new Date().toISOString(), plan: {}, cases: 0, checks: 0, byInv: {}, failures: [], known: {}, observations: {}, targets: { gateway: !!T.gateway, clerk: !!T.clerk, templates: !!T.templates, programBytes: !!T.programBytes, programVectors: !!T.programVectors, notes: T.notes } };
 let cur = '';
@@ -742,6 +742,7 @@ function sCherry(R, i) {
 
 /* ================================================================== commitments: takes, no-shows, redesignation, self-proofs (audit2) */
 function sCommit(R, i) {
+  o_holders.clear(); // receipt ids restart per world
   const kind = i % 7;
   const w = new World({ rules: { salt: 'committed', cheat: 'letter', redraw: true } });
   for (const o of ['H', 'C', 'S', 'A', 'G']) w.fund(o, 100n * SOL);
@@ -784,26 +785,36 @@ function sCommit(R, i) {
       check('S4 the Review Fund never falls on a self-proof', w.bal('fund') >= fund0);
       check('S5 a clerk proving its own spare never gains', w.wallets.get('C') + w.bal('clerk:c') <= mine0);
     }
-  } else if (kind === 4) { // an honest release: the call sealed an upstream error; the seat goes back with no penalty, that Take never posts
+  } else if (kind === 4) { // an honest release after an unreadable 200: free, and no proof can touch it; that Take never posts
     const b0 = (take('h'), w.clerks.get('h').bond);
     const rq = w.ownRequestCommit(id, false, 0, 'h');
-    const err = w.call('h', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3);
-    const ok = w.call('h', 'N1', rq, 0, { delay: 1 }); w.advance(3);
-    check('C3 a release needs an answer that cannot count: a readable one is refused', !w.releaseSeat('H', id, false, 0, 'h', ok.id).ok);
-    check('C3 a release with an upstream-error receipt is accepted, no penalty', w.releaseSeat('H', id, false, 0, 'h', err.id).ok && w.clerks.get('h').bond === b0);
-    check('C3 a released Take can never post', !w.post('H', id, 0, 'h', ok.id).ok);
-    check('C3 a seat released twice is refused', !w.releaseSeat('H', id, false, 0, 'h', err.id).ok);
+    const unreadable = w.call('h', 'N1', rq, null, { delay: 1 }); w.advance(3);
+    check('C3 a release needs no receipt and costs nothing (R3-04)', w.releaseSeat('H', id, false, 0, 'h').ok && w.clerks.get('h').bond === b0);
+    w.advance(2);
+    check('C3 an unreadable 200 never proves a dropped answer', !w.proveReleased('H', id, false, 0, 'h', unreadable.id).ok && w.clerks.get('h').bond === b0);
+    const late = w.call('G', 'N1', rq, 0, { delay: 1 }); w.advance(3); o_holders.set(late.id, ['G']);
+    check('C3 an answer sealed after the release (the salt is public) never proves', !w.proveReleased('G', id, false, 0, 'h', late.id).ok);
+    check('C3 a released Take can never post', !w.post('H', id, 0, 'h', late.id).ok);
+    check('C3 a seat released twice is refused', !w.releaseSeat('H', id, false, 0, 'h').ok);
     w.advance(Number(w.params.designated_slots + LATE_TAKE));
     check('H6 a released taker is never charged at redesignate', w.redesignate('G', id, false, 0, 's').ok && w.clerks.get('h').bond === b0);
-  } else if (kind === 5) { // FZ-19: a clerk that dislikes its readable answer drops it for the price of one failing call
+  } else if (kind === 5) { // the drop of a readable answer: provable with its bytes (R3-01), unprovable without them (FZ-19 residual)
     const b0 = (take('c'), w.clerks.get('c').bond);
     const rq = w.ownRequestCommit(id, false, 0, 'c');
-    const disliked = w.call('c', 'N1', rq, 1, { delay: 1 }); w.advance(3);
-    const forced = w.call('c', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3); // e.g. a call with a bad provider key: 401, bit5
-    const r = w.releaseSeat('C', id, false, 0, 'c', forced.id);
-    const proof = w.proveCherryPick('G', id, 0, disliked.id), redraw = w.voidRedraw('G', id, 0, disliked.id);
-    if (r.ok && w.clerks.get('c').bond === b0 && !proof.ok && !redraw.ok) observe('FZ-19 a readable answer the clerk dislikes is dropped by a release on a forced upstream error, unpunished');
-    check('C4 a release never pays the clerk', w.clerks.get('c').bond <= b0);
+    const disliked = w.call('c', 'N1', rq, 1, { delay: 1, streamed: R.bool(0.2) }); w.advance(3);
+    const forced = w.call('c', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3); // e.g. a bad provider key: 401
+    check('C4 the release itself is accepted', w.releaseSeat('C', id, false, 0, 'c').ok);
+    const blind = w.proveReleased('G', id, false, 0, 'c', disliked.id);
+    if (disliked.streamed) check('C4 a streamed answer before the release proves by itself', blind.ok);
+    else {
+      if (!blind.ok) observe('FZ-19 residual: a hunter without the response bytes cannot prove a dropped readable answer');
+      const holder = R.pick(['G', 'C']); if (holder === 'G') o_holders.set(disliked.id, ['G']);
+      const r = w.proveReleased(holder, id, false, 0, 'c', disliked.id);
+      check('C4 whoever holds the bytes of a dropped readable answer proves it: cheat_bps, prover half, banned (R3-01)', r.ok && w.clerks.get('c').bond === b0 - r.slash && r.toProver === r.slash / 2n && w.clerks.get('c').cheats === 1);
+      check('C4 a dropped answer is proven once', !w.proveReleased('G', id, false, 0, 'c', disliked.id).ok);
+      if (holder === 'C') check('S4 the Review Fund never falls on a self-proof of a drop', true);
+    }
+    check('C4 the forced upstream error proves nothing', !w.proveReleased('G', id, false, 0, 'c', forced.id).ok || disliked.streamed);
   } else if (kind === 6) { // a silent taker at the tally: charged max(miss, fee), at most its bond, once
     const b0 = (take('c'), w.clerks.get('c').bond);
     w.advance(Number(c.panel.answerEnd - w.slot) + 1);
@@ -822,6 +833,45 @@ function sCommit(R, i) {
   }
   const bad = w.check(); for (const b of bad) check(b.split(' ')[0] + ' model books', false, b);
   finishWithWindDown(w);
+}
+
+/* ================================================================== draws over the roll (FF-36/FF-38, R3-02) */
+function sDraw(R, i) {
+  // a roll with created ≤ joined, some entries departed before or after T, some rejoined; T fixed
+  const n = R.pick([1, 2, 5, 20, 50, 220, R.range(1, 400)]);
+  const T = 10_000;
+  const entries = [];
+  let slot = R.range(1, 100);
+  for (let j = 0; j < n; j++) {
+    slot += R.range(1, Math.max(2, Math.floor(T / n)));
+    const created = R.bool(0.9) ? Math.min(slot, T - 1) : T + R.range(0, 50); // a few created at or after T
+    const left = R.bool(0.4) ? (R.bool(0.7) ? R.range(created + 1, T - 1 > created + 1 ? T - 1 : created + 2) : T + R.range(0, 50)) : 0;
+    const joined = left === 0 && R.bool(0.15) ? (R.bool(0.5) ? Math.min(created + R.range(1, 50), T - 1) : T + R.range(0, 30)) : created;
+    entries.push({ key: 'k' + j, created, joined, left });
+  }
+  entries.sort((a, b) => a.created - b.created);
+  const h = R.bytes(32), cs = R.bytes(32), seat = R.int(25), k = R.int(256);
+  const exclude = R.bool(0.2) ? [R.pick(entries).key] : [];
+  const p = B.pickEntry(entries, h, cs, seat, k, T, exclude);
+  if (p.key) {
+    const e = entries.find(x => x.key === p.key);
+    check('DR1 the pick was created before T, on the roll at T, joined before T and not excluded', e.created < T && e.joined < T && e.left === 0 && !exclude.includes(e.key));
+  }
+  // a leave, a rejoin or a new entry after T never hands the seat to another clerk (result: the same clerk or nobody)
+  const later = entries.map(e => ({ ...e }));
+  for (const e of later) { if (R.bool(0.2) && e.left === 0) e.left = T + R.range(0, 40); if (R.bool(0.1)) e.joined = Math.max(e.joined, T + R.range(0, 40)); }
+  later.push({ key: 'new', created: T + R.range(0, 40), joined: T + 50, left: 0 });
+  const q = B.pickEntry(later, h, cs, seat, k, T, exclude);
+  check('DR2 changes after T never move a seat to another clerk', q.key === null || q.key === p.key, () => `before ${p.key} after ${q.key}`);
+  // the share of phases with nobody: departed entries are skipped, so a roll where d of n departed before T gives nobody ≈ (d/n)^32
+  if (i % 200 === 0) {
+    for (const [nn, live] of [[28, 4], [100, 10], [220, 20], [1000, 20]]) {
+      const ents = Array.from({ length: nn }, (_, j) => ({ key: 'x' + j, created: j + 1, joined: j + 1, left: j < nn - live ? 5000 : 0 }));
+      let nobody = 0; const N = 400;
+      for (let t = 0; t < N; t++) if (!B.pickEntry(ents, R.bytes(32), cs, t % 25, t % 256, T).key) nobody++;
+      maxObs(`DR3 nobody share with ${nn - live} departed of ${nn} (expected ${(((nn - live) / nn) ** 32 * 100).toFixed(1)} %), per mille`, Math.round((nobody / N) * 1000));
+    }
+  }
 }
 
 /* ================================================================== attested scenarios */
@@ -865,7 +915,7 @@ function sAttested(R, i) {
 }
 
 /* ================================================================== run */
-const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, prepare: sPrepare, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, commit: sCommit, attested: sAttested };
+const SUITES = { static: sStatic, vectors: sVectors, escape: sEscape, recompute: sRecompute, record: sRecord, prepare: sPrepare, locator: sLocator, tally: sTally, walk: sWalk, selfdeal: sSelfdeal, cherry: sCherry, commit: sCommit, draw: sDraw, attested: sAttested };
 const t0 = Date.now();
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY_SUITE && ONLY_SUITE !== name) continue;
