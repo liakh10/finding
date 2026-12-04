@@ -28,7 +28,7 @@ export class Journal {
   next(caseKey, seat) {
     const es = this.read(caseKey, seat);
     if (es.some(e => e.kind === 'posted')) return { action: 'done' };
-    // R4-04: a release is two steps; the salt must be revealed in its window or the clerk is charged as a silent taker
+    // R4-04: a release is two steps; the salt must be revealed in its window or the clerk is charged more than a proven drop (R5-02)
     if (es.some(e => e.kind === 'released')) return es.some(e => e.kind === 'release_revealed' || e.kind === 'reveal_missed') ? { action: 'done' } : { action: 'reveal' };
     if (es.some(e => e.kind === 'gave_up')) return { action: 'gave_up' };
     const readable = es.find(e => e.kind === 'answer' && e.readable);

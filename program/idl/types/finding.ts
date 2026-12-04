@@ -505,8 +505,10 @@ export type Finding = {
     {
       "name": "chargeRelease",
       "docs": [
-        "R4-04: anyone, once a released Take's reveal window passed without the reveal: the clerk pays as a silent taker (max(bond *",
-        "miss_bps, the seat fee), at most its bond) to the Review Fund. Once per Take."
+        "R4-04/R5-02: anyone, once a released Take's reveal window passed without the reveal: the clerk pays what a proven drop costs",
+        "(cheat_bps of its bond) plus the silent taker's price (max(bond * miss_bps, the seat fee)), at most its bond, to the Review Fund,",
+        "and is barred like a proven drop (cheats + 1). Never revealing is then strictly worse than revealing and being caught, so a",
+        "clerk that dropped a readable answer gains nothing by hiding its salt. Once per Take."
       ],
       "discriminator": [
         59,
@@ -8571,7 +8573,7 @@ export type Finding = {
           {
             "name": "charged",
             "docs": [
-              "R4-04: the reveal never came: charged as a silent taker by charge_release"
+              "R4-04/R5-02: the reveal never came: charged by charge_release (cheat_bps + the silent taker's price, barred)"
             ],
             "type": "bool"
           },

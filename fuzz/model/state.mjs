@@ -266,7 +266,8 @@ export class World {
       const sc = this.saltCommits.get(`${id}|${court ? 1 : 0}|${seat}|${clerk}`); if (sc) sc.revealed = true;
     });
   }
-  /** R4-04: anyone, once the reveal window passed with no reveal: the clerk pays as a silent taker, max(bond × miss_bps, the seat fee) */
+  /** R4-04/R5-02: anyone, once the reveal window passed with no reveal: the clerk pays bond × cheat_bps + max(bond × miss_bps, the
+   *  seat fee), at most its bond, and is barred like a proven drop */
   chargeRelease(cranker, id, court, seat, clerk) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
@@ -275,8 +276,9 @@ export class World {
       need(s && (s.released || []).includes(clerk) && !(s.revealedRelease || []).includes(clerk) && !(s.chargedRelease || []).includes(clerk), 'ReleaseState');
       need(this.slot > s.releasedSlot[clerk] + EVIDENCE_GAP + RELEASE_REVEAL, 'TooEarly');
       const k = this.clerks.get(clerk); need(k && k.status !== 'gone', 'WrongClerk');
-      let m = (k.bond * this.params.miss_bps) / 10_000n; const fee = s.releaseFee?.[clerk] ?? s.fee; if (fee > m) m = fee; if (m > k.bond) m = k.bond;
-      this.mv('clerk:' + clerk, 'fund', m); k.bond -= m; this.stats.fundIn += m;
+      let m = (k.bond * this.params.miss_bps) / 10_000n; const fee = s.releaseFee?.[clerk] ?? s.fee; if (fee > m) m = fee; m += (k.bond * this.params.cheat_bps) / 10_000n; if (m > k.bond) m = k.bond;
+      this.mv('clerk:' + clerk, 'fund', m); k.bond -= m; this.stats.fundIn += m; k.cheats++; this.stats.cheats++;
+      if (k.status === 'active') { for (const p of k.caps) this.rollDel(p, clerk); k.status = 'cheated'; }
       if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1;
       (s.chargedRelease ||= []).push(clerk);
       return { charged: m };

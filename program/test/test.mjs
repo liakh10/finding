@@ -805,7 +805,7 @@ section('release_seat in two steps (R4-04), reveal_release, charge_release and p
     ok(b0 - (await bond(c0)) === b0 * 5000n / 10000n, 'prove_released: a streamed receipt from before the release proves the seat was answered (R3-01): cheat_bps of the bond');
   }
 
-  // seat 2: the clerk releases and never reveals: charged as a silent taker once the reveal window is over
+  // seat 2: the clerk releases and never reveals: charged cheat_bps + the silent taker's price and barred once the window is over (R5-02)
   {
     const s2 = await ensureSeat(ck, 2);
     const c2 = byKey.get(s2.drawn[0].toBase58());
@@ -816,12 +816,13 @@ section('release_seat in two steps (R4-04), reveal_release, charge_release and p
     await refused(send(other, [await chargeIx(c2.publicKey, 2)], 'early'), 'TooEarly', 'charge_release: not while the reveal window is open');
     await waitUntil(Number(t2.releasedSlot) + 2 + 16 + 1);
     await refused(send(c2, [await revIx(x2, 2)], 'late'), 'WindowOver', 'reveal_release: not after released_slot + EVIDENCE_GAP + RELEASE_REVEAL');
-    const k0 = await fof.fetch('clerk', K.clerk(c2.publicKey)), fb = await lam(K.reviewFund), m0 = (await fof.fetch('config', K.config)).counters.misses;
+    const k0 = await fof.fetch('clerk', K.clerk(c2.publicKey)), fb = await lam(K.reviewFund), m0 = (await fof.fetch('config', K.config)).counters.misses, ch0 = (await fof.fetch('config', K.config)).counters.cheats;
     await send(other, [await chargeIx(c2.publicKey, 2)], 'charge');
     const k1 = await fof.fetch('clerk', K.clerk(c2.publicKey));
-    const charge = (bb => { const m10 = bb / 10n; return m10 > BigInt(FEES[2]) ? m10 : BigInt(FEES[2]); })(BigInt(k0.bond.toString()));
-    ok(BigInt(k0.bond.toString()) - BigInt(k1.bond.toString()) === charge && k1.misses === k0.misses + 1 && (await lam(K.reviewFund)) - fb === charge && Number((await fof.fetch('config', K.config)).counters.misses) === Number(m0) + 1 && (await take(2, c2)).charged,
-      `charge_release: a release never revealed pays as a silent taker: ${charge} (max(miss_bps of the bond, the seat fee)) to the Review Fund, misses + 1 (R4-04)`);
+    const charge = (bb => { const m10 = bb / 10n, miss = m10 > BigInt(FEES[2]) ? m10 : BigInt(FEES[2]), c = bb / 2n + miss; return c > bb ? bb : c; })(BigInt(k0.bond.toString()));
+    const cf = (await fof.fetch('config', K.config)).counters;
+    ok(BigInt(k0.bond.toString()) - BigInt(k1.bond.toString()) === charge && k1.misses === k0.misses + 1 && k1.cheats === k0.cheats + 1 && (await lam(K.reviewFund)) - fb === charge && Number(cf.misses) === Number(m0) + 1 && Number(cf.cheats) === Number(ch0) + 1 && (await take(2, c2)).charged,
+      `charge_release: a release never revealed pays ${charge} (cheat_bps + max(miss_bps of the bond, the seat fee)) to the Review Fund, misses + 1, cheats + 1: more than a proven drop (R4-04/R5-02)`);
     await refused(send(other, [await chargeIx(c2.publicKey, 2)], 'twice'), 'ReleaseState', 'charge_release: once per Take');
   }
 }

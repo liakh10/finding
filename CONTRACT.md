@@ -249,8 +249,9 @@ The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in
   needed, R3-04; no penalty; any time after the take) frees the seat and bars that Take from posting but keeps the salt secret
   (SeatReleased {released_slot, reveal_from_slot, reveal_until_slot}); `reveal_release(seat, secret)` opens it from released_slot +
   EVIDENCE_GAP (64, quick 2; TooEarly before) until RELEASE_REVEAL (600, quick 16) slots later (WindowOver after; ReleaseRevealed,
-  Take.salt); a release not revealed in that window is charged by anyone with `charge_release(seat)` as a silent taker:
-  max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most the bond, to the Review Fund, misses + 1, once (ReleaseCharged). Once the salt is
+  Take.salt); a release not revealed in that window is charged by anyone with `charge_release(seat)` (R5-02): ⌊bond × cheat_bps /
+  10⁴⌋ + max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most the bond, to the Review Fund, misses + 1 and cheats + 1 (barred), once
+  (ReleaseCharged): strictly more than revealing and being proven (cheat_bps, barred), so hiding the salt never pays. Once the salt is
   revealed, anyone who shows a sealed answer under that commit whose call started at or before the release (after_slot ≤
   released_slot: nobody but the clerk could call under the salt before the reveal, and a notary's clock lags less than EVIDENCE_GAP,
   so a griefer's call after the reveal never reads as earlier, FF-39), of at least the bench's grade floor, from a notary not

@@ -810,13 +810,13 @@ function sCommit(R, i) {
     // R4-04: the release may come at once after the answer (inside EVIDENCE_GAP of the call): the call started before it all the same
     check('C4 the release itself is accepted', w.releaseSeat('C', id, false, 0, 'c').ok);
     check('C4 nothing proves before the reveal (R4-04)', !w.proveReleased('G', id, false, 0, 'c', disliked.id).ok);
-    if (R.bool(0.15)) { // the clerk never reveals: charged as a silent taker once the window is over, and no proof is possible
+    if (R.bool(0.15)) { // the clerk never reveals: charged more than a proven drop once the window is over (R5-02), no proof is possible
       check('C7 no charge while the reveal window is open (R4-04)', !w.chargeRelease('G', id, false, 0, 'c').ok);
       w.advance(Number(EVIDENCE_GAP + RELEASE_REVEAL) + 1);
       check('C7 no reveal after its window (R4-04)', !w.revealRelease('C', id, false, 0, 'c').ok);
-      const want = (() => { let m = (b0 * w.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; return m > b0 ? b0 : m; })();
+      const want = (() => { let m = (b0 * w.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; m += (b0 * w.params.cheat_bps) / 10_000n; return m > b0 ? b0 : m; })();
       const ch = w.chargeRelease('G', id, false, 0, 'c');
-      check('C7 a release never revealed pays max(miss_bps of the bond, the seat fee), once (R4-04)', ch.ok && w.clerks.get('c').bond === b0 - want && !w.chargeRelease('G', id, false, 0, 'c').ok);
+      check('C7 a release never revealed pays cheat_bps + max(miss_bps of the bond, the seat fee) and is barred, once (R4-04/R5-02)', ch.ok && w.clerks.get('c').bond === b0 - want && w.clerks.get('c').cheats > 0 && want > (b0 * w.params.cheat_bps) / 10_000n && !w.chargeRelease('G', id, false, 0, 'c').ok);
       const bad = w.check(); for (const b of bad) check(b.split(' ')[0] + ' model books', false, b);
       finishWithWindDown(w);
       return;

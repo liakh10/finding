@@ -258,7 +258,8 @@ const H = {
     const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
     const r = (seat.releases || []).find(x => x.clerk === d.clerk);
     if (r) r.charged = { to_fund: String(d.to_fund), slot: ctx.slot };
-    clerkOf(s, d.clerk, ctx).misses++; s.counters.misses++;
+    // R5-02: a release never revealed is charged cheat_bps + the miss price and bars the clerk (a miss and a cheat)
+    const k = clerkOf(s, d.clerk, ctx); k.misses++; k.cheats++; s.counters.misses++; s.counters.cheats++;
     add(s.counters, 'review_fund_in', d.to_fund);
   },
   ReleaseProven(s, d, ctx) {

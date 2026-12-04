@@ -1187,8 +1187,8 @@ async function chainRelease() {
         probe('reveal_release after its window', await sim([await revIx()], [j.c.key]));
         const ch = await tx('charge_release', [await chIx()], [PROVER]);
         const k2 = await P.account.clerk.fetch(K.clerk(j.who));
-        const want = (() => { let m = (big(k0.bond) * PAR.missBps) / 10_000n; const fee = big(c1.seats[0].fee); if (fee > m) m = fee; return m > big(k0.bond) ? big(k0.bond) : m; })();
-        check('C7 a release never revealed is charged as a silent taker: max(miss_bps of the bond, the seat fee) to the fund, once (R4-04)', ch.ok && big(k2.bond) === big(k0.bond) - want && k2.misses === k0.misses + 1 && (ch.deltas.get(K.FUND.toBase58()) ?? 0n) === want, () => `${ch.err} bond ${k0.bond}→${k2.bond} want −${want}`);
+        const want = (() => { let m = (big(k0.bond) * PAR.missBps) / 10_000n; const fee = big(c1.seats[0].fee); if (fee > m) m = fee; m += (big(k0.bond) * PAR.cheatBps) / 10_000n; return m > big(k0.bond) ? big(k0.bond) : m; })();
+        check('C7 a release never revealed is charged cheat_bps + max(miss_bps of the bond, the seat fee) to the fund and barred, once (R4-04/R5-02)', ch.ok && big(k2.bond) === big(k0.bond) - want && k2.misses === k0.misses + 1 && k2.cheats === k0.cheats + 1 && (ch.deltas.get(K.FUND.toBase58()) ?? 0n) === want, () => `${ch.err} bond ${k0.bond}→${k2.bond} want −${want}`);
         probe('charge the same release twice', await sim([await chIx()], [PROVER]));
         count('chain: release (unrevealed, charged)');
         continue;

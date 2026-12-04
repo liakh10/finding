@@ -701,7 +701,7 @@ await guard('R5-04', async () => {
     `roll ${roll.total} entries on ${roll.pages} pages; the crank passed ${passed} pages; assign ${sig ? 'sent' : 'NOT sent'} (${crank.stats.errors} crank errors${crank.stats.last_error ? ': ' + crank.stats.last_error : ''}), ${loaded} addresses loaded from ${(tx?.transaction.message.addressTableLookups || []).length} table(s), ${tx?.meta?.computeUnitsConsumed ?? '?'} CU; tries landed on pages ${[...new Set(pageOf)].sort((x, y) => x - y).join(',')}; 7/7 seats got a live clerk: ${drawn.every(d => d !== ZERO)}`);
 });
 
-section('R5-02: a release never revealed costs a miss, not a cheat');
+section('R5-02: a release never revealed costs more than a cheat');
 await guard('R5-02', async () => {
   await setD(40);
   const ck = await newCase(asker, 1, { answer: 600 });
@@ -716,13 +716,16 @@ await guard('R5-02', async () => {
   const hunter = await fresh(5);
   const pr = await proveReleased(ck, 0, hunter, x, sx.items[0], true);
   const k1 = await clerkOf(x);
-  const paid = big(k0.bond) - big(k1.bond), cheat = big(k0.bond) / 2n;
+  const paid = big(k0.bond) - big(k1.bond), cheat = (big(k0.bond) * big(PARAMS.cheatBps)) / 10000n;
   const s = (await fof.fetch('case', ck)).seats[0];
   await waitUntil(Number(s.drawnSlot) + 41);
   const rd = await redesignate(ck, 0);
-  mark('OPEN', 'R5-02', rl.ok && !late.ok && ch.ok && !pr.ok && paid < cheat && k1.cheats === 0 && rd.ok,
-    'a clerk that drops a readable answer and never reveals pays charge_release = max(miss_bps of bond, seat fee) and the seat moves to the next phase; revealing would expose it to cheat_bps (50%) only if a prover holds the bytes, so the no-reveal path caps a deliberate drop at the miss price (the A2-02 residual, now priced like a silent taker)',
-    `release: ${code_(rl)}; reveal after the window: ${code_(late)}; charge_release: ${code_(ch)}, paid ${paid} (cheat_bps would be ${cheat}); prove (with the bytes): ${code_(pr)}; next phase: ${code_(rd)}`);
+  // R5-02 fix check: never revealing now costs cheat_bps + the silent taker's price and bars the clerk: strictly worse than revealing
+  // and being proven (cheat_bps, barred), so hiding the salt buys nothing
+  const miss = (big(k0.bond) * big(PARAMS.missBps)) / 10000n > big(FEE) ? (big(k0.bond) * big(PARAMS.missBps)) / 10000n : big(FEE);
+  fixed('R5-02', rl.ok && !late.ok && ch.ok && !pr.ok && paid > cheat && paid === (cheat + miss < big(k0.bond) ? cheat + miss : big(k0.bond)) && k1.cheats === 1 && rd.ok,
+    'a release never revealed is charged cheat_bps of the bond plus max(miss_bps of the bond, the seat fee) and the clerk is barred (cheats + 1): more than a revealed and proven drop costs (cheat_bps, barred), so never revealing is strictly worse than being caught',
+    `release: ${code_(rl)}; reveal after the window: ${code_(late)}; charge_release: ${code_(ch)}, paid ${paid} (cheat_bps alone ${cheat}, + miss ${miss}); cheats ${k1.cheats}; prove (with the bytes, no reveal): ${code_(pr)}; next phase: ${code_(rd)}`);
 });
 
 /* ================= A2-17 / A2-10 ================= */

@@ -82,8 +82,8 @@ fixed('R5-04', !/Math\.min\(r\.pages/.test(crankSrc) && /Array\.from\(\{ length:
 const gw = 20, ms = [400, 350, 312, 280];
 proved('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && num('EVIDENCE_GAP') === 64,
   'the margin of prove_released rests on the gateway refusing clock readings older than ' + gw + ' s: that is ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' against EVIDENCE_GAP 64: the margin is gone when slots run faster than ~312 ms; the gap should be bounded in slots by the notary, not in seconds');
-open('R5-02', /mul_bps\(k\.bond, p\.miss_bps as u64\)\.max\(fee\)\.min\(k\.bond\)/.test(chS),
-  'a release never revealed is charged max(miss_bps of the bond, the seat fee) (10%; 0.01 SOL at the 0.1 SOL floor), against cheat_bps (50%) if revealed and proven with bytes: a deliberate drop costs the miss price');
+fixed('R5-02', /let cheat = mul_bps\(k\.bond, p\.cheat_bps as u64\);/.test(chS) && /cheat\.saturating_add\(miss\)\.min\(k\.bond\)/.test(chS) && /k\.cheats \+= 1;/.test(chS),
+  'a release never revealed is charged cheat_bps of the bond plus max(miss_bps of the bond, the seat fee) and barred: more than a revealed and proven drop (cheat_bps, barred)');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */

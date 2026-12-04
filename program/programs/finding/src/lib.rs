@@ -1236,8 +1236,10 @@ pub mod finding {
         Ok(())
     }
 
-    /// R4-04: anyone, once a released Take's reveal window passed without the reveal: the clerk pays as a silent taker (max(bond *
-    /// miss_bps, the seat fee), at most its bond) to the Review Fund. Once per Take.
+    /// R4-04/R5-02: anyone, once a released Take's reveal window passed without the reveal: the clerk pays what a proven drop costs
+    /// (cheat_bps of its bond) plus the silent taker's price (max(bond * miss_bps, the seat fee)), at most its bond, to the Review Fund,
+    /// and is barred like a proven drop (cheats + 1). Never revealing is then strictly worse than revealing and being caught, so a
+    /// clerk that dropped a readable answer gains nothing by hiding its salt. Once per Take.
     pub fn charge_release(ctx: Context<ChargeRelease>, seat: u8) -> Result<()> {
         let slot = now()?;
         let p = ctx.accounts.config.params;
@@ -1253,14 +1255,18 @@ pub mod finding {
             ctx.accounts.case.seats.get(seat as usize).ok_or(E::BadSeat)?.fee
         };
         let k = &mut ctx.accounts.clerk;
-        let charge = mul_bps(k.bond, p.miss_bps as u64).max(fee).min(k.bond);
+        let cheat = mul_bps(k.bond, p.cheat_bps as u64);
+        let miss = mul_bps(k.bond, p.miss_bps as u64).max(fee);
+        let charge = cheat.saturating_add(miss).min(k.bond);
         ext::shift(&k.to_account_info(), &ctx.accounts.review_fund.to_account_info(), charge)?;
         k.bond -= charge;
         k.misses += 1;
+        k.cheats += 1;
         let clerk = k.key;
         ctx.accounts.take.charged = true;
         ctx.accounts.review_fund.inflow += charge;
         ctx.accounts.config.counters.misses += 1;
+        ctx.accounts.config.counters.cheats += 1;
         emit!(ReleaseCharged { case: case_key, seat, court: court(seat), clerk, to_fund: charge, cranker: ctx.accounts.cranker.key() });
         Ok(())
     }

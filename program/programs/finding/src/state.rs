@@ -112,7 +112,7 @@ pub mod floors {
     /// transactions and margin (158)
     pub const LATE_TAKE: u64 = 1_100;
     /// R4-04: a release reveals its salt from released_slot + EVIDENCE_GAP until RELEASE_REVEAL slots later (about 4 min), else it is
-    /// charged as a silent taker
+    /// charged cheat_bps + the silent taker's price and barred (R5-02)
     pub const RELEASE_REVEAL: u64 = 600;
 }
 #[cfg(feature = "quick")]
@@ -672,7 +672,7 @@ pub struct Take {
     pub salt: [u8; 32],
     pub proven: bool,
     pub revealed: bool,
-    /// R4-04: the reveal never came: charged as a silent taker by charge_release
+    /// R4-04/R5-02: the reveal never came: charged by charge_release (cheat_bps + the silent taker's price, barred)
     pub charged: bool,
     pub bump: u8,
 }

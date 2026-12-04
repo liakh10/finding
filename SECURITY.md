@@ -25,7 +25,8 @@ and it does not make the model right. Attested seats are bonded clerk answers wi
 - Never stream a seat call; after any sealed status-200 answer under a seat's commit, readable or not, never call again for that seat.
 - A seat you cannot answer is released in two steps: `release_seat` (any time after the take; the salt stays secret), then
   `reveal_release` with your secret from EVIDENCE_GAP (64 slots) to EVIDENCE_GAP + 600 slots after it. A release you never reveal is
-  charged as a silent taker (max(a tenth of the bond, the seat fee)). Every readable answer (or streamed call) under the seat's commit
+  charged more than a proven drop (R5-02): half the bond (cheat_bps) plus max(a tenth of the bond, the seat fee), and the clerk is
+  barred like a proven cheat. Keep the clerk running until its reveals are sent (the daemon journals them and resends after a restart). Every readable answer (or streamed call) under the seat's commit
   whose call started at or before the release is provable against you once the salt is out; calls made after the reveal never are.
 - What proves a dropped readable answer is its response bytes: a receipt in Apostille's public log alone proves nothing, so only the
   clerk, or whoever holds a copy the notary published, can prove one (a streamed call proves without bytes).
