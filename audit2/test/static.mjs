@@ -1,4 +1,4 @@
-// audit2 static checks, round 4 (program b00a02c): the status of the round-1 findings that need no chain, and the
+// audit2 static checks, round 4 (program b00a02c; R4-0x turned into fix checks on the round-4 fixes, for the auditor to re-check): the status of the round-1 findings that need no chain, and the
 // arithmetic behind the round-2 timing findings. node audit2/test/static.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +30,7 @@ fixed('A2-06', missing.length === 0 && cranks.every(c => sent.get(c).some(f => f
   `never sent: ${missing.join(', ') || 'none'}`);
 const crank = read('clerk/lib/crank.mjs');
 const libR = read('program/programs/finding/src/lib.rs');
-fixed('R2-01', /fn draw_hash\(sh: &AccountInfo, target: u64/.test(libR) && /pick\(pages, provider, seed, case, code, \(phase % 64\) as u8, t, n, &\[\]\)/.test(libR),
+fixed('R2-01', /fn draw_hash\(sh: &AccountInfo, target: u64/.test(libR) && /pick\(roll, seed, case, code, \(phase % 64\) as u8, t, n, &\[\]\)/.test(libR),
   'draws use the hash of the fixed target slot over the roll as it was then (named bound n): no roll change re-rolls a pending draw');
 
 const lib = read('program/programs/finding/src/lib.rs'), st = read('program/programs/finding/src/state.rs');
@@ -56,22 +56,22 @@ fixed('R2-07', G.LATE === 1100 && G.LATE - (G.TAKE + G.MERGE + G.POST) >= 300,
 const pk = lib.slice(lib.indexOf('fn pick('), lib.indexOf('fn designated_sealed'));
 const rr = lib.slice(lib.indexOf('fn roll_remove'), lib.indexOf('fn charge_taker'));
 const relS = fnBody('release_seat'), prR = fnBody('prove_released');
-fixed('R3-03', /roll_created\(pages, provider, n - 1\)\? < t\) && \(n == total \|\| ext::roll_created\(pages, provider, n\)\? >= t\)/.test(pk) && !/roll_prefix\(/.test(lib),
+const ex = read('program/programs/finding/src/ext.rs'), revS = fnBody('reveal_release'), chS = fnBody('charge_release');
+fixed('R3-03', /roll\.created\(n - 1\)\? < t\) && \(n == total \|\| roll\.created\(n\)\? >= t\)/.test(pk) && !/roll_prefix\(/.test(lib),
   'the caller names the roll bound n; the program checks created[n-1] < t <= created[n] (O(1))');
 fixed('R3-02', /roll_set_left/.test(rr) && !/Pubkey::default\(\)\)\?;/.test(rr) && /one entry per clerk for life: a rejoin reuses it/.test(fnBody('set_cap')) && /DRAW_TRIES/.test(pk),
   'a leave keeps the entry (left marked), a rejoin reuses it, an exited clerk\'s entry can be taken over; a draw retries past departed entries (32 tries)');
-fixed('R3-04', !/buffer_head|apostille::verify/.test(relS), 'release_seat needs no receipt (the salt is revealed and kept in the Take)');
+fixed('R3-04', !/buffer_head|apostille::verify/.test(relS), 'release_seat needs no receipt');
 mark('NARROWED', 'R3-01', /read_answer\(pl\.resp/.test(prR) && /sha256\(&\[TAG_RESP, &take\.salt, pl\.resp\]\) == vr\.response_commit/.test(prR),
   'prove_released slashes a dropped answer only when it is streamed or its response bytes are passed and read: the receipt alone (what Apostille\'s public log shows) is not enough');
-proved('R4-01', /for i in 0\.\.DRAW_TRIES/.test(pk) && (pk.match(/ext::roll_(joined|left|at)\(pages/g) || []).length >= 3 && /for \(i, s\) in seats\.iter_mut\(\)\.enumerate\(\)/.test(fnBody('assign')),
-  'a draw tries up to 32 entries, each try reads joined, left and key through a PDA-checked page lookup, and assign draws every seat of the bench in one instruction');
-proved('R4-02', /if ext::roll_joined\(pages, provider, idx\)\? >= t \{\s*return Ok\(None\)/.test(pk) && /if left != 0 && left < t \{\s*continue/.test(pk),
-  'an entry off the roll at t is skipped (try again), but the same entry rejoined after t ends the draw with nobody: a rejoin after the target turns a retry into an empty phase');
-
-proved('R4-03', /for i in 0\.\.n \{\s*if slot_at\(i\) < target \{\s*break;/.test(read('program/programs/finding/src/ext.rs')) && /let h = draw_hash\(&sh, target, &late\)\?;/.test(fnBody('assign')),
-  'seed_from walks SlotHashes from the newest entry down to the target, and assign calls it once per seat: the cost of a draw grows with the slots since its target, times the seats');
-proved('R4-04', /require!\(vr\.after_slot \+ floors::EVIDENCE_GAP < take\.released_slot/.test(prR) && /require!\(slot >= take\.slot \+ floors::TAKE_GAP \+ floors::EVIDENCE_GAP, E::TooEarly\)/.test(relS) && /vr\.after_slot >= take\.slot \+ floors::TAKE_GAP/.test(fnBody('post_sealed_answer')),
-  'a call may start from take + ' + G.TAKE + ' (and still be posted), a release may come from take + ' + (G.TAKE + num('EVIDENCE_GAP')) + ', and prove_released ignores any call that started less than ' + num('EVIDENCE_GAP') + ' slots before the release: a clerk calls, reads a fast answer, and releases inside that gap when it dislikes the letter');
+fixed('R4-01', /for i in 0\.\.DRAW_TRIES/.test(pk) && /roll\.entry\(idx\)\?/.test(pk) && !/ext::roll_(joined|left|at)\(pages/.test(pk) && /Roll::load\(pages, s\.provider\)/.test(fnBody('assign')),
+  'roll pages are checked once per instruction (ext::Roll) and a draw try reads its entry from one page');
+fixed('R4-02', /if joined >= t \{\s*continue;/.test(pk) && /if left != 0 && left < t \{\s*continue/.test(pk),
+  'an entry (re)joined at or after t is skipped like one off the roll at t: a rejoin after the target never ends the draw');
+fixed('R4-03', /while lo < hi/.test(ex) && !/for i in 0\.\.n \{\s*if slot_at\(i\) < target/.test(ex) && !/draw_hash\(/.test(fnBody('assign')),
+  'seed_from finds the target by binary search, and assign searches once (every seat draws from the seed)');
+fixed('R4-04', !/secret/.test(relS.split('{')[0]) && !/salt\(/.test(relS) && /floors::EVIDENCE_GAP, E::TooEarly/.test(revS) && /vr\.after_slot <= take\.released_slot/.test(prR) && /take\.revealed/.test(prR) && /floors::RELEASE_REVEAL, E::TooEarly/.test(chS),
+  'release_seat keeps the salt secret; reveal_release opens it from released_slot + ' + num('EVIDENCE_GAP') + '; prove_released counts every call started at or before the release; a release never revealed is charged (charge_release)');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */

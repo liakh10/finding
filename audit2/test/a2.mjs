@@ -1,5 +1,5 @@
 // Second audit (audit2) proofs on a local validator: zsh audit2/test/run.sh (starts audit2/test/chain.sh on 29899, runs this, stops it).
-// Round 4 (program e846014: b00a02c + FF-39): every round-3 finding and the open round-1/round-2 ones are re-run on the new interface
+// Round 4 (program e846014: b00a02c + FF-39; R4-0x sections turned into fix checks on the program's round-4 fixes, for the auditor to re-check): every round-3 finding and the open round-1/round-2 ones are re-run on the new interface
 // and marked FIXED / NARROWED / OPEN; regressions the round-4 fixes brought are PROVED (R4-NN). Quick build of `finding` (slot floors of 2, LATE_TAKE 24, POST_GAP 16) and
 // Apostille's vendored quick build. "ok" lines are setup checks. Writes audit2/test/.run/result.json.
 import fs from 'node:fs';
@@ -248,7 +248,7 @@ function pickPath(roll, h, caseKey, seat, k, t, n) {
   for (let i = 0; i < 32; i++) {
     const idx = drawTry(h, caseKey, seat, k, i, n);
     path.push(idx);
-    if (roll.joined[idx] >= t) return { who: null, tries: i + 1, path, why: 'joined after t' };
+    if (roll.joined[idx] >= t) continue; // R4-02 (fix): a rejoin after t is a skipped try
     const left = roll.left[idx];
     if (left !== 0 && left < t) continue;
     if (left !== 0) return { who: null, tries: i + 1, path, why: 'left after t' };
@@ -282,7 +282,14 @@ const clerkOf = async k => fof.fetch('clerk', K.clerk(k.publicKey ?? k));
 const big = x => BigInt(x.toString());
 const setD = async d => { PARAMS = { ...PARAMS, designatedSlots: new BN(d) }; await setParams(PARAMS); };
 const reviewIx = async (ck, who) => m.requestReview().accountsPartial({ reviewer: who.publicKey, config: K.config, case: ck, finding: K.finding(ck), courtBench: K.bench(9), review: K.review(ck), slotHashes: K.slotHashes }).instruction();
-const release = async (caseKey, x) => attempt(send(x.clerk, [await m.releaseSeat(x.code, [...x.secret]).accountsPartial({ key: x.clerk.publicKey, config: K.config, case: caseKey, review: x.code >= 16 ? K.review(caseKey) : null, take: K.take(caseKey, x.code, x.clerk.publicKey) }).instruction()], 'release'));
+// R4-04 (fix): release in two steps: release_seat(seat) frees the seat with the salt secret; reveal_release(seat, secret) from
+// released_slot + EVIDENCE_GAP opens it
+const release = async (caseKey, x) => attempt(send(x.clerk, [await m.releaseSeat(x.code).accountsPartial({ key: x.clerk.publicKey, config: K.config, case: caseKey, review: x.code >= 16 ? K.review(caseKey) : null, take: K.take(caseKey, x.code, x.clerk.publicKey) }).instruction()], 'release'));
+const reveal = async (caseKey, x) => {
+  const tk = await fof.fetch('take', K.take(caseKey, x.code, x.clerk.publicKey));
+  await waitUntil(Number(tk.releasedSlot) + 2); // quick EVIDENCE_GAP
+  return attempt(send(x.clerk, [await m.revealRelease(x.code, [...x.secret]).accountsPartial({ key: x.clerk.publicKey, config: K.config, case: caseKey, take: K.take(caseKey, x.code, x.clerk.publicKey) }).instruction()], 'reveal'));
+};
 async function proveReleased(caseKey, code, prover, clerk, it, withBytes) {
   await writeBuffer(caseKey, code, prover, fof.payload(it.receipt, it.proof, withBytes ? it.resp : Buffer.alloc(0)));
   const c = await fof.fetch('case', caseKey);
@@ -311,8 +318,9 @@ await guard('R3-01', async () => {
   const ck = await newCase(asker, 1, { answer: 600 });
   const x = await liveDesignee(ck, 0);
   const sx = await seal(ck, 0, x, ['B']); // the readable answer it does not want; nothing else is needed to release now
-  await waitUntil(sx.after + 4); // FF-39: evidence counts only when its call started EVIDENCE_GAP before the release
+  await waitUntil(sx.after + 4);
   const rl = await release(ck, sx);
+  const rv = await reveal(ck, sx);
   const tk = await fof.fetch('take', K.take(ck, 0, x.publicKey));
   const saltPublic = Buffer.from(tk.salt).equals(Buffer.from(sx.salt));
   const k0 = await clerkOf(x);
@@ -323,12 +331,12 @@ await guard('R3-01', async () => {
   // what only the clerk (or an opt-in published notary log) has: the response bytes
   const withBytes = await proveReleased(ck, 0, hunter, x, sx.items[0], true);
   const k2 = await clerkOf(x);
-  narrowed('R3-01', rl.ok && saltPublic && !blind.ok && big(k1.bond) === big(k0.bond) && withBytes.ok && k2.cheats === 1,
+  narrowed('R3-01', rl.ok && rv.ok && saltPublic && !blind.ok && big(k1.bond) === big(k0.bond) && withBytes.ok && k2.cheats === 1,
     'release_seat now reveals the salt and prove_released slashes a readable sealed answer from before the release, but only with its response bytes: the receipt a hunter finds in Apostille\'s public log (no plaintext unless the notary publishes it) proves nothing, so a clerk that keeps its bytes drops a readable draw for free',
     `release (no receipt): ${code_(rl)}; salt public: ${saltPublic}; prove with the receipt only: ${code_(blind)}, bond ${k0.bond}→${k1.bond}; prove with the bytes: ${code_(withBytes)}, bond →${k2.bond}, cheats ${k2.cheats}`);
 });
 
-/* ================= R4-04: FF-39 hides any answer whose call started within EVIDENCE_GAP of the release ================= */
+/* ================= R4-04 (fixed): a release inside EVIDENCE_GAP of a fast call; the salt is revealed EVIDENCE_GAP after the release ================= */
 section('R4-04: release right after a fast call');
 await guard('R4-04', async () => {
   await setD(60);
@@ -340,13 +348,16 @@ await guard('R4-04', async () => {
     const rl = await release(ck, sx);
     const tk = await fof.fetch('take', K.take(ck, 0, x.publicKey));
     if (!rl.ok || Number(tk.releasedSlot) > sx.after + 2) { log(`    (release landed at after + ${Number(tk.releasedSlot) - sx.after}: again)`); continue; }
+    const secretBefore = Buffer.from(tk.salt).equals(Buffer.alloc(32)) && !tk.revealed;
     const k0 = await clerkOf(x);
     const hunter = await fresh(5);
+    const beforeReveal = await proveReleased(ck, 0, hunter, x, sx.items[0], true);
+    const rv = await reveal(ck, sx);
     const withBytes = await proveReleased(ck, 0, hunter, x, sx.items[0], true);
     const k1 = await clerkOf(x);
-    proved('R4-04', rl.ok && !withBytes.ok && k1.cheats === 0 && big(k1.bond) === big(k0.bond),
-      'prove_released now needs the call to have started EVIDENCE_GAP before the release (FF-39): a clerk that calls late in its take, reads a fast answer it dislikes and releases within EVIDENCE_GAP (64 slots, ~25 s at launch) drops it unprovably, even against a prover holding the bytes',
-      `call started at ${sx.after}, released at ${tk.releasedSlot} (gap ${Number(tk.releasedSlot) - sx.after} ≤ EVIDENCE_GAP 2 in the quick build); prove with the bytes: ${code_(withBytes)}; bond ${k0.bond}→${k1.bond}, cheats ${k1.cheats}`);
+    fixed('R4-04', rl.ok && secretBefore && !beforeReveal.ok && rv.ok && withBytes.ok && k1.cheats === 1 && big(k1.bond) < big(k0.bond),
+      'release_seat keeps the salt secret and reveal_release opens it EVIDENCE_GAP later, so prove_released counts every call started at or before the release: a fast answer dropped by a release inside EVIDENCE_GAP is provable with its bytes',
+      `call started at ${sx.after}, released at ${tk.releasedSlot} (gap ${Number(tk.releasedSlot) - sx.after}); salt secret after step 1: ${secretBefore}; prove before the reveal: ${code_(beforeReveal)}; reveal: ${code_(rv)}; prove with the bytes: ${code_(withBytes)}; bond ${k0.bond}→${k1.bond}, cheats ${k1.cheats}`);
     return;
   }
   mark('SKIPPED', 'R4-04', true, 'no release landed within EVIDENCE_GAP of the call in 5 tries (quick build gap is 2 slots)');
@@ -361,13 +372,13 @@ await guard('R3-04', async () => {
   const k0 = await clerkOf(x);
   const secret = H('unsealed ' + ck.toBase58());
   await send(x, [await takeIx(ck, 0, x, F.saltHash(F.salt(DOMAIN, PID, ck, 0, x.publicKey, secret)))], 'take');
-  await waitUntil(Number((await fof.fetch('take', K.take(ck, 0, x.publicKey))).slot) + 5); // FF-39: not before take + TAKE_GAP + EVIDENCE_GAP
   const rl = await release(ck, { code: 0, clerk: x, secret });
+  const rv = await reveal(ck, { code: 0, clerk: x, secret });
   const s = (await fof.fetch('case', ck)).seats[0];
   await waitUntil(Number(s.drawnSlot) + 41);
   const rd = await redesignate(ck, 0);
   const k1 = await clerkOf(x);
-  fixed('R3-04', rl.ok && rd.ok && big(k1.bond) === big(k0.bond) && k1.misses === k0.misses,
+  fixed('R3-04', rl.ok && rv.ok && rd.ok && big(k1.bond) === big(k0.bond) && k1.misses === k0.misses,
     'release_seat needs no receipt: the taker whose call was never sealed hands the seat back and is not charged',
     `release: ${code_(rl)}; redesignate: ${code_(rd)}; bond ${k0.bond}→${k1.bond}`);
   await waitUntil(Number((await fof.fetch('case', ck)).answerEndSlot) + 1);
@@ -436,8 +447,8 @@ await guard('R4-03', async () => {
   const f = pts[0], l = pts[pts.length - 1];
   const perSlot = (l.cu - f.cu) / Math.max(1, l.e - f.e);
   const at510 = Math.round(f.cu + perSlot * (510 - f.e));
-  proved('R4-03', perSlot > 500 && l.cu > 600_000 && pts.every(p => !p.err || /exceed|budget/i.test(p.err)),
-    'assign calls draw_hash once per seat (plus once for the seed) and each call walks SlotHashes from the newest slot down to the target: a 7-seat Full Court costs ~8 × the walk; the cost grows with every slot the crank is late until the target leaves SlotHashes (512)',
+  fixed('R4-03', Math.abs(perSlot) < 20 && l.cu < 600_000 && pts.every(p => !p.err),
+    'assign searches SlotHashes once (binary search) and every seat draws from that seed: the cost of a 7-seat assign no longer grows with the slots the crank is late',
     `7-seat assign, same roll: ${pts.map(p => `+${p.e}:${p.cu}${p.err ? '(' + p.err + ')' : ''}`).join(' ')}; ≈${perSlot.toFixed(0)} CU per slot late → ≈${at510} CU at +510 (crank limit 600,000; 1.4M max), plus the draw tries (R4-01)`);
 });
 
@@ -464,8 +475,8 @@ await guard('R4-01', async () => {
   const perTry = (sim.cu - sim1.cu) / Math.max(1, tries - p1.tries);
   const worst = Math.round(sim1.cu + (7 * 32 - p1.tries) * perTry);
   const overBudget = !!sim.err && /exceed|budget/i.test(String(sim.why) + JSON.stringify(sim.err));
-  proved('R4-01', overBudget || (!sim.err && perTry > 2000 && worst > 1_000_000),
-    'each draw try reads the entry\'s joined, left and key through a PDA-checked page lookup, a draw tries up to 32 entries, and assign draws every seat of the bench in one instruction: on a roll of departed entries a Full Court of 7 needs up to ~32 × 7 tries, past the shipped crank\'s 600,000 CU and close to the 1.4M limit',
+  fixed('R4-01', !overBudget && !sim.err && sim.cu < 600_000 && worst < 600_000,
+    'the roll pages are checked once per assign and a draw try reads its entry from one page: a Full Court of 7 at 32 tries a seat stays under the crank\'s 600,000 CU',
     `roll ${roll.total} entries, ${Math.round(100 * p)}% departed; 7-seat assign: ${tries} tries, ${sim.cu} CU${sim.err ? ' (' + (sim.why || JSON.stringify(sim.err)) + ')' : ''}; 1-seat: ${p1.tries} tries, ${sim1.cu} CU → ≈${Math.round(perTry)} CU per try; 7 × 32 tries ≈ ${worst} CU; expected tries per seat at p = ${p.toFixed(2)}: ${(1 / (1 - p)).toFixed(1)}`);
 });
 
@@ -486,9 +497,9 @@ await guard('R4-02', async () => {
     await capOn(k); // after t, before the crank: joined >= t
     await assign(ck);
     const stored = await designated(ck, 0);
-    proved('R4-02', path.who && sybilSet.has(firstKey) && stored === ZERO,
-      'an attacker key that was off the roll at the target (its entry would be skipped and the draw would go on to a live clerk) rejoins after the target and before assign: the entry now reads "joined after t" and the phase designates nobody; one set_cap per key per CAP_GAP, no capital beyond the bond',
-      `the draw would have named ${path.who.slice(0, 6)} after ${path.tries} tries; first try landed on attacker ${firstKey.slice(0, 6)} (off since ${roll.left[firstIdx]} < t ${t}); after its rejoin assign stored nobody`);
+    fixed('R4-02', path.who && sybilSet.has(firstKey) && stored === path.who,
+      'an attacker key that was off the roll at the target rejoins after the target and before assign: its entry reads "joined after t" and is skipped like a departed one; the draw goes on to the live clerk',
+      `the draw names ${path.who.slice(0, 6)} after ${path.tries} tries; first try landed on attacker ${firstKey.slice(0, 6)} (off since ${roll.left[firstIdx]} < t ${t}); after its rejoin assign stored ${stored.slice(0, 6)}`);
     done = true;
     await capOffR(k);
   }
