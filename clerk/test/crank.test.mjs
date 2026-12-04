@@ -51,8 +51,8 @@ test('nextActions: redesignate (A2-01): a seat still open after its phase, a cou
   // FF-35: a seat taken late in its phase moves on only after take + LATE_TAKE (792 at launch), not at the phase end
   const taken = open({ taker: newKey().toBase58(), taken_slot: 800n });
   r = nextActions({ slot: 854, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) });
-  assert.deepEqual([act(r), r.wakeAt], [[], 1900n], 'LATE_TAKE 1,100 at launch (6daea6d)');
-  assert.deepEqual(act(nextActions({ slot: 1900, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) })), ['redesignate:0']);
+  assert.deepEqual([act(r), r.wakeAt], [[], 1964n], 'LATE_TAKE 1,164 at launch (R5-03)');
+  assert.deepEqual(act(nextActions({ slot: 1964, params, c: c({ answer_end_slot: 5000n, seats: [taken] }) })), ['redesignate:0']);
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [taken] }), lateTake: 24 })), ['redesignate:0'], 'the quick build\'s LATE_TAKE');
   assert.deepEqual(act(nextActions({ slot: 854, params, c: c({ seats: [open({ taker: newKey().toBase58(), taken_slot: 50n })] }) })), ['redesignate:0'], 'a take from an earlier phase does not delay');
   // attested: one commit of two after the phase → a new pair; both committed → never redesignated (reveals are awaited)

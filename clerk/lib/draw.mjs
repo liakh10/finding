@@ -9,8 +9,8 @@ import web3 from '@solana/web3.js';
 // the next first join takes the head before the roll grows). Nothing moves.
 export const ROLL_PAGE = 220, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_FREE_AT = 28, ROLL_KEYS_AT = 32, ROLL_CREATED_AT = 32 + 32 * 220, ROLL_JOINED_AT = 32 + 36 * 220, ROLL_LEFT_AT = 32 + 40 * 220;
 export const S_OPEN = 0, S_COMMITTING = 5, MODE_SEALED_OR_ATTESTED = 1, MODE_ATTESTED = 2;
-/** take_seat is refused this close to the end of the window (program floors::LATE_TAKE, 1,100 at launch since 6daea6d) */
-export const LATE_TAKE = 1100;
+/** take_seat is refused this close to the end of the window (program floors::LATE_TAKE: 1,164 at launch since R5-03) */
+export const LATE_TAKE = 1164;
 const ZERO = web3.PublicKey.default.toBase58();
 const b58 = k => new web3.PublicKey(k).toBase58();
 const B = v => BigInt(v ?? 0);

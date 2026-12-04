@@ -44,14 +44,14 @@ fixed('dup FF-29', /from_bond = \(counted\.fee - from_unclaimed\)\.min\(k\.bond\
 /* the launch floors the arithmetic below uses */
 const num = name => Number((st.slice(0, st.indexOf('#[cfg(feature = "quick")]')).match(new RegExp(`pub const ${name}: u64 = ([0-9_ +]+);`)) || [])[1]?.split('+').reduce((a, x) => a + Number(x.replace(/_/g, '')), 0));
 const G = { TAKE: num('TAKE_GAP'), POST: num('POST_GAP'), LATE: num('LATE_TAKE'), DESIGNATED: num('DESIGNATED'), ANSWER: num('ANSWER'), CAP: num('CAP_GAP'), MERGE: 600, ASSIGN: 3 };
-fixed('A2-11', /require!\(slot \+ floors::LATE_TAKE <= end, E::WindowOver\)/.test(ts) && G.LATE === 1100,
+fixed('A2-11', /require!\(slot \+ floors::LATE_TAKE <= end, E::WindowOver\)/.test(ts) && G.LATE === 1164,
   'take_seat refuses a take that could no longer post (slot + LATE_TAKE <= answer_end)', `LATE_TAKE ${G.LATE}`);
 /* R2-06 / R2-07 (round 3): two phases fit, LATE_TAKE has room */
 const lastTake = G.ANSWER - G.LATE, phase1 = G.ASSIGN + G.DESIGNATED;
-fixed('R2-06', G.ANSWER === 2600 && lastTake > phase1 && /min_answer_slots: 3_000/.test(st),
-  'answer floor 2,600 (launch minimum 3,000): the last allowed take (ask + ' + lastTake + ') is inside phase 1 (from ask + ' + phase1 + ')');
-fixed('R2-07', G.LATE === 1100 && G.LATE - (G.TAKE + G.MERGE + G.POST) >= 300,
-  'LATE_TAKE 1,100 leaves ' + (G.LATE - G.TAKE - G.MERGE - G.POST) + ' slots beyond take gap + batch merge + post gap for the notary clock, the call and the posting transactions');
+fixed('R2-06', G.ANSWER === 2 * G.DESIGNATED + G.LATE && lastTake > phase1 && /min_answer_slots: 3_000/.test(st),
+  'answer floor ' + G.ANSWER + ' (launch minimum 3,000): the last allowed take (ask + ' + lastTake + ') is inside phase 1 (from ask + ' + phase1 + ')');
+fixed('R2-07', G.LATE === 1164 && G.LATE - (G.TAKE + G.MERGE + G.POST) >= 300,
+  'LATE_TAKE ' + G.LATE + ' leaves ' + (G.LATE - G.TAKE - G.MERGE - G.POST) + ' slots beyond take gap + batch merge + post gap for the notary clock, the call and the posting transactions');
 /* round 4: the round-3 findings */
 const pk = lib.slice(lib.indexOf('fn pick('), lib.indexOf('fn designated_sealed'));
 const rr = lib.slice(lib.indexOf('fn roll_remove'), lib.indexOf('fn charge_taker'));
@@ -80,8 +80,9 @@ fixed('R5-01', /ROLL_FREE_AT, \*pos\)/.test(exS) && /free_key\(head\)/.test(exS)
 fixed('R5-04', !/Math\.min\(r\.pages/.test(crankSrc) && /Array\.from\(\{ length: r\.pages \}/.test(crankSrc) && /lookupsFor\(ixn\)/.test(crankSrc) && /compileToV0Message\(lookups\)/.test(crankSrc) && /createLookupTable/.test(read('clerk/lib/lookup.mjs')) && /extendLookupTable/.test(read('program/launch.mjs')),
   'the crank passes every roll page a draw may land on and sends instructions with many accounts through address lookup tables (its own, made and extended as pages open, and the launch table)');
 const gw = 20, ms = [400, 350, 312, 280];
-proved('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && num('EVIDENCE_GAP') === 64,
-  'the margin of prove_released rests on the gateway refusing clock readings older than ' + gw + ' s: that is ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' against EVIDENCE_GAP 64: the margin is gone when slots run faster than ~312 ms; the gap should be bounded in slots by the notary, not in seconds');
+const EG = num('EVIDENCE_GAP');
+fixed('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && EG >= 128 && Math.min(...ms.map(x => Math.ceil(gw * 1000 / x))) <= EG && G.POST - EG >= 64,
+  'EVIDENCE_GAP ' + EG + ' covers a notary clock reading ' + gw + ' s stale: ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' (the margin holds down to ' + Math.round(gw * 1000 / EG) + ' ms slots); POST_GAP ' + G.POST + ' keeps ' + (G.POST - EG) + ' slots of re-asks after the counted call provable');
 fixed('R5-02', /let cheat = mul_bps\(k\.bond, p\.cheat_bps as u64\);/.test(chS) && /cheat\.saturating_add\(miss\)\.min\(k\.bond\)/.test(chS) && /k\.cheats \+= 1;/.test(chS),
   'a release never revealed is charged cheat_bps of the bond plus max(miss_bps of the bond, the seat fee) and barred: more than a revealed and proven drop (cheat_bps, barred)');
 /* A2-17 */

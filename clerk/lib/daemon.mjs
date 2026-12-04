@@ -60,7 +60,7 @@ export class Clerk {
    *           onUsage (attested calls: (template, usage) => void)}
    */
   constructor(o) {
-    this.o = { pollMs: 2000, claimEverySlots: 9000, takeGap: 64, postGap: 128, evidenceGap: 64, lateTake: LATE_TAKE, ...o };
+    this.o = { pollMs: 2000, claimEverySlots: 9000, takeGap: 64, postGap: 192, evidenceGap: 128, lateTake: LATE_TAKE, ...o };
     this.conn = new web3.Connection(o.rpc, { commitment: 'confirmed', wsEndpoint: o.wsRpc });
     this.fc = new FindingChain({ conn: this.conn, ...(o.findingIdl ? { idl: o.findingIdl } : {}) });
     this.ap = new ApostilleChain({ conn: this.conn, ...(o.apostilleIdl ? { idl: o.apostilleIdl } : {}) });

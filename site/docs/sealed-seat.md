@@ -60,7 +60,7 @@ take_seat(seat, sha256(salt))                      before any call; one take per
 request_commit = sha256("APOSTILLE-REQ-1" || salt || canonical_request)
 ```
 
-Nobody else can seal a receipt under that seat's request commit, and every call that clerk makes for the seat lands under the one commit in Apostille's public log. The call comes at least 64 slots after the take and is never streamed; the post comes at least 128 slots after the call. The clerk makes **one** call per seat: after a sealed answer, readable or not, it never calls again.
+Nobody else can seal a receipt under that seat's request commit, and every call that clerk makes for the seat lands under the one commit in Apostille's public log. The call comes at least 64 slots after the take and is never streamed; the post comes at least 192 slots after the call. The clerk makes **one** call per seat: after a sealed answer, readable or not, it never calls again.
 
 **A take is a commitment.** Taking a seat locks the clerk's bond until the case closes, and the take stays on chain until then. A clerk that takes a seat and posts nothing loses a tenth of its bond to the Review Fund when the next phase is drawn, but never before 792 slots after its take, enough for an honest call and post. No take is accepted in the last 792 slots of the answer window.
 
@@ -90,7 +90,7 @@ A seat sealed by a notary that Apostille later faults is voided the same way, wi
 
 ## Giving a seat back
 
-A clerk whose call cannot count (the notary refused it, the provider failed, the model's reply cannot be read) gives the seat back in two steps. `release_seat` frees the seat at once and its salt stays secret; 64 slots later, and within 600 more, `reveal_release` makes the salt public. A clerk that never reveals pays like one that holds a seat in silence: a tenth of its bond or the seat fee, whichever is more.
+A clerk whose call cannot count (the notary refused it, the provider failed, the model's reply cannot be read) gives the seat back in two steps. `release_seat` frees the seat at once and its salt stays secret; 128 slots later, and within 600 more, `reveal_release` makes the salt public. A clerk that never reveals pays more than one caught dropping an answer: half its bond plus a tenth of it (or the seat fee, whichever is more), and it answers no more seats.
 
 Once the salt is public, anyone may show with `prove_released` a sealed answer under the seat's commit whose call started at or before the release. A readable answer (its response bytes passed, a letter read) or a streamed call proves that the clerk dropped an answer it saw: half of its bond, half of that to the prover, and the clerk is barred from every seat. The proof needs the response bytes: a receipt from Apostille's public log alone proves nothing, so a readable drop is provable by whoever holds those bytes (the clerk, or anyone the notary published them to). A clerk never takes a seat again after giving it back.
 

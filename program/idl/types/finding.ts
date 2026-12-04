@@ -7353,7 +7353,7 @@ export type Finding = {
           {
             "name": "minAnswerSlots",
             "docs": [
-              "answer window bounds (3,000..=216,000; floor 2,600, 3,100 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)"
+              "answer window bounds (3,000..=216,000; floor 2,664, 3,164 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)"
             ],
             "type": "u64"
           },

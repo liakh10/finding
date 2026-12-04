@@ -126,7 +126,7 @@ take_seat(seat_code, salt_hash = sha256(salt))   by the phase's designated clerk
 call      ≥ take_gap (64) slots after the take, never streamed, Apostille-Salt = hex(salt), never Apostille-Publish
 request   = template.prefix ‖ escaped prompt ‖ template.suffix;  request_commit = sha256("APOSTILLE-REQ-1" ‖ salt ‖ request)
 response  = JCS({v:1,status,body}) as Apostille commits it;     response_commit = sha256("APOSTILLE-RESP-1" ‖ salt ‖ response)
-post_sealed_answer(seat_code, secret)   ≥ post_gap (128) slots after the call's after_slot; checks in §2
+post_sealed_answer(seat_code, secret)   ≥ post_gap (192) slots after the call's after_slot; checks in §2
 answer check on the response bytes (lib/bytes.mjs readAnswer):
   1. ≤ 9,216 B, starts {"body":{ , ends },"status":200,"v":1} and the body object closes exactly there (no error, no incomplete key)
   2. template.stop_ok occurs exactly once
@@ -135,7 +135,7 @@ answer check on the response bytes (lib/bytes.mjs readAnswer):
   5. option = letter − 'A'; reasons_hash = sha256(the escaped reply bytes from after the locator to that quote)
 prove_cherry_pick(seat_code) with the prover's buffer (receipt, proof, optional response bytes):
   verify by CPI; same request_commit, another leaf and response_commit; provider, endpoint, model hash = the template's; bit5 clear;
-  notary not faulted; evidence.after_slot + evidence_gap (64) < seat.posted_slot (FF-23)
+  notary not faulted; evidence.after_slot + evidence_gap (128) < seat.posted_slot (FF-23, R5-03)
   evidence grade ≥ the seat's own grade (FF-33: a Grade B key cannot void a Grade A seat)
   cherry pick (slash cheat_bps, prover half) when grade ≥ A (FF-24) and (streamed, or the bytes hash to its response_commit and read
   another letter); redraw otherwise (void, fee back, miss_bps of the bond to the Review Fund, FF-30)
@@ -212,7 +212,9 @@ The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in
   ≤ 10 · miss_bps 1,000 / ≤ 5,000 · review_stake_min 0.05 SOL / 0.01..10 · review_stake_mult_bps 20,000 / ≤ 100,000 · reward_bps 200 / ≤ 1,000 ·
   reward_court_mult 20 / ≤ 100 · reward_cap 1 SOL / ≤ 10 · upheld_clerk_bps 5,000 · finding_bond_min 0.01 SOL / 0.001..10 ·
   finding_bond_bps 10,000 / ≤ 100,000 · min_answer_slots 1,500 / ≥ 1,500 (≥ 2,000 on a witnessed bench) · max_answer_slots 216,000 ·
-  max_review_slots 216,000. Fixed in code: take_gap 64, post_gap 128, evidence_gap 64 slots (FF-22/23), seats ≤ 9, options 2..6.
+  max_review_slots 216,000. Fixed in code: take_gap 64, post_gap 192, evidence_gap 128 slots (FF-22/23; R5-03: a notary clock reading the gateway accepts,
+  up to 20 s stale, stays under evidence_gap down to 156 ms slots, and post_gap − evidence_gap = 64 slots of re-asks after the counted
+  call stay provable), seats ≤ 9, options 2..6.
   The quick build (local suites only) lowers the slot floors to 2 and the gaps to 2 / 16 / 2.
 - **Governance:** `init_config(apostille_program, domain)` only by the upgrade authority (domain = the cluster's genesis hash);
   `propose_template` → `write_template` chunks → `publish_template` (bytes must hash to the seed; notice starts) → `activate_template`
@@ -243,12 +245,12 @@ The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in
   picks × 32 tries = 576, the most an assign can draw): 286,545 CU, flat from +1 to +530 slots (≈ 440 CU a try). DRAW_TRIES stays 32
   (liveness on rolls of departed entries); the crank budgets 400,000 CU for an assign. Sealed k = phase mod 64; attested pair k = 64 + 2(phase mod 32) and the next k (the second
   excludes the first); third k = 192 + (phase mod 64), excluding committers. A clerk changes a provider's roll at most once per CAP_GAP.
-- **Commitments (A2-02/A2-18/A2-04, R2-02/03/04/05):** a take locks the clerk's bond (like an answer); no take within LATE_TAKE (1,100:
-  take gap 64 + the call and notary clock 150 + merge 600 + post gap 128 + margin) of the window end; a taker whose call sealed an
+- **Commitments (A2-02/A2-18/A2-04, R2-02/03/04/05):** a take locks the clerk's bond (like an answer); no take within LATE_TAKE (1,164:
+  take gap 64 + the call and notary clock 150 + merge 600 + post gap 192 + margin 158) of the window end; a taker whose call sealed an
   answer that cannot count, or a notary that refused, gives the seat back in two steps (R4-04): `release_seat(seat)` (no receipt
   needed, R3-04; no penalty; any time after the take) frees the seat and bars that Take from posting but keeps the salt secret
   (SeatReleased {released_slot, reveal_from_slot, reveal_until_slot}); `reveal_release(seat, secret)` opens it from released_slot +
-  EVIDENCE_GAP (64, quick 2; TooEarly before) until RELEASE_REVEAL (600, quick 16) slots later (WindowOver after; ReleaseRevealed,
+  EVIDENCE_GAP (128, quick 2; TooEarly before) until RELEASE_REVEAL (600, quick 16) slots later (WindowOver after; ReleaseRevealed,
   Take.salt); a release not revealed in that window is charged by anyone with `charge_release(seat)` (R5-02): ⌊bond × cheat_bps /
   10⁴⌋ + max(⌊bond × miss_bps / 10⁴⌋, the seat fee), at most the bond, to the Review Fund, misses + 1 and cheats + 1 (barred), once
   (ReleaseCharged): strictly more than revealing and being proven (cheat_bps, barred), so hiding the salt never pays. Once the salt is
@@ -271,7 +273,7 @@ The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in
   the payer's token account at `ask`: one 1,000,000 $FACT bag moved between payers exempts each of them in turn (as Apostille AP-13).
   (FF-25 / A2-14) the late seed is known from `ask`; it is used only when no cranker acted for 512 slots. (A2-15) review_slots = 0 makes
   the finding final at the tally (the asker waives the review). Window parameters: a phase is designated_slots (750); an answer window
-  holds two phases and the late-take margin (floor 2,600; launch minimum 3,000).
+  holds two phases and the late-take margin (floor 2,664; launch minimum 3,000).
 - **Sealed seat:** `take_seat(seat, sha256(salt))` before the call (one Take per clerk per seat; any clerk holding a Take may post while
   the seat is open). `post_sealed_answer(seat, secret)` checks, in order: clerk active, no cheats, bond; the Take; salt v2 from the secret;
   window; the buffer; Apostille `verify` by CPI to Config.apostille_program with the return data's program id checked; version 1, grade

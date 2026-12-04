@@ -104,7 +104,7 @@ async function postEntry(s, ctx, entry) {
   const answer = readAnswer(s.template, canon, s.nOptions);
   const p = await waitPosted({ base: s.notary, id: entry.id, ap, notaryKey: entry.notary_key, timeoutMs: ctx.postTimeoutMs ?? 240_000 });
   // FF-23: the post lands at least post_gap slots after the call's after_slot
-  if (ctx.waitSlot && p.view.receipt?.after_slot !== undefined) await ctx.waitSlot(BigInt(p.view.receipt.after_slot) + BigInt(ctx.postGap ?? 128) + 1n);
+  if (ctx.waitSlot && p.view.receipt?.after_slot !== undefined) await ctx.waitSlot(BigInt(p.view.receipt.after_slot) + BigInt(ctx.postGap ?? 192) + 1n);
   const receipt = Buffer.from(p.view.receipt_hex, 'hex');
   const proof = p.view.proof.path.map(h => Buffer.from(h, 'hex'));
   const sig = await ctx.post({ receipt, proof, response: canon, answer, view: p.view, batchLog: p.batchLog, notaryKey: entry.notary_key });
@@ -117,7 +117,7 @@ async function postEntry(s, ctx, entry) {
  * the program can read under the seat's commit (upstream errors, unreadable 200s, refusals before sealing) and no call of unknown
  * outcome (it may have sealed a readable one): R3-01 slashes a release only with a readable (or streamed) sealed answer from before it.
  * R4-04: two steps. release_seat frees the seat with the salt still secret; reveal_release opens it from released_slot +
- * EVIDENCE_GAP (64) to + RELEASE_REVEAL (600); a release never revealed is charged cheat_bps + the miss price and barred (charge_release, R5-02).
+ * EVIDENCE_GAP (128 since R5-03) to + RELEASE_REVEAL (600); a release never revealed is charged cheat_bps + the miss price and barred (charge_release, R5-02).
  */
 async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false }) {
   const { journal } = ctx;
@@ -150,7 +150,7 @@ async function revealStep(s, ctx, why) {
   const rel = journal.read(s.caseKey, s.seat).find(e => e.kind === 'released');
   if (!ctx.reveal) return { state: 'released', sig: rel?.sig, why, revealed: false };
   if (rel?.slot && ctx.waitSlot) {
-    const at = BigInt(rel.slot) + BigInt(ctx.evidenceGap ?? 64) + 1n;
+    const at = BigInt(rel.slot) + BigInt(ctx.evidenceGap ?? 128) + 1n;
     J({ kind: 'reveal_wait', until_slot: String(at) });
     await ctx.waitSlot(at);
   }

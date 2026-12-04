@@ -94,23 +94,25 @@ pub mod floors {
     pub const EXIT: u64 = 9_000;
     /// FF-08: a phase must outlast Apostille's batch latency (max_merge_slots 600 + margin)
     pub const DESIGNATED: u64 = 750;
-    /// R2-06: two full phases fit: 2 x DESIGNATED + LATE_TAKE
-    pub const ANSWER: u64 = 2_600;
-    pub const ANSWER_WITNESSED: u64 = 3_100;
+    /// R2-06: two full phases fit: 2 x DESIGNATED + LATE_TAKE (R5-03: 2,664)
+    pub const ANSWER: u64 = 2_664;
+    pub const ANSWER_WITNESSED: u64 = 3_164;
     pub const REVEAL: u64 = 600;
     pub const ASSIGN_DELAY: u64 = 2;
     /// FF-22: a counted call starts at least TAKE_GAP slots after the clerk's take (no salt chosen from calls made before it)
     pub const TAKE_GAP: u64 = 64;
     /// FF-23: a post comes at least POST_GAP slots after its call started, and evidence must have started EVIDENCE_GAP slots
-    /// before the post (the gateway refuses slot readings older than 20 s, about 50 slots): nobody re-asks after the salt is public
-    pub const POST_GAP: u64 = 128;
-    pub const EVIDENCE_GAP: u64 = 64;
+    /// before the post: nobody re-asks after the salt is public. R5-03: EVIDENCE_GAP is 128 slots, so a notary clock reading up to 20 s
+    /// stale (what the gateway accepts) stays inside it down to 156 ms slots (64 covered only slots of 312 ms or more); POST_GAP is
+    /// 192 so a re-ask up to 64 slots after the counted call (POST_GAP - EVIDENCE_GAP) is still provable, as before.
+    pub const POST_GAP: u64 = 192;
+    pub const EVIDENCE_GAP: u64 = 128;
     /// A2-01: a clerk changes its rolls at most once per CAP_GAP slots; A2-11: no take later than LATE_TAKE before the window ends
     /// (take gap + Apostille's batch merge window 600 + post gap)
     pub const CAP_GAP: u64 = 750;
-    /// R2-07: take gap 64 + the model call and the notary's clock (up to 150) + batch merge 600 + post gap 128 + the post's own
+    /// R2-07: take gap 64 + the model call and the notary's clock (up to 150) + batch merge 600 + post gap 192 + the post's own
     /// transactions and margin (158)
-    pub const LATE_TAKE: u64 = 1_100;
+    pub const LATE_TAKE: u64 = 1_164;
     /// R4-04: a release reveals its salt from released_slot + EVIDENCE_GAP until RELEASE_REVEAL slots later (about 4 min), else it is
     /// charged cheat_bps + the silent taker's price and barred (R5-02)
     pub const RELEASE_REVEAL: u64 = 600;
@@ -172,7 +174,7 @@ pub struct Params {
     /// (0.01 SOL; 10,000), back at close unless the finding is overturned
     pub finding_bond_min: u64,
     pub finding_bond_bps: u32,
-    /// answer window bounds (3,000..=216,000; floor 2,600, 3,100 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)
+    /// answer window bounds (3,000..=216,000; floor 2,664, 3,164 for witnessed benches, FF-08/R2-06) and review window bound (<= 216,000)
     pub min_answer_slots: u64,
     pub max_answer_slots: u64,
     pub max_review_slots: u64,
