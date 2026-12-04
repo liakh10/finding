@@ -184,14 +184,23 @@ pub fn roll_u32(info: &AccountInfo, at: usize) -> Result<u32> {
     let d = info.try_borrow_data()?;
     Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()))
 }
-pub fn roll_u64(info: &AccountInfo, at: usize) -> Result<u64> {
-    let d = info.try_borrow_data()?;
-    Ok(u64::from_le_bytes(d[at..at + 8].try_into().unwrap()))
+/// page 0: the slot of the last membership change (informational, u32 like every slot on a roll)
+pub fn roll_changed(p0: &AccountInfo, slot: u64) -> Result<()> {
+    roll_set_u32(p0, ROLL_CHANGED_AT, slot.min(u32::MAX as u64) as u32)
 }
-pub fn roll_set_u64(info: &AccountInfo, at: usize, v: u64) -> Result<()> {
-    let mut d = info.try_borrow_mut_data()?;
-    d[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    Ok(())
+/// R5-01: a free entry's key bytes: [next free u32 LE ‖ 28 zero bytes]
+pub fn free_key(next: u32) -> [u8; 32] {
+    let mut k = [0u8; 32];
+    k[..4].copy_from_slice(&next.to_le_bytes());
+    k
+}
+/// R5-01: entry `i` of `page` is free (left != 0 and a free key): the next free position
+pub fn free_next(page: &AccountInfo, i: usize) -> Result<u32> {
+    let d = page.try_borrow_data()?;
+    let at = ROLL_KEYS_AT + 32 * i;
+    let left = u32::from_le_bytes(d[ROLL_LEFT_AT + 4 * i..ROLL_LEFT_AT + 4 * i + 4].try_into().unwrap());
+    require!(left != 0 && d[at + 4..at + 32].iter().all(|b| *b == 0), E::BadRoll);
+    Ok(u32::from_le_bytes(d[at..at + 4].try_into().unwrap()))
 }
 pub fn roll_set_u32(info: &AccountInfo, at: usize, v: u32) -> Result<()> {
     let mut d = info.try_borrow_mut_data()?;

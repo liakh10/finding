@@ -3,9 +3,11 @@
 // reads the stored designation. `designation` is the pure rule the daemon applies; the roll helpers read a provider's roll by address.
 import web3 from '@solana/web3.js';
 
-// RollPage (FF-36/37/38, 4de1c79): one entry per clerk per provider for life, 220 entries a page: keys 220×32 @32, created 220×u32,
-// joined 220×u32 (the last (re)join), left 220×u32 (0 = on the roll). A leave keeps the entry; a rejoin reuses it. Nothing moves.
-export const ROLL_PAGE = 220, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_KEYS_AT = 32, ROLL_CREATED_AT = 32 + 32 * 220, ROLL_JOINED_AT = 32 + 36 * 220, ROLL_LEFT_AT = 32 + 40 * 220;
+// RollPage (FF-36/37/38, R5-01): one entry per Clerk account per provider while the account lives, 220 entries a page: keys 220×32 @32,
+// created 220×u32, joined 220×u32 (the last (re)join), left 220×u32 (0 = on the roll). A leave keeps the entry; a rejoin reuses it.
+// Page 0: changed u32 @24, free u32 @28 (head of the free list: entries of exited clerks, key = [next u32 LE ‖ 28 zero bytes];
+// the next first join takes the head before the roll grows). Nothing moves.
+export const ROLL_PAGE = 220, ROLL_TOTAL_AT = 16, ROLL_CHANGED_AT = 24, ROLL_FREE_AT = 28, ROLL_KEYS_AT = 32, ROLL_CREATED_AT = 32 + 32 * 220, ROLL_JOINED_AT = 32 + 36 * 220, ROLL_LEFT_AT = 32 + 40 * 220;
 export const S_OPEN = 0, S_COMMITTING = 5, MODE_SEALED_OR_ATTESTED = 1, MODE_ATTESTED = 2;
 /** take_seat is refused this close to the end of the window (program floors::LATE_TAKE, 1,100 at launch since 6daea6d) */
 export const LATE_TAKE = 1100;

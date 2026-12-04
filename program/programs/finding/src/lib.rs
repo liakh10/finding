@@ -108,9 +108,9 @@ fn designated_attested(roll: &ext::Roll, seed: &[u8; 32], case: &Pubkey, code: u
     Ok([a, b])
 }
 
-/// Take a clerk off a provider's roll: its entry becomes a tombstone with the slot it left (append-only, nothing moves).
+/// Take a clerk off a provider's roll: its entry keeps its key and gets the slot it left (nothing moves).
 fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'info>]) -> Result<()> {
-    // FF-36: append-only: the entry becomes a tombstone (zero key), nothing moves
+    // FF-36: entries never move
     let pi = provider as usize;
     let p0 = ext::find_page(pages, provider, 0)?;
     let total = ext::roll_u32(p0, ROLL_TOTAL_AT)?;
@@ -118,9 +118,9 @@ fn roll_remove<'info>(k: &mut Clerk, provider: u16, pages: &'info [AccountInfo<'
     require!(k.caps & bit(provider) != 0 && pos != NO_POS && pos < total, E::ClerkState);
     let page = ext::find_page(pages, provider, (pos as usize / ROLL_PAGE) as u16)?;
     require_keys_eq!(ext::roll_key(page, pos as usize % ROLL_PAGE)?, k.key, E::WrongClerk);
-    // the key stays (left != 0 marks the entry off the roll): an exited clerk's entry can be taken over later (R3-02)
+    // the key stays (left != 0 marks the entry off the roll); exit_clerk puts the entry on the free list (R5-01)
     ext::roll_set_left(page, pos as usize % ROLL_PAGE, Clock::get()?.slot)?;
-    ext::roll_set_u64(p0, ROLL_CHANGED_AT, Clock::get()?.slot)?;
+    ext::roll_changed(p0, Clock::get()?.slot)?;
     k.caps &= !bit(provider); // FF-38: the entry stays the clerk's (roll_pos kept) for a later rejoin
     Ok(())
 }
@@ -364,6 +364,7 @@ pub mod finding {
         r.provider = provider;
         r.page = page;
         r.bump = ctx.bumps.roll;
+        r.free = NO_POS; // R5-01: the free list starts empty (read on page 0 only)
         drop(r);
         ctx.accounts.config.counters.rolls += 1;
         emit!(RollOpened { provider, page });
@@ -395,8 +396,10 @@ pub mod finding {
         Ok(())
     }
 
-    /// Join (on: appended at the end) or leave (off: the entry becomes a tombstone; nothing moves, FF-36) a provider's roll.
-    /// Remaining accounts: page 0, and the page the entry is appended to / sits in.
+    /// Join or leave (off: the entry stays the clerk's with its left slot; nothing moves, FF-36) a provider's roll. A first join
+    /// takes the head of the roll's free list (R5-01) and appends only when the list is empty; a rejoin reuses the clerk's own entry.
+    /// `reuse` is a check only: NO_POS, or the position the client expects (the free head / its own entry).
+    /// Remaining accounts: page 0, and the page of the entry (its own, the free head's, or the append page), writable.
     pub fn set_cap<'info>(ctx: Context<'info, SetCap<'info>>, provider: u16, on: bool, reuse: u32) -> Result<()> {
         require!(provider_ok(provider), E::BadProvider);
         let cfg = &ctx.accounts.config;
@@ -415,42 +418,42 @@ pub mod finding {
             require!(k.bond >= cfg.params.clerk_bond_sealed, E::LowBond);
             require!(k.caps & bit(provider) == 0, E::ClerkState);
             if k.roll_pos[pi] != NO_POS {
-                // FF-38: one entry per clerk for life: a rejoin reuses it (no roll growth from churn)
+                // FF-38: one entry per Clerk account for its life: a rejoin reuses it (no roll growth from churn)
+                require!(reuse == NO_POS || reuse == k.roll_pos[pi], E::BadRoll);
                 let pos = k.roll_pos[pi] as usize;
                 let page = ext::find_page(pages, provider, (pos / ROLL_PAGE) as u16)?;
                 ext::roll_set_key(page, pos % ROLL_PAGE, &k.key)?;
                 ext::roll_set_u32_at(page, ROLL_JOINED_AT, pos % ROLL_PAGE, slot)?;
                 ext::roll_set_u32_at(page, ROLL_LEFT_AT, pos % ROLL_PAGE, 0)?;
-            } else if reuse != NO_POS {
-                // R3-02: a new clerk takes over the entry of a clerk that exited for good (its Clerk account is closed): no growth
-                require!(reuse < total, E::BadRoll);
-                let pos = reuse as usize;
-                let page = ext::find_page(pages, provider, (pos / ROLL_PAGE) as u16)?;
-                let d = page.try_borrow_data()?;
-                let at_l = ROLL_LEFT_AT + 4 * (pos % ROLL_PAGE);
-                let left = u32::from_le_bytes(d[at_l..at_l + 4].try_into().unwrap());
-                let old = Pubkey::new_from_array(d[ROLL_KEYS_AT + 32 * (pos % ROLL_PAGE)..ROLL_KEYS_AT + 32 * (pos % ROLL_PAGE) + 32].try_into().unwrap());
-                drop(d);
-                require!(left != 0, E::BadRoll);
-                let old_pda = Pubkey::find_program_address(&[CLERK_SEED, old.as_ref()], &crate::ID).0;
-                let oa = pages.iter().find(|a| a.key() == old_pda).ok_or(E::WrongClerk)?;
-                require!(oa.data_is_empty() || *oa.owner != crate::ID, E::ClerkState);
-                ext::roll_set_key(page, pos % ROLL_PAGE, &k.key)?;
-                ext::roll_set_u32_at(page, ROLL_JOINED_AT, pos % ROLL_PAGE, slot)?;
-                ext::roll_set_u32_at(page, ROLL_LEFT_AT, pos % ROLL_PAGE, 0)?;
-                k.roll_pos[pi] = reuse;
             } else {
-                let page = ext::find_page(pages, provider, (total as usize / ROLL_PAGE) as u16).map_err(|_| error!(E::RollFull))?;
-                let at = total as usize % ROLL_PAGE;
-                ext::roll_set_key(page, at, &k.key)?;
-                ext::roll_set_u32_at(page, ROLL_CREATED_AT, at, slot)?;
-                ext::roll_set_u32_at(page, ROLL_JOINED_AT, at, slot)?;
-                let len = ext::roll_u32(page, ROLL_LEN_AT)?;
-                ext::roll_set_u32(page, ROLL_LEN_AT, len + 1)?;
-                ext::roll_set_u32(p0, ROLL_TOTAL_AT, total + 1)?;
-                k.roll_pos[pi] = total;
+                // R5-01: a first join takes the head of the free list (the entry of a clerk whose account closed) before the roll
+                // grows, so the roll never holds more entries than Clerk accounts that were open at once. The entry keeps its
+                // `created` slot (the bounds stay ordered) and gets joined = now, so a draw for any earlier slot skips it (R4-02).
+                let head = ext::roll_u32(p0, ROLL_FREE_AT)?;
+                if head != NO_POS {
+                    require!(head < total && (reuse == NO_POS || reuse == head), E::BadRoll);
+                    let pos = head as usize;
+                    let page = ext::find_page(pages, provider, (pos / ROLL_PAGE) as u16)?;
+                    let next = ext::free_next(page, pos % ROLL_PAGE)?;
+                    ext::roll_set_key(page, pos % ROLL_PAGE, &k.key)?;
+                    ext::roll_set_u32_at(page, ROLL_JOINED_AT, pos % ROLL_PAGE, slot)?;
+                    ext::roll_set_u32_at(page, ROLL_LEFT_AT, pos % ROLL_PAGE, 0)?;
+                    ext::roll_set_u32(p0, ROLL_FREE_AT, next)?;
+                    k.roll_pos[pi] = head;
+                } else {
+                    require!(reuse == NO_POS, E::BadRoll);
+                    let page = ext::find_page(pages, provider, (total as usize / ROLL_PAGE) as u16).map_err(|_| error!(E::RollFull))?;
+                    let at = total as usize % ROLL_PAGE;
+                    ext::roll_set_key(page, at, &k.key)?;
+                    ext::roll_set_u32_at(page, ROLL_CREATED_AT, at, slot)?;
+                    ext::roll_set_u32_at(page, ROLL_JOINED_AT, at, slot)?;
+                    let len = ext::roll_u32(page, ROLL_LEN_AT)?;
+                    ext::roll_set_u32(page, ROLL_LEN_AT, len + 1)?;
+                    ext::roll_set_u32(p0, ROLL_TOTAL_AT, total + 1)?;
+                    k.roll_pos[pi] = total;
+                }
             }
-            ext::roll_set_u64(p0, ROLL_CHANGED_AT, slot)?;
+            ext::roll_changed(p0, slot)?;
             k.caps |= bit(provider);
         } else {
             roll_remove(k, provider, pages)?;
@@ -483,12 +486,34 @@ pub mod finding {
         Ok(())
     }
 
-    /// Permissionless after the exit delay: bond, earnings and rent to the owner.
-    pub fn exit_clerk(ctx: Context<ExitClerk>) -> Result<()> {
+    /// Permissionless after the exit delay: bond, earnings and rent to the owner. R5-01: the clerk's roll entries go on their rolls'
+    /// free lists (the next first join takes them before a roll grows), so recycled bonds cannot pile up departed entries.
+    /// Remaining accounts (writable): page 0 and the entry's page of every provider the clerk has an entry in (roll_pos != NO_POS).
+    pub fn exit_clerk<'info>(ctx: Context<'info, ExitClerk<'info>>) -> Result<()> {
         let k = &ctx.accounts.clerk;
         require!(k.status == K_EXITING && now()? >= k.exit_after_slot.max(k.locked_until), E::TooEarly);
         let bond = k.bond;
         let key = k.key;
+        let pages = ctx.remaining_accounts;
+        for (pi, pos) in k.roll_pos.iter().enumerate() {
+            if *pos == NO_POS {
+                continue;
+            }
+            let provider = pi as u16;
+            let p0 = ext::find_page(pages, provider, 0)?;
+            let page = ext::find_page(pages, provider, (*pos as usize / ROLL_PAGE) as u16)?;
+            let j = *pos as usize % ROLL_PAGE;
+            // the entry is this clerk's for the life of its account and off the roll (request_exit needs caps == 0)
+            require_keys_eq!(ext::roll_key(page, j)?, key, E::WrongClerk);
+            require!(ext::roll_u32(page, ROLL_LEFT_AT + 4 * j)? != 0, E::ClerkState);
+            let head = ext::roll_u32(p0, ROLL_FREE_AT)?;
+            {
+                let mut d = page.try_borrow_mut_data()?;
+                d[ROLL_KEYS_AT + 32 * j..ROLL_KEYS_AT + 32 * j + 32].copy_from_slice(&ext::free_key(head));
+            }
+            ext::roll_set_u32(p0, ROLL_FREE_AT, *pos)?;
+            emit!(RollEntryFreed { provider, pos: *pos, clerk: key });
+        }
         ext::close(&ctx.accounts.clerk.to_account_info(), &ctx.accounts.owner.to_account_info())?;
         ctx.accounts.config.counters.clerks -= 1;
         emit!(ClerkExited { clerk: key, bond_returned: bond });

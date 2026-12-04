@@ -179,6 +179,8 @@ const H = {
   },
   RootMintSet(s, d) { s.config = { ...(s.config || {}), root_mint: d.mint, decimals: d.decimals }; },
   RollOpened(s, d, ctx) { (s.rolls ||= []).push({ provider: d.provider, page: d.page, slot: ctx.slot }); },
+  // R5-01: an exited clerk's roll entry went on the roll's free list (the next first join takes it)
+  RollEntryFreed(s, d, ctx) { (s.rolls_freed ||= []).push({ provider: d.provider, pos: d.pos, clerk: d.clerk, slot: ctx.slot }); if (s.rolls_freed.length > 1000) s.rolls_freed.shift(); },
   ClosingBegun(s, d, ctx) { s.config = { ...(s.config || {}), closing_slot: ctx.slot }; },
   FindingRetallied(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);

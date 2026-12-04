@@ -910,18 +910,21 @@ section('a roll with 80% departed entries still designates (FF-36 liveness)');
     ok(Number((await fof.fetch('case', ck)).assignedSlot) > 0, 'assign: the right bound is accepted');
   }
   {
-    // R3-02: a clerk that exited for good leaves its entry to the next newcomer: the roll does not grow
+    // R3-02/R5-01: exit_clerk puts the exited clerk's entry on the roll's free list; the next first join takes it: the roll does not grow
     const gone = ten[0];
     await send(gone, [await m.requestExit().accountsPartial({ key: gone.publicKey, config: K.config, clerk: K.clerk(gone.publicKey) }).instruction()], 'exit');
     await waitUntil(Number((await fof.fetch('clerk', K.clerk(gone.publicKey))).exitAfterSlot));
     const pos = (await fof.fetch('clerk', K.clerk(gone.publicKey))).rollPos[5];
-    await send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(gone.publicKey), owner: clerkOwner }).instruction()], 'exit clerk');
+    await refused(send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(gone.publicKey), owner: clerkOwner }).instruction()], 'exit clerk, no pages'), 'MissingRoll', 'exit_clerk: refused without the roll pages of the clerk\'s entries (R5-01)');
+    await send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(gone.publicKey), owner: clerkOwner }).remainingAccounts(await fof.exitPages(gone.publicKey)).instruction()], 'exit clerk');
     const total0 = (await conn.getAccountInfo(K.roll(5, 0))).data.readUInt32LE(16);
+    ok((await conn.getAccountInfo(K.roll(5, 0))).data.readUInt32LE(28) === pos, 'exit_clerk: the entry is the head of the free list (R5-01)');
     const newcomer = await fresh(2);
     await reg(newcomer, SOL / 10);
-    await send(newcomer, [await m.setCap(5, true, pos).accountsPartial({ key: newcomer.publicKey, config: K.config, clerk: K.clerk(newcomer.publicKey) }).remainingAccounts([K.roll(5, 0), K.clerk(gone.publicKey)].map(x => ({ pubkey: x, isWritable: true, isSigner: false }))).instruction()], 'reuse');
+    await refused(send(newcomer, [await m.setCap(5, true, (pos + 1) % total0).accountsPartial({ key: newcomer.publicKey, config: K.config, clerk: K.clerk(newcomer.publicKey) }).remainingAccounts(await fof.capPages(5, newcomer.publicKey)).instruction()], 'reuse other'), 'BadRoll', 'set_cap: a first join cannot pick another entry than the free head (R5-01)');
+    await send(newcomer, [await m.setCap(5, true, fof.NO_POS).accountsPartial({ key: newcomer.publicKey, config: K.config, clerk: K.clerk(newcomer.publicKey) }).remainingAccounts(await fof.capPages(5, newcomer.publicKey)).instruction()], 'reuse');
     const d = (await conn.getAccountInfo(K.roll(5, 0))).data;
-    ok(d.readUInt32LE(16) === total0 && new PublicKey(d.subarray(32 + 32 * pos, 64 + 32 * pos)).equals(newcomer.publicKey) && (await fof.fetch('clerk', K.clerk(newcomer.publicKey))).rollPos[5] === pos, 'set_cap reuse: a newcomer takes over the entry of a clerk that exited (its account closed): the roll does not grow (R3-02)');
+    ok(d.readUInt32LE(16) === total0 && d.readUInt32LE(28) === fof.NO_POS && new PublicKey(d.subarray(32 + 32 * pos, 64 + 32 * pos)).equals(newcomer.publicKey) && (await fof.fetch('clerk', K.clerk(newcomer.publicKey))).rollPos[5] === pos, 'set_cap: a newcomer takes the free entry of a clerk that exited: the roll does not grow (R3-02/R5-01)');
   }
   {
     // R4-02: the draw's first try lands on an entry that was off the roll at the seed slot t; its clerk rejoins after t and before
@@ -1074,7 +1077,7 @@ section('clerk exit and claim');
   const ex = await fof.fetch('clerk', K.clerk(k.publicKey));
   await waitUntil(Number(ex.exitAfterSlot));
   const ob = await lam(clerkOwner);
-  await send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: clerkOwner }).instruction()], 'exit clerk');
+  await send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: clerkOwner }).remainingAccounts(await fof.exitPages(k.publicKey)).instruction()], 'exit clerk');
   ok(!(await conn.getAccountInfo(K.clerk(k.publicKey))) && (await lam(clerkOwner)) - ob >= BigInt(SOL / 10), 'exit_clerk: after the delay, bond + earnings + rent to the owner');
   const c0 = clerks[0];
   const b0 = BigInt((await fof.fetch('clerk', K.clerk(c0.publicKey))).bond.toString());

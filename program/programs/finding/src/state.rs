@@ -397,8 +397,11 @@ pub struct RollPage {
     pub bump: u8,
     pub _pad: [u8; 3],
     /// page 0: the slot of the last membership change (informational)
-    pub changed_slot: u64,
-    /// append-only entries (FF-36): a leave leaves a zero key (a tombstone), nothing ever moves
+    pub changed_slot: u32,
+    /// page 0 (R5-01): the head of the free list (NO_POS = empty): the entries of clerks whose Clerk account closed (exit_clerk),
+    /// taken by the next first join before the roll grows
+    pub free: u32,
+    /// entries never move (FF-36); a leave keeps the key (left != 0); a free entry (R5-01) holds [next free u32 LE ‖ 28 zero bytes]
     pub keys: [[u8; 32]; ROLL_PAGE],
     /// the slot each entry was created (appended; never changes): a draw for slot T counts the entries created before T
     pub created: [u32; ROLL_PAGE],
@@ -413,6 +416,7 @@ pub const ROLL_LEN_AT: usize = 12;
 pub const ROLL_TOTAL_AT: usize = 16;
 pub const ROLL_BUMP_AT: usize = 20;
 pub const ROLL_CHANGED_AT: usize = 24;
+pub const ROLL_FREE_AT: usize = 28;
 pub const ROLL_KEYS_AT: usize = 32;
 pub const ROLL_CREATED_AT: usize = 32 + 32 * ROLL_PAGE;
 pub const ROLL_JOINED_AT: usize = 32 + 36 * ROLL_PAGE;

@@ -303,7 +303,7 @@ if (HOUSE && c) {
     const hk = loadKey(keyFile('house-clerk'));
     for (const p of H.providers) {
       if (k.caps & (1 << p)) continue;
-      await makeSender(conn, HOUSE, { local: LOCAL, signer: hk })([await m.setCap(p, true, fof.NO_POS).accountsPartial({ key: HOUSE, config: K.config, clerk: K.clerk(HOUSE) }).remainingAccounts([{ pubkey: K.roll(p, 0), isWritable: true, isSigner: false }]).instruction()], `house clerk: joins the roll of provider ${p}`, { units: 60_000 });
+      await makeSender(conn, HOUSE, { local: LOCAL, signer: hk })([await m.setCap(p, true, fof.NO_POS).accountsPartial({ key: HOUSE, config: K.config, clerk: K.clerk(HOUSE) }).remainingAccounts(await fof.capPages(p, HOUSE)).instruction()], `house clerk: joins the roll of provider ${p}`, { units: 60_000 });
     }
     k = await fof.fetch('clerk', K.clerk(HOUSE));
     console.log(`  house clerk: bond ${sol(k.bond)} SOL, providers bitmask ${k.caps}`);

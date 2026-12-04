@@ -192,15 +192,19 @@ max_bytes of record text per call (chunks end on a character boundary; '<'/'>' r
 **Answer buffer** (hand): `"FOFANS01"` 8 · owner 32 @8 · case 32 @40 · seat u8 @72 · bump u8 @73 · pad 2 · len u32 @76 · = 80, then the
 payload: `u16 receipt_len ‖ receipt ‖ u8 proof_n ‖ proof_n×32 ‖ u8 has_epoch ‖ [u32 batch_size ‖ u64 posted_slot ‖ u8 cosigns ‖ 32 signers_hash ‖
 u8 path_n ‖ path_n×32] ‖ u32 resp_len ‖ resp` (receipt ≤ 405, proofs ≤ 32 hashes, resp ≤ 9,216; resp may be empty in a proof).
-**RollPage** (FF-36/FF-38): provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 ·
-changed_slot u64 @24 (page 0: the last change, informational) · keys 220×32 @32 (kept after a leave) · created 220×u32 @7,072
+**RollPage** (FF-36/FF-38/R5-01): provider u16 @8 · page u16 @10 · len u32 @12 · total u32 @16 (page 0 only) · bump u8 @20 · pad 3 ·
+changed_slot u32 @24 (page 0: the last change, informational) · free u32 @28 (page 0: head of the free list, NO_POS = empty) ·
+keys 220×32 @32 (kept after a leave; a free entry holds next u32 LE ‖ 28 zero bytes) · created 220×u32 @7,072
 (the slot the entry was made; never changes) · joined 220×u32 @7,952 (the last join) · left 220×u32 @8,832 (0 = on the roll) · = 9,720
-bytes. One entry per clerk per provider for life: entries never move; a rejoin reuses the clerk's entry (Clerk.roll_pos keeps it);
-a newcomer may take over the entry of a clerk that exited for good (`set_cap(provider, true, reuse)`, the old Clerk PDA passed and
-closed: R3-02), so departures do not pile up.
+bytes. One entry per Clerk account per provider while the account lives: entries never move; a rejoin reuses the clerk's entry
+(Clerk.roll_pos keeps it). R5-01: `exit_clerk` puts each of the exiting clerk's entries on its roll's free list, and a first join
+(`set_cap(provider, true, …)`) takes the head of the list before the roll grows, so a roll never holds more entries than Clerk
+accounts that were open at once: recycled bonds cannot pile up departed entries (a departed entry stays only while a bond is locked
+in its Clerk, or until the next newcomer). A taken-over entry keeps `created` and gets joined = the join slot, so a draw for any
+earlier slot skips it (R4-02).
 
 ## §2 Instructions, parameters and caps, errors, return data (program; fixed, IDL)
-The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in it:
+The IDL is the list (args, accounts, 65 errors, 42 events). Rules not visible in it:
 - **Params** (`Config.params`, launch / caps): court_fee_bps 1,000 / ≤ 2,000 · review_fund_share_bps 6,000 / 5,000..10,000 (the treasury takes
   the rest and the rounding) · holder_threshold 1,000,000 whole tokens · crank_fee 20,000 / ≤ 100,000 · clerk_bond_sealed 0.1 SOL / 0.1..100 ·
   clerk_bond_attested 0.5 SOL / 0.5..100 · designated_slots 750 / 750..9,000 (FF-08: > Apostille's max_merge 600) · reveal_slots 600 /
@@ -214,9 +218,10 @@ The IDL is the list (args, accounts, 64 errors, 34 events). Rules not visible in
   `propose_template` → `write_template` chunks → `publish_template` (bytes must hash to the seed; notice starts) → `activate_template`
   (anyone, after notice_delay); `propose_bench` (templates as remaining accounts, in seat order) → `activate_bench` (anyone, after the
   notice, every template active); `retire_*`; `withdraw_treasury` (to Config.dev, above rent); `set_paused` bits 1 cases, 2 clerks, 4 reviews.
-- **Clerks:** `register_clerk(owner, bond, region)` · `set_cap(provider, on)` (remaining: the roll pages it touches; `off` also the Clerk
-  account whose key moves into the freed place) · `request_exit` (no caps left; exit after max(exit_slots, locked_until)) · `exit_clerk`
-  (anyone) · `claim_clerk`. A Clerk's `locked_until` = max over its counted seats of answer end + review window + answer window +
+- **Clerks:** `register_clerk(owner, bond, region)` · `set_cap(provider, on, reuse)` (remaining, writable: page 0 and the page of the
+  entry: the clerk's own on a rejoin or a leave, else the free-list head, else the append position; `reuse` is a check only: NO_POS
+  or that position) · `request_exit` (no caps left; exit after max(exit_slots, locked_until)) · `exit_clerk` (anyone; remaining,
+  writable: page 0 and the entry's page of every provider the clerk has an entry in; event RollEntryFreed per entry) · `claim_clerk`. A Clerk's `locked_until` = max over its counted seats of answer end + review window + answer window +
   exit_slots (FF-14). A proven cherry pick (`cheats > 0`) bars it from every seat.
 - **Draws (FF-06/07/25, A2-01, FF-36):** designations are FIXED ON CHAIN by `assign` (phase 0) and `redesignate(seat)` (anyone, once the
   phase of designated_slots ends with no answer, and for a seat taken this phase not before take_slot + LATE_TAKE; at once for the

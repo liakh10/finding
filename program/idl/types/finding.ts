@@ -1576,7 +1576,9 @@ export type Finding = {
     {
       "name": "exitClerk",
       "docs": [
-        "Permissionless after the exit delay: bond, earnings and rent to the owner."
+        "Permissionless after the exit delay: bond, earnings and rent to the owner. R5-01: the clerk's roll entries go on their rolls'",
+        "free lists (the next first join takes them before a roll grows), so recycled bonds cannot pile up departed entries.",
+        "Remaining accounts (writable): page 0 and the entry's page of every provider the clerk has an entry in (roll_pos != NO_POS)."
       ],
       "discriminator": [
         248,
@@ -3785,8 +3787,10 @@ export type Finding = {
     {
       "name": "setCap",
       "docs": [
-        "Join (on: appended at the end) or leave (off: the entry becomes a tombstone; nothing moves, FF-36) a provider's roll.",
-        "Remaining accounts: page 0, and the page the entry is appended to / sits in."
+        "Join or leave (off: the entry stays the clerk's with its left slot; nothing moves, FF-36) a provider's roll. A first join",
+        "takes the head of the roll's free list (R5-01) and appends only when the list is empty; a rejoin reuses the clerk's own entry.",
+        "`reuse` is a check only: NO_POS, or the position the client expects (the free head / its own entry).",
+        "Remaining accounts: page 0, and the page of the entry (its own, the free head's, or the append page), writable."
       ],
       "discriminator": [
         209,
@@ -5326,6 +5330,19 @@ export type Finding = {
         174,
         41,
         179
+      ]
+    },
+    {
+      "name": "rollEntryFreed",
+      "discriminator": [
+        108,
+        23,
+        168,
+        194,
+        113,
+        121,
+        188,
+        105
       ]
     },
     {
@@ -7762,6 +7779,29 @@ export type Finding = {
       }
     },
     {
+      "name": "rollEntryFreed",
+      "docs": [
+        "R5-01: an exited clerk's roll entry went on its roll's free list (the next first join takes it)"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "provider",
+            "type": "u16"
+          },
+          {
+            "name": "pos",
+            "type": "u32"
+          },
+          {
+            "name": "clerk",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "rollOpened",
       "type": {
         "kind": "struct",
@@ -7824,12 +7864,20 @@ export type Finding = {
             "docs": [
               "page 0: the slot of the last membership change (informational)"
             ],
-            "type": "u64"
+            "type": "u32"
+          },
+          {
+            "name": "free",
+            "docs": [
+              "page 0 (R5-01): the head of the free list (NO_POS = empty): the entries of clerks whose Clerk account closed (exit_clerk),",
+              "taken by the next first join before the roll grows"
+            ],
+            "type": "u32"
           },
           {
             "name": "keys",
             "docs": [
-              "append-only entries (FF-36): a leave leaves a zero key (a tombstone), nothing ever moves"
+              "entries never move (FF-36); a leave keeps the key (left != 0); a free entry (R5-01) holds [next free u32 LE ‖ 28 zero bytes]"
             ],
             "type": {
               "array": [

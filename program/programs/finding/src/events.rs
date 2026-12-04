@@ -84,6 +84,13 @@ pub struct ClerkCapsSet {
     pub clerk: Pubkey,
     pub caps: u16,
 }
+/// R5-01: an exited clerk's roll entry went on its roll's free list (the next first join takes it)
+#[event]
+pub struct RollEntryFreed {
+    pub provider: u16,
+    pub pos: u32,
+    pub clerk: Pubkey,
+}
 #[event]
 pub struct ClerkExitRequested {
     pub clerk: Pubkey,

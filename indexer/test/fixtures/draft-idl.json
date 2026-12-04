@@ -1,2323 +1,2347 @@
 {
-  "address": "4oKsE9L8wDMrAwt1jkGj3Nj9ciZEDyarWL36bigkfMLP",
-  "metadata": {
-    "name": "finding",
-    "version": "0.0.0-draft",
-    "spec": "0.1.0",
-    "description": "CONTRACT \u00a78 draft events (verifier test fixture, not the program IDL)"
+ "address": "4oKsE9L8wDMrAwt1jkGj3Nj9ciZEDyarWL36bigkfMLP",
+ "metadata": {
+  "name": "finding",
+  "version": "0.0.0-draft",
+  "spec": "0.1.0",
+  "description": "CONTRACT §8 draft events (verifier test fixture, not the program IDL)"
+ },
+ "instructions": [
+  {
+   "name": "write_answer_chunk",
+   "discriminator": [
+    106,
+    24,
+    232,
+    215,
+    209,
+    59,
+    58,
+    132
+   ],
+   "accounts": [
+    {
+     "name": "owner",
+     "signer": true
+    },
+    {
+     "name": "answer",
+     "writable": true
+    }
+   ],
+   "args": [
+    {
+     "name": "offset",
+     "type": "u32"
+    },
+    {
+     "name": "bytes",
+     "type": "bytes"
+    }
+   ]
   },
-  "instructions": [
+  {
+   "name": "post_sealed_answer",
+   "discriminator": [
+    188,
+    228,
+    70,
+    13,
+    152,
+    200,
+    164,
+    137
+   ],
+   "accounts": [
     {
-      "name": "write_answer_chunk",
-      "discriminator": [
-        106,
-        24,
-        232,
-        215,
-        209,
-        59,
-        58,
-        132
-      ],
-      "accounts": [
-        {
-          "name": "owner",
-          "signer": true
-        },
-        {
-          "name": "answer",
-          "writable": true
-        }
-      ],
-      "args": [
-        {
-          "name": "offset",
-          "type": "u32"
-        },
-        {
-          "name": "bytes",
-          "type": "bytes"
-        }
-      ]
+     "name": "clerk",
+     "signer": true
     },
     {
-      "name": "post_sealed_answer",
-      "discriminator": [
-        188,
-        228,
-        70,
-        13,
-        152,
-        200,
-        164,
-        137
-      ],
-      "accounts": [
-        {
-          "name": "clerk",
-          "signer": true
-        },
-        {
-          "name": "case",
-          "writable": true
-        },
-        {
-          "name": "answer",
-          "writable": true
-        }
-      ],
-      "args": [
-        {
-          "name": "seat",
-          "type": "u8"
-        }
-      ]
+     "name": "case",
+     "writable": true
     },
     {
-      "name": "ask",
-      "discriminator": [
-        97,
-        30,
-        35,
-        43,
-        106,
-        251,
-        150,
-        185
-      ],
-      "accounts": [
-        {
-          "name": "asker",
-          "signer": true,
-          "writable": true
-        },
-        {
-          "name": "case",
-          "writable": true
-        },
-        {
-          "name": "record"
-        }
-      ],
-      "args": [
-        {
-          "name": "nonce",
-          "type": "u64"
-        },
-        {
-          "name": "question",
-          "type": "string"
-        },
-        {
-          "name": "options",
-          "type": {
-            "vec": "string"
-          }
-        }
-      ]
+     "name": "answer",
+     "writable": true
     }
-  ],
-  "accounts": [
+   ],
+   "args": [
     {
-      "name": "Config",
-      "discriminator": [
-        155,
-        12,
-        170,
-        224,
-        30,
-        250,
-        204,
-        130
-      ]
-    },
-    {
-      "name": "Case",
-      "discriminator": [
-        24,
-        222,
-        147,
-        26,
-        60,
-        162,
-        154,
-        176
-      ]
-    },
-    {
-      "name": "Finding",
-      "discriminator": [
-        207,
-        23,
-        56,
-        14,
-        197,
-        170,
-        203,
-        34
-      ]
-    },
-    {
-      "name": "Clerk",
-      "discriminator": [
-        14,
-        27,
-        56,
-        108,
-        102,
-        104,
-        250,
-        54
-      ]
-    },
-    {
-      "name": "Record",
-      "discriminator": [
-        254,
-        233,
-        117,
-        252,
-        76,
-        166,
-        146,
-        139
-      ]
+     "name": "seat",
+     "type": "u8"
     }
-  ],
-  "events": [
+   ]
+  },
+  {
+   "name": "ask",
+   "discriminator": [
+    97,
+    30,
+    35,
+    43,
+    106,
+    251,
+    150,
+    185
+   ],
+   "accounts": [
     {
-      "name": "AttestedCommitted",
-      "discriminator": [
-        141,
-        134,
-        80,
-        159,
-        232,
-        54,
-        127,
-        121
-      ]
+     "name": "asker",
+     "signer": true,
+     "writable": true
     },
     {
-      "name": "AttestedRevealed",
-      "discriminator": [
-        96,
-        246,
-        217,
-        72,
-        149,
-        180,
-        106,
-        149
-      ]
+     "name": "case",
+     "writable": true
     },
     {
-      "name": "AttestedSettled",
-      "discriminator": [
-        223,
-        103,
-        108,
-        167,
-        235,
-        195,
-        244,
-        68
-      ]
-    },
-    {
-      "name": "BenchActivated",
-      "discriminator": [
-        26,
-        99,
-        140,
-        92,
-        180,
-        226,
-        126,
-        31
-      ]
-    },
-    {
-      "name": "BenchProposed",
-      "discriminator": [
-        160,
-        228,
-        41,
-        202,
-        91,
-        125,
-        33,
-        91
-      ]
-    },
-    {
-      "name": "BenchRetired",
-      "discriminator": [
-        230,
-        199,
-        223,
-        104,
-        186,
-        147,
-        193,
-        165
-      ]
-    },
-    {
-      "name": "CallbackFired",
-      "discriminator": [
-        108,
-        238,
-        201,
-        32,
-        179,
-        249,
-        73,
-        27
-      ]
-    },
-    {
-      "name": "CaseAsked",
-      "discriminator": [
-        72,
-        104,
-        75,
-        140,
-        253,
-        122,
-        194,
-        130
-      ]
-    },
-    {
-      "name": "CaseClosed",
-      "discriminator": [
-        155,
-        33,
-        190,
-        254,
-        254,
-        55,
-        184,
-        117
-      ]
-    },
-    {
-      "name": "CaseTallied",
-      "discriminator": [
-        167,
-        209,
-        88,
-        38,
-        235,
-        89,
-        37,
-        69
-      ]
-    },
-    {
-      "name": "CherryPickProven",
-      "discriminator": [
-        43,
-        26,
-        49,
-        68,
-        119,
-        233,
-        139,
-        153
-      ]
-    },
-    {
-      "name": "Cited",
-      "discriminator": [
-        194,
-        241,
-        216,
-        52,
-        119,
-        76,
-        227,
-        71
-      ]
-    },
-    {
-      "name": "ClerkCapsSet",
-      "discriminator": [
-        148,
-        129,
-        152,
-        83,
-        64,
-        242,
-        20,
-        208
-      ]
-    },
-    {
-      "name": "ClerkClaimed",
-      "discriminator": [
-        84,
-        156,
-        146,
-        220,
-        242,
-        26,
-        47,
-        43
-      ]
-    },
-    {
-      "name": "ClerkExitRequested",
-      "discriminator": [
-        123,
-        192,
-        229,
-        248,
-        193,
-        6,
-        10,
-        8
-      ]
-    },
-    {
-      "name": "ClerkExited",
-      "discriminator": [
-        66,
-        149,
-        240,
-        207,
-        118,
-        241,
-        226,
-        117
-      ]
-    },
-    {
-      "name": "ClerkRegistered",
-      "discriminator": [
-        226,
-        213,
-        116,
-        200,
-        236,
-        57,
-        35,
-        170
-      ]
-    },
-    {
-      "name": "ClosingBegun",
-      "discriminator": [
-        3,
-        21,
-        199,
-        214,
-        209,
-        212,
-        107,
-        91
-      ]
-    },
-    {
-      "name": "ConfigInitialized",
-      "discriminator": [
-        181,
-        49,
-        200,
-        156,
-        19,
-        167,
-        178,
-        91
-      ]
-    },
-    {
-      "name": "FindingRetallied",
-      "discriminator": [
-        132,
-        152,
-        111,
-        212,
-        197,
-        125,
-        34,
-        56
-      ]
-    },
-    {
-      "name": "ParamsSet",
-      "discriminator": [
-        57,
-        111,
-        33,
-        252,
-        120,
-        76,
-        98,
-        245
-      ]
-    },
-    {
-      "name": "PausedSet",
-      "discriminator": [
-        171,
-        125,
-        127,
-        156,
-        233,
-        81,
-        68,
-        66
-      ]
-    },
-    {
-      "name": "Refunded",
-      "discriminator": [
-        35,
-        103,
-        149,
-        246,
-        196,
-        123,
-        221,
-        99
-      ]
-    },
-    {
-      "name": "ReleaseCharged",
-      "discriminator": [
-        50,
-        147,
-        183,
-        217,
-        198,
-        35,
-        8,
-        188
-      ]
-    },
-    {
-      "name": "ReleaseProven",
-      "discriminator": [
-        27,
-        183,
-        153,
-        52,
-        44,
-        243,
-        161,
-        121
-      ]
-    },
-    {
-      "name": "ReleaseRevealed",
-      "discriminator": [
-        76,
-        66,
-        136,
-        38,
-        93,
-        222,
-        49,
-        2
-      ]
-    },
-    {
-      "name": "ReviewRequested",
-      "discriminator": [
-        138,
-        245,
-        234,
-        140,
-        80,
-        2,
-        101,
-        150
-      ]
-    },
-    {
-      "name": "ReviewTallied",
-      "discriminator": [
-        68,
-        107,
-        174,
-        183,
-        82,
-        174,
-        41,
-        179
-      ]
-    },
-    {
-      "name": "RollOpened",
-      "discriminator": [
-        8,
-        70,
-        246,
-        94,
-        103,
-        180,
-        134,
-        43
-      ]
-    },
-    {
-      "name": "RootMintSet",
-      "discriminator": [
-        150,
-        28,
-        6,
-        71,
-        134,
-        19,
-        215,
-        122
-      ]
-    },
-    {
-      "name": "SealedAnswerPosted",
-      "discriminator": [
-        144,
-        6,
-        24,
-        175,
-        46,
-        32,
-        160,
-        158
-      ]
-    },
-    {
-      "name": "SeatPaid",
-      "discriminator": [
-        64,
-        231,
-        2,
-        170,
-        205,
-        29,
-        146,
-        57
-      ]
-    },
-    {
-      "name": "SeatRedesignated",
-      "discriminator": [
-        220,
-        210,
-        167,
-        40,
-        179,
-        1,
-        36,
-        211
-      ]
-    },
-    {
-      "name": "SeatReleased",
-      "discriminator": [
-        182,
-        244,
-        54,
-        130,
-        160,
-        170,
-        128,
-        232
-      ]
-    },
-    {
-      "name": "SeatTaken",
-      "discriminator": [
-        175,
-        78,
-        124,
-        103,
-        251,
-        182,
-        225,
-        198
-      ]
-    },
-    {
-      "name": "SeatVoided",
-      "discriminator": [
-        4,
-        28,
-        158,
-        177,
-        151,
-        88,
-        66,
-        139
-      ]
-    },
-    {
-      "name": "SeatsAssigned",
-      "discriminator": [
-        110,
-        250,
-        59,
-        119,
-        90,
-        149,
-        150,
-        243
-      ]
-    },
-    {
-      "name": "TemplateActivated",
-      "discriminator": [
-        244,
-        222,
-        178,
-        90,
-        23,
-        166,
-        104,
-        162
-      ]
-    },
-    {
-      "name": "TemplateProposed",
-      "discriminator": [
-        160,
-        185,
-        6,
-        16,
-        138,
-        132,
-        125,
-        240
-      ]
-    },
-    {
-      "name": "TemplateRetired",
-      "discriminator": [
-        25,
-        160,
-        126,
-        244,
-        25,
-        27,
-        23,
-        35
-      ]
-    },
-    {
-      "name": "TreasuryWithdrawn",
-      "discriminator": [
-        143,
-        181,
-        157,
-        169,
-        87,
-        155,
-        170,
-        46
-      ]
+     "name": "record"
     }
-  ],
-  "types": [
+   ],
+   "args": [
     {
-      "name": "AttestedCommitted",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "commit",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        ]
-      }
+     "name": "nonce",
+     "type": "u64"
     },
     {
-      "name": "AttestedRevealed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "reasons_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        ]
-      }
+     "name": "question",
+     "type": "string"
     },
     {
-      "name": "AttestedSettled",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "outcome",
-            "type": "u8"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "missed",
-            "type": {
-              "vec": "pubkey"
-            }
-          },
-          {
-            "name": "to_fund",
-            "type": "u64"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          },
-          {
-            "name": "crank_fee",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "BenchActivated",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "bench_id",
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "BenchProposed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "bench_id",
-            "type": "u16"
-          },
-          {
-            "name": "name",
-            "type": "string"
-          },
-          {
-            "name": "templates",
-            "type": {
-              "vec": "pubkey"
-            }
-          },
-          {
-            "name": "weights",
-            "type": {
-              "vec": "u16"
-            }
-          },
-          {
-            "name": "seat_fees",
-            "type": {
-              "vec": "u64"
-            }
-          },
-          {
-            "name": "min_grade",
-            "type": "u8"
-          },
-          {
-            "name": "mode",
-            "type": "u8"
-          },
-          {
-            "name": "min_seats",
-            "type": "u8"
-          },
-          {
-            "name": "require_witnessed",
-            "type": "bool"
-          },
-          {
-            "name": "review_bench",
-            "type": "u16"
-          },
-          {
-            "name": "active_after_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "BenchRetired",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "bench_id",
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "CallbackFired",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "program",
-            "type": "pubkey"
-          },
-          {
-            "name": "ok",
-            "type": "bool"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          },
-          {
-            "name": "crank_fee",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "CaseAsked",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "asker",
-            "type": "pubkey"
-          },
-          {
-            "name": "payer",
-            "type": "pubkey"
-          },
-          {
-            "name": "nonce",
-            "type": "u64"
-          },
-          {
-            "name": "record",
-            "type": "pubkey"
-          },
-          {
-            "name": "record_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "bench_id",
-            "type": "u16"
-          },
-          {
-            "name": "standard",
-            "type": "u8"
-          },
-          {
-            "name": "n_options",
-            "type": "u8"
-          },
-          {
-            "name": "seats",
-            "type": "u8"
-          },
-          {
-            "name": "mode",
-            "type": "u8"
-          },
-          {
-            "name": "answer_end_slot",
-            "type": "u64"
-          },
-          {
-            "name": "review_slots",
-            "type": "u64"
-          },
-          {
-            "name": "seat_fees",
-            "type": "u64"
-          },
-          {
-            "name": "court_fee",
-            "type": "u64"
-          },
-          {
-            "name": "finding_bond",
-            "type": "u64"
-          },
-          {
-            "name": "fee_exempt",
-            "type": "bool"
-          },
-          {
-            "name": "callback",
-            "type": {
-              "option": "pubkey"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "name": "CaseClosed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "rent_to",
-            "type": "pubkey"
-          },
-          {
-            "name": "returned",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "CaseTallied",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "finding",
-            "type": "pubkey"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "status",
-            "type": "u8"
-          },
-          {
-            "name": "standard",
-            "type": "u8"
-          },
-          {
-            "name": "weights",
-            "type": {
-              "array": [
-                "u32",
-                6
-              ]
-            }
-          },
-          {
-            "name": "seated_weight",
-            "type": "u32"
-          },
-          {
-            "name": "total_weight",
-            "type": "u32"
-          },
-          {
-            "name": "answered",
-            "type": "u8"
-          },
-          {
-            "name": "lowest_grade",
-            "type": "u8"
-          },
-          {
-            "name": "provisional_slot",
-            "type": "u64"
-          },
-          {
-            "name": "final_after_slot",
-            "type": "u64"
-          },
-          {
-            "name": "refunded",
-            "type": "u64"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          },
-          {
-            "name": "crank_fee",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "CherryPickProven",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "prover",
-            "type": "pubkey"
-          },
-          {
-            "name": "counted_leaf",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "earlier_leaf",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "earlier_notary",
-            "type": "pubkey"
-          },
-          {
-            "name": "earlier_batch_seq",
-            "type": "u64"
-          },
-          {
-            "name": "earlier_leaf_index",
-            "type": "u32"
-          },
-          {
-            "name": "slashed",
-            "type": "bool"
-          },
-          {
-            "name": "to_prover",
-            "type": "u64"
-          },
-          {
-            "name": "to_fund",
-            "type": "u64"
-          },
-          {
-            "name": "refunded",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Cited",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "finding",
-            "type": "pubkey"
-          },
-          {
-            "name": "by",
-            "type": "pubkey"
-          },
-          {
-            "name": "cpi",
-            "type": "bool"
-          },
-          {
-            "name": "status",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClerkCapsSet",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "caps",
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClerkClaimed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "to",
-            "type": "pubkey"
-          },
-          {
-            "name": "amount",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClerkExitRequested",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "exit_after_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClerkExited",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "bond_returned",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClerkRegistered",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "owner",
-            "type": "pubkey"
-          },
-          {
-            "name": "bond",
-            "type": "u64"
-          },
-          {
-            "name": "region",
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClosingBegun",
-      "type": {
-        "kind": "struct",
-        "fields": []
-      }
-    },
-    {
-      "name": "ConfigInitialized",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "dev",
-            "type": "pubkey"
-          },
-          {
-            "name": "apostille_program",
-            "type": "pubkey"
-          },
-          {
-            "name": "domain",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "name": "FindingRetallied",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "status",
-            "type": "u8"
-          },
-          {
-            "name": "votes",
-            "type": {
-              "array": [
-                "u32",
-                6
-              ]
-            }
-          },
-          {
-            "name": "answered",
-            "type": "u8"
-          },
-          {
-            "name": "grade",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ParamsSet",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "by",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "PausedSet",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "flags",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Refunded",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "to",
-            "type": "pubkey"
-          },
-          {
-            "name": "amount",
-            "type": "u64"
-          },
-          {
-            "name": "reason",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ReviewRequested",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "review",
-            "type": "pubkey"
-          },
-          {
-            "name": "reviewer",
-            "type": "pubkey"
-          },
-          {
-            "name": "deposit",
-            "type": "u64"
-          },
-          {
-            "name": "stake",
-            "type": "u64"
-          },
-          {
-            "name": "court_bench",
-            "type": "u16"
-          },
-          {
-            "name": "seats",
-            "type": "u8"
-          },
-          {
-            "name": "answer_end_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ReviewTallied",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "review",
-            "type": "pubkey"
-          },
-          {
-            "name": "original_option",
-            "type": "u8"
-          },
-          {
-            "name": "court_option",
-            "type": "u8"
-          },
-          {
-            "name": "overturned",
-            "type": "bool"
-          },
-          {
-            "name": "status",
-            "type": "u8"
-          },
-          {
-            "name": "weights",
-            "type": {
-              "array": [
-                "u32",
-                6
-              ]
-            }
-          },
-          {
-            "name": "reward",
-            "type": "u64"
-          },
-          {
-            "name": "paid_from_bond",
-            "type": "u64"
-          },
-          {
-            "name": "paid_from_fund",
-            "type": "u64"
-          },
-          {
-            "name": "stake_to_clerks",
-            "type": "u64"
-          },
-          {
-            "name": "stake_to_fund",
-            "type": "u64"
-          },
-          {
-            "name": "refund_to_reviewer",
-            "type": "u64"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          },
-          {
-            "name": "crank_fee",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "RollOpened",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "provider",
-            "type": "u16"
-          },
-          {
-            "name": "page",
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "RootMintSet",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "mint",
-            "type": "pubkey"
-          },
-          {
-            "name": "decimals",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SealedAnswerPosted",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "designated",
-            "type": "bool"
-          },
-          {
-            "name": "template",
-            "type": "pubkey"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "grade",
-            "type": "u8"
-          },
-          {
-            "name": "notary",
-            "type": "pubkey"
-          },
-          {
-            "name": "batch_seq",
-            "type": "u64"
-          },
-          {
-            "name": "leaf_index",
-            "type": "u32"
-          },
-          {
-            "name": "leaf",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "before_slot",
-            "type": "u64"
-          },
-          {
-            "name": "witnessed",
-            "type": "bool"
-          },
-          {
-            "name": "salt",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "request_commit",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "response_commit",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "model_reported_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "reasons_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "usage_in",
-            "type": "u32"
-          },
-          {
-            "name": "usage_out",
-            "type": "u32"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatPaid",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "amount",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatRedesignated",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "phase",
-            "type": "u16"
-          },
-          {
-            "name": "clerks",
-            "type": {
-              "vec": "pubkey"
-            }
-          },
-          {
-            "name": "missed",
-            "type": "pubkey"
-          },
-          {
-            "name": "to_fund",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatTaken",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "phase",
-            "type": "u32"
-          },
-          {
-            "name": "salt_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatVoided",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "notary",
-            "type": "pubkey"
-          },
-          {
-            "name": "fault_seq",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatsAssigned",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerks",
-            "type": {
-              "vec": "pubkey"
-            }
-          },
-          {
-            "name": "seed",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "designated_until_slot",
-            "type": "u64"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          },
-          {
-            "name": "crank_fee",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "TemplateActivated",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "template",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "TemplateProposed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "template",
-            "type": "pubkey"
-          },
-          {
-            "name": "hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "provider_id",
-            "type": "u16"
-          },
-          {
-            "name": "endpoint_id",
-            "type": "u16"
-          },
-          {
-            "name": "model",
-            "type": "string"
-          },
-          {
-            "name": "max_tokens",
-            "type": "u32"
-          },
-          {
-            "name": "active_after_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "TemplateRetired",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "template",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "TreasuryWithdrawn",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "to",
-            "type": "pubkey"
-          },
-          {
-            "name": "amount",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Config",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "counters",
-            "type": {
-              "defined": {
-                "name": "Counters"
-              }
-            }
-          },
-          {
-            "name": "paused",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Case",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "asker",
-            "type": "pubkey"
-          },
-          {
-            "name": "bench_id",
-            "type": "u16"
-          },
-          {
-            "name": "record_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "seats",
-            "type": {
-              "vec": {
-                "defined": {
-                  "name": "SeatAcc"
-                }
-              }
-            }
-          },
-          {
-            "name": "finding_option",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Finding",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "status",
-            "type": "u8"
-          },
-          {
-            "name": "final_after_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Clerk",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "key",
-            "type": "pubkey"
-          },
-          {
-            "name": "caps",
-            "type": "u64"
-          },
-          {
-            "name": "answered",
-            "type": "u32"
-          },
-          {
-            "name": "cheats",
-            "type": "u32"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Record",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "question",
-            "type": "bytes"
-          },
-          {
-            "name": "options",
-            "type": {
-              "vec": "string"
-            }
-          },
-          {
-            "name": "record",
-            "type": "bytes"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Counters",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "cases",
-            "type": "u64"
-          },
-          {
-            "name": "no_findings",
-            "type": "u64"
-          },
-          {
-            "name": "seats_sealed_a",
-            "type": "u64"
-          },
-          {
-            "name": "seats_sealed_b",
-            "type": "u64"
-          },
-          {
-            "name": "seats_attested",
-            "type": "u64"
-          },
-          {
-            "name": "lamports_to_clerks",
-            "type": "u64"
-          },
-          {
-            "name": "reviews",
-            "type": "u64"
-          },
-          {
-            "name": "overturned",
-            "type": "u64"
-          },
-          {
-            "name": "cites",
-            "type": "u64"
-          },
-          {
-            "name": "cheats",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatAcc",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "option",
-            "type": "u8"
-          },
-          {
-            "name": "answering_clerk",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SeatReleased",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "released_slot",
-            "docs": [
-              "R4-04: step 1; every call under the seat commit started at or before this slot is evidence once the salt is revealed"
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "reveal_from_slot",
-            "docs": [
-              "the clerk reveals its salt (reveal_release) in [reveal_from_slot, reveal_until_slot], else charge_release charges it"
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "reveal_until_slot",
-            "type": "u64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ReleaseRevealed",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "released_slot",
-            "type": "u64"
-          },
-          {
-            "name": "salt",
-            "docs": [
-              "the revealed salt: hunters can check every receipt under this seat commit"
-            ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "name": "ReleaseCharged",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "to_fund",
-            "type": "u64"
-          },
-          {
-            "name": "cranker",
-            "type": "pubkey"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ReleaseProven",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "case",
-            "type": "pubkey"
-          },
-          {
-            "name": "seat",
-            "type": "u8"
-          },
-          {
-            "name": "court",
-            "type": "bool"
-          },
-          {
-            "name": "clerk",
-            "type": "pubkey"
-          },
-          {
-            "name": "prover",
-            "type": "pubkey"
-          },
-          {
-            "name": "leaf",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "to_prover",
-            "type": "u64"
-          },
-          {
-            "name": "to_fund",
-            "type": "u64"
-          }
-        ]
-      }
+     "name": "options",
+     "type": {
+      "vec": "string"
+     }
     }
-  ]
+   ]
+  }
+ ],
+ "accounts": [
+  {
+   "name": "Config",
+   "discriminator": [
+    155,
+    12,
+    170,
+    224,
+    30,
+    250,
+    204,
+    130
+   ]
+  },
+  {
+   "name": "Case",
+   "discriminator": [
+    24,
+    222,
+    147,
+    26,
+    60,
+    162,
+    154,
+    176
+   ]
+  },
+  {
+   "name": "Finding",
+   "discriminator": [
+    207,
+    23,
+    56,
+    14,
+    197,
+    170,
+    203,
+    34
+   ]
+  },
+  {
+   "name": "Clerk",
+   "discriminator": [
+    14,
+    27,
+    56,
+    108,
+    102,
+    104,
+    250,
+    54
+   ]
+  },
+  {
+   "name": "Record",
+   "discriminator": [
+    254,
+    233,
+    117,
+    252,
+    76,
+    166,
+    146,
+    139
+   ]
+  }
+ ],
+ "events": [
+  {
+   "name": "AttestedCommitted",
+   "discriminator": [
+    141,
+    134,
+    80,
+    159,
+    232,
+    54,
+    127,
+    121
+   ]
+  },
+  {
+   "name": "AttestedRevealed",
+   "discriminator": [
+    96,
+    246,
+    217,
+    72,
+    149,
+    180,
+    106,
+    149
+   ]
+  },
+  {
+   "name": "AttestedSettled",
+   "discriminator": [
+    223,
+    103,
+    108,
+    167,
+    235,
+    195,
+    244,
+    68
+   ]
+  },
+  {
+   "name": "BenchActivated",
+   "discriminator": [
+    26,
+    99,
+    140,
+    92,
+    180,
+    226,
+    126,
+    31
+   ]
+  },
+  {
+   "name": "BenchProposed",
+   "discriminator": [
+    160,
+    228,
+    41,
+    202,
+    91,
+    125,
+    33,
+    91
+   ]
+  },
+  {
+   "name": "BenchRetired",
+   "discriminator": [
+    230,
+    199,
+    223,
+    104,
+    186,
+    147,
+    193,
+    165
+   ]
+  },
+  {
+   "name": "CallbackFired",
+   "discriminator": [
+    108,
+    238,
+    201,
+    32,
+    179,
+    249,
+    73,
+    27
+   ]
+  },
+  {
+   "name": "CaseAsked",
+   "discriminator": [
+    72,
+    104,
+    75,
+    140,
+    253,
+    122,
+    194,
+    130
+   ]
+  },
+  {
+   "name": "CaseClosed",
+   "discriminator": [
+    155,
+    33,
+    190,
+    254,
+    254,
+    55,
+    184,
+    117
+   ]
+  },
+  {
+   "name": "CaseTallied",
+   "discriminator": [
+    167,
+    209,
+    88,
+    38,
+    235,
+    89,
+    37,
+    69
+   ]
+  },
+  {
+   "name": "CherryPickProven",
+   "discriminator": [
+    43,
+    26,
+    49,
+    68,
+    119,
+    233,
+    139,
+    153
+   ]
+  },
+  {
+   "name": "Cited",
+   "discriminator": [
+    194,
+    241,
+    216,
+    52,
+    119,
+    76,
+    227,
+    71
+   ]
+  },
+  {
+   "name": "ClerkCapsSet",
+   "discriminator": [
+    148,
+    129,
+    152,
+    83,
+    64,
+    242,
+    20,
+    208
+   ]
+  },
+  {
+   "name": "ClerkClaimed",
+   "discriminator": [
+    84,
+    156,
+    146,
+    220,
+    242,
+    26,
+    47,
+    43
+   ]
+  },
+  {
+   "name": "ClerkExitRequested",
+   "discriminator": [
+    123,
+    192,
+    229,
+    248,
+    193,
+    6,
+    10,
+    8
+   ]
+  },
+  {
+   "name": "ClerkExited",
+   "discriminator": [
+    66,
+    149,
+    240,
+    207,
+    118,
+    241,
+    226,
+    117
+   ]
+  },
+  {
+   "name": "ClerkRegistered",
+   "discriminator": [
+    226,
+    213,
+    116,
+    200,
+    236,
+    57,
+    35,
+    170
+   ]
+  },
+  {
+   "name": "ClosingBegun",
+   "discriminator": [
+    3,
+    21,
+    199,
+    214,
+    209,
+    212,
+    107,
+    91
+   ]
+  },
+  {
+   "name": "ConfigInitialized",
+   "discriminator": [
+    181,
+    49,
+    200,
+    156,
+    19,
+    167,
+    178,
+    91
+   ]
+  },
+  {
+   "name": "FindingRetallied",
+   "discriminator": [
+    132,
+    152,
+    111,
+    212,
+    197,
+    125,
+    34,
+    56
+   ]
+  },
+  {
+   "name": "ParamsSet",
+   "discriminator": [
+    57,
+    111,
+    33,
+    252,
+    120,
+    76,
+    98,
+    245
+   ]
+  },
+  {
+   "name": "PausedSet",
+   "discriminator": [
+    171,
+    125,
+    127,
+    156,
+    233,
+    81,
+    68,
+    66
+   ]
+  },
+  {
+   "name": "Refunded",
+   "discriminator": [
+    35,
+    103,
+    149,
+    246,
+    196,
+    123,
+    221,
+    99
+   ]
+  },
+  {
+   "name": "ReleaseCharged",
+   "discriminator": [
+    50,
+    147,
+    183,
+    217,
+    198,
+    35,
+    8,
+    188
+   ]
+  },
+  {
+   "name": "ReleaseProven",
+   "discriminator": [
+    27,
+    183,
+    153,
+    52,
+    44,
+    243,
+    161,
+    121
+   ]
+  },
+  {
+   "name": "ReleaseRevealed",
+   "discriminator": [
+    76,
+    66,
+    136,
+    38,
+    93,
+    222,
+    49,
+    2
+   ]
+  },
+  {
+   "name": "ReviewRequested",
+   "discriminator": [
+    138,
+    245,
+    234,
+    140,
+    80,
+    2,
+    101,
+    150
+   ]
+  },
+  {
+   "name": "ReviewTallied",
+   "discriminator": [
+    68,
+    107,
+    174,
+    183,
+    82,
+    174,
+    41,
+    179
+   ]
+  },
+  {
+   "name": "RollEntryFreed",
+   "discriminator": [
+    108,
+    23,
+    168,
+    194,
+    113,
+    121,
+    188,
+    105
+   ]
+  },
+  {
+   "name": "RollOpened",
+   "discriminator": [
+    8,
+    70,
+    246,
+    94,
+    103,
+    180,
+    134,
+    43
+   ]
+  },
+  {
+   "name": "RootMintSet",
+   "discriminator": [
+    150,
+    28,
+    6,
+    71,
+    134,
+    19,
+    215,
+    122
+   ]
+  },
+  {
+   "name": "SealedAnswerPosted",
+   "discriminator": [
+    144,
+    6,
+    24,
+    175,
+    46,
+    32,
+    160,
+    158
+   ]
+  },
+  {
+   "name": "SeatPaid",
+   "discriminator": [
+    64,
+    231,
+    2,
+    170,
+    205,
+    29,
+    146,
+    57
+   ]
+  },
+  {
+   "name": "SeatRedesignated",
+   "discriminator": [
+    220,
+    210,
+    167,
+    40,
+    179,
+    1,
+    36,
+    211
+   ]
+  },
+  {
+   "name": "SeatReleased",
+   "discriminator": [
+    182,
+    244,
+    54,
+    130,
+    160,
+    170,
+    128,
+    232
+   ]
+  },
+  {
+   "name": "SeatTaken",
+   "discriminator": [
+    175,
+    78,
+    124,
+    103,
+    251,
+    182,
+    225,
+    198
+   ]
+  },
+  {
+   "name": "SeatVoided",
+   "discriminator": [
+    4,
+    28,
+    158,
+    177,
+    151,
+    88,
+    66,
+    139
+   ]
+  },
+  {
+   "name": "SeatsAssigned",
+   "discriminator": [
+    110,
+    250,
+    59,
+    119,
+    90,
+    149,
+    150,
+    243
+   ]
+  },
+  {
+   "name": "TemplateActivated",
+   "discriminator": [
+    244,
+    222,
+    178,
+    90,
+    23,
+    166,
+    104,
+    162
+   ]
+  },
+  {
+   "name": "TemplateProposed",
+   "discriminator": [
+    160,
+    185,
+    6,
+    16,
+    138,
+    132,
+    125,
+    240
+   ]
+  },
+  {
+   "name": "TemplateRetired",
+   "discriminator": [
+    25,
+    160,
+    126,
+    244,
+    25,
+    27,
+    23,
+    35
+   ]
+  },
+  {
+   "name": "TreasuryWithdrawn",
+   "discriminator": [
+    143,
+    181,
+    157,
+    169,
+    87,
+    155,
+    170,
+    46
+   ]
+  }
+ ],
+ "types": [
+  {
+   "name": "AttestedCommitted",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "commit",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "AttestedRevealed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "reasons_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "AttestedSettled",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "outcome",
+      "type": "u8"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "missed",
+      "type": {
+       "vec": "pubkey"
+      }
+     },
+     {
+      "name": "to_fund",
+      "type": "u64"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     },
+     {
+      "name": "crank_fee",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "BenchActivated",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "bench_id",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
+   "name": "BenchProposed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "bench_id",
+      "type": "u16"
+     },
+     {
+      "name": "name",
+      "type": "string"
+     },
+     {
+      "name": "templates",
+      "type": {
+       "vec": "pubkey"
+      }
+     },
+     {
+      "name": "weights",
+      "type": {
+       "vec": "u16"
+      }
+     },
+     {
+      "name": "seat_fees",
+      "type": {
+       "vec": "u64"
+      }
+     },
+     {
+      "name": "min_grade",
+      "type": "u8"
+     },
+     {
+      "name": "mode",
+      "type": "u8"
+     },
+     {
+      "name": "min_seats",
+      "type": "u8"
+     },
+     {
+      "name": "require_witnessed",
+      "type": "bool"
+     },
+     {
+      "name": "review_bench",
+      "type": "u16"
+     },
+     {
+      "name": "active_after_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "BenchRetired",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "bench_id",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
+   "name": "CallbackFired",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "program",
+      "type": "pubkey"
+     },
+     {
+      "name": "ok",
+      "type": "bool"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     },
+     {
+      "name": "crank_fee",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "CaseAsked",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "asker",
+      "type": "pubkey"
+     },
+     {
+      "name": "payer",
+      "type": "pubkey"
+     },
+     {
+      "name": "nonce",
+      "type": "u64"
+     },
+     {
+      "name": "record",
+      "type": "pubkey"
+     },
+     {
+      "name": "record_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "bench_id",
+      "type": "u16"
+     },
+     {
+      "name": "standard",
+      "type": "u8"
+     },
+     {
+      "name": "n_options",
+      "type": "u8"
+     },
+     {
+      "name": "seats",
+      "type": "u8"
+     },
+     {
+      "name": "mode",
+      "type": "u8"
+     },
+     {
+      "name": "answer_end_slot",
+      "type": "u64"
+     },
+     {
+      "name": "review_slots",
+      "type": "u64"
+     },
+     {
+      "name": "seat_fees",
+      "type": "u64"
+     },
+     {
+      "name": "court_fee",
+      "type": "u64"
+     },
+     {
+      "name": "finding_bond",
+      "type": "u64"
+     },
+     {
+      "name": "fee_exempt",
+      "type": "bool"
+     },
+     {
+      "name": "callback",
+      "type": {
+       "option": "pubkey"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "CaseClosed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "rent_to",
+      "type": "pubkey"
+     },
+     {
+      "name": "returned",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "CaseTallied",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "finding",
+      "type": "pubkey"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "status",
+      "type": "u8"
+     },
+     {
+      "name": "standard",
+      "type": "u8"
+     },
+     {
+      "name": "weights",
+      "type": {
+       "array": [
+        "u32",
+        6
+       ]
+      }
+     },
+     {
+      "name": "seated_weight",
+      "type": "u32"
+     },
+     {
+      "name": "total_weight",
+      "type": "u32"
+     },
+     {
+      "name": "answered",
+      "type": "u8"
+     },
+     {
+      "name": "lowest_grade",
+      "type": "u8"
+     },
+     {
+      "name": "provisional_slot",
+      "type": "u64"
+     },
+     {
+      "name": "final_after_slot",
+      "type": "u64"
+     },
+     {
+      "name": "refunded",
+      "type": "u64"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     },
+     {
+      "name": "crank_fee",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "CherryPickProven",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "prover",
+      "type": "pubkey"
+     },
+     {
+      "name": "counted_leaf",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "earlier_leaf",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "earlier_notary",
+      "type": "pubkey"
+     },
+     {
+      "name": "earlier_batch_seq",
+      "type": "u64"
+     },
+     {
+      "name": "earlier_leaf_index",
+      "type": "u32"
+     },
+     {
+      "name": "slashed",
+      "type": "bool"
+     },
+     {
+      "name": "to_prover",
+      "type": "u64"
+     },
+     {
+      "name": "to_fund",
+      "type": "u64"
+     },
+     {
+      "name": "refunded",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Cited",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "finding",
+      "type": "pubkey"
+     },
+     {
+      "name": "by",
+      "type": "pubkey"
+     },
+     {
+      "name": "cpi",
+      "type": "bool"
+     },
+     {
+      "name": "status",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClerkCapsSet",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "caps",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClerkClaimed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "to",
+      "type": "pubkey"
+     },
+     {
+      "name": "amount",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClerkExitRequested",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "exit_after_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClerkExited",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "bond_returned",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClerkRegistered",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "owner",
+      "type": "pubkey"
+     },
+     {
+      "name": "bond",
+      "type": "u64"
+     },
+     {
+      "name": "region",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ClosingBegun",
+   "type": {
+    "kind": "struct",
+    "fields": []
+   }
+  },
+  {
+   "name": "ConfigInitialized",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "admin",
+      "type": "pubkey"
+     },
+     {
+      "name": "dev",
+      "type": "pubkey"
+     },
+     {
+      "name": "apostille_program",
+      "type": "pubkey"
+     },
+     {
+      "name": "domain",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "FindingRetallied",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "status",
+      "type": "u8"
+     },
+     {
+      "name": "votes",
+      "type": {
+       "array": [
+        "u32",
+        6
+       ]
+      }
+     },
+     {
+      "name": "answered",
+      "type": "u8"
+     },
+     {
+      "name": "grade",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ParamsSet",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "by",
+      "type": "pubkey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "PausedSet",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "flags",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Refunded",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "to",
+      "type": "pubkey"
+     },
+     {
+      "name": "amount",
+      "type": "u64"
+     },
+     {
+      "name": "reason",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ReleaseCharged",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "to_fund",
+      "type": "u64"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ReleaseProven",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "prover",
+      "type": "pubkey"
+     },
+     {
+      "name": "leaf",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "to_prover",
+      "type": "u64"
+     },
+     {
+      "name": "to_fund",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ReleaseRevealed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "released_slot",
+      "type": "u64"
+     },
+     {
+      "name": "salt",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "ReviewRequested",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "review",
+      "type": "pubkey"
+     },
+     {
+      "name": "reviewer",
+      "type": "pubkey"
+     },
+     {
+      "name": "deposit",
+      "type": "u64"
+     },
+     {
+      "name": "stake",
+      "type": "u64"
+     },
+     {
+      "name": "court_bench",
+      "type": "u16"
+     },
+     {
+      "name": "seats",
+      "type": "u8"
+     },
+     {
+      "name": "answer_end_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ReviewTallied",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "review",
+      "type": "pubkey"
+     },
+     {
+      "name": "original_option",
+      "type": "u8"
+     },
+     {
+      "name": "court_option",
+      "type": "u8"
+     },
+     {
+      "name": "overturned",
+      "type": "bool"
+     },
+     {
+      "name": "status",
+      "type": "u8"
+     },
+     {
+      "name": "weights",
+      "type": {
+       "array": [
+        "u32",
+        6
+       ]
+      }
+     },
+     {
+      "name": "reward",
+      "type": "u64"
+     },
+     {
+      "name": "paid_from_bond",
+      "type": "u64"
+     },
+     {
+      "name": "paid_from_fund",
+      "type": "u64"
+     },
+     {
+      "name": "stake_to_clerks",
+      "type": "u64"
+     },
+     {
+      "name": "stake_to_fund",
+      "type": "u64"
+     },
+     {
+      "name": "refund_to_reviewer",
+      "type": "u64"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     },
+     {
+      "name": "crank_fee",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "RollEntryFreed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "provider",
+      "type": "u16"
+     },
+     {
+      "name": "pos",
+      "type": "u32"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "RollOpened",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "provider",
+      "type": "u16"
+     },
+     {
+      "name": "page",
+      "type": "u16"
+     }
+    ]
+   }
+  },
+  {
+   "name": "RootMintSet",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "mint",
+      "type": "pubkey"
+     },
+     {
+      "name": "decimals",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SealedAnswerPosted",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "designated",
+      "type": "bool"
+     },
+     {
+      "name": "template",
+      "type": "pubkey"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "grade",
+      "type": "u8"
+     },
+     {
+      "name": "notary",
+      "type": "pubkey"
+     },
+     {
+      "name": "batch_seq",
+      "type": "u64"
+     },
+     {
+      "name": "leaf_index",
+      "type": "u32"
+     },
+     {
+      "name": "leaf",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "before_slot",
+      "type": "u64"
+     },
+     {
+      "name": "witnessed",
+      "type": "bool"
+     },
+     {
+      "name": "salt",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "request_commit",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "response_commit",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "model_reported_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "reasons_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "usage_in",
+      "type": "u32"
+     },
+     {
+      "name": "usage_out",
+      "type": "u32"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatPaid",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "amount",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatRedesignated",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "phase",
+      "type": "u16"
+     },
+     {
+      "name": "clerks",
+      "type": {
+       "vec": "pubkey"
+      }
+     },
+     {
+      "name": "missed",
+      "type": "pubkey"
+     },
+     {
+      "name": "to_fund",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatReleased",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "released_slot",
+      "type": "u64"
+     },
+     {
+      "name": "reveal_from_slot",
+      "type": "u64"
+     },
+     {
+      "name": "reveal_until_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatTaken",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerk",
+      "type": "pubkey"
+     },
+     {
+      "name": "phase",
+      "type": "u32"
+     },
+     {
+      "name": "salt_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatVoided",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "seat",
+      "type": "u8"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "notary",
+      "type": "pubkey"
+     },
+     {
+      "name": "fault_seq",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatsAssigned",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "court",
+      "type": "bool"
+     },
+     {
+      "name": "clerks",
+      "type": {
+       "vec": "pubkey"
+      }
+     },
+     {
+      "name": "seed",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "designated_until_slot",
+      "type": "u64"
+     },
+     {
+      "name": "cranker",
+      "type": "pubkey"
+     },
+     {
+      "name": "crank_fee",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "TemplateActivated",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "template",
+      "type": "pubkey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "TemplateProposed",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "template",
+      "type": "pubkey"
+     },
+     {
+      "name": "hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "provider_id",
+      "type": "u16"
+     },
+     {
+      "name": "endpoint_id",
+      "type": "u16"
+     },
+     {
+      "name": "model",
+      "type": "string"
+     },
+     {
+      "name": "max_tokens",
+      "type": "u32"
+     },
+     {
+      "name": "active_after_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "TemplateRetired",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "template",
+      "type": "pubkey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "TreasuryWithdrawn",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "to",
+      "type": "pubkey"
+     },
+     {
+      "name": "amount",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Config",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "admin",
+      "type": "pubkey"
+     },
+     {
+      "name": "counters",
+      "type": {
+       "defined": {
+        "name": "Counters"
+       }
+      }
+     },
+     {
+      "name": "paused",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Case",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "asker",
+      "type": "pubkey"
+     },
+     {
+      "name": "bench_id",
+      "type": "u16"
+     },
+     {
+      "name": "record_hash",
+      "type": {
+       "array": [
+        "u8",
+        32
+       ]
+      }
+     },
+     {
+      "name": "seats",
+      "type": {
+       "vec": {
+        "defined": {
+         "name": "SeatAcc"
+        }
+       }
+      }
+     },
+     {
+      "name": "finding_option",
+      "type": "u8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Finding",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "case",
+      "type": "pubkey"
+     },
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "status",
+      "type": "u8"
+     },
+     {
+      "name": "final_after_slot",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Clerk",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "key",
+      "type": "pubkey"
+     },
+     {
+      "name": "caps",
+      "type": "u64"
+     },
+     {
+      "name": "answered",
+      "type": "u32"
+     },
+     {
+      "name": "cheats",
+      "type": "u32"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Record",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "question",
+      "type": "bytes"
+     },
+     {
+      "name": "options",
+      "type": {
+       "vec": "string"
+      }
+     },
+     {
+      "name": "record",
+      "type": "bytes"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Counters",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "cases",
+      "type": "u64"
+     },
+     {
+      "name": "no_findings",
+      "type": "u64"
+     },
+     {
+      "name": "seats_sealed_a",
+      "type": "u64"
+     },
+     {
+      "name": "seats_sealed_b",
+      "type": "u64"
+     },
+     {
+      "name": "seats_attested",
+      "type": "u64"
+     },
+     {
+      "name": "lamports_to_clerks",
+      "type": "u64"
+     },
+     {
+      "name": "reviews",
+      "type": "u64"
+     },
+     {
+      "name": "overturned",
+      "type": "u64"
+     },
+     {
+      "name": "cites",
+      "type": "u64"
+     },
+     {
+      "name": "cheats",
+      "type": "u64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "SeatAcc",
+   "type": {
+    "kind": "struct",
+    "fields": [
+     {
+      "name": "option",
+      "type": "u8"
+     },
+     {
+      "name": "answering_clerk",
+      "type": "pubkey"
+     }
+    ]
+   }
+  }
+ ]
 }

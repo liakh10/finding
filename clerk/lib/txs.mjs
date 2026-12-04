@@ -5,7 +5,7 @@ import { chunks } from './payload.mjs';
 import { SYSVAR_INSTRUCTIONS, SYSVAR_SLOT_HASHES } from './finding.mjs';
 
 const { PublicKey, SystemProgram } = web3;
-import { ROLL_PAGE, ROLL_TOTAL_AT } from './draw.mjs';
+import { ROLL_PAGE, ROLL_TOTAL_AT, ROLL_FREE_AT } from './draw.mjs';
 
 function common(cl, caseKey, seat = 0) {
   const fc = cl.fc, me = cl.me, c = new PublicKey(caseKey);
@@ -29,7 +29,7 @@ async function rollPages(cl, provider) {
   return Array.from({ length: Math.min(pages, 16) }, (_, i) => fc.rollPda(provider, i));
 }
 const withRemaining = (ixn, keys) => { ixn.keys.push(...keys); return ixn; };
-const NO_POS = 0xffffffff; // set_cap reuse: none (R3-02 lets a newcomer take over an exited clerk's entry)
+const NO_POS = 0xffffffff; // set_cap reuse: no check (R5-01: the program picks the free-list head itself)
 
 /** take_seat(seat, salt_hash) with the provider's roll pages; returns {sig, slot} (the slot the Take landed in) */
 export async function takeSeat(cl, { caseKey, seat, saltHash, provider, review = null }) {
@@ -61,7 +61,7 @@ export async function claim(cl) {
   return cl.fc.send([cl.fc.ix('claim_clerk', {}, { ...common(cl, PublicKey.default), owner: new PublicKey(c.owner) })], [cl.o.signer]);
 }
 /** register_clerk(owner, bond, region; the owner co-signs, A2-17), then set_cap(provider, on) per provider. Remaining accounts (FF-36):
- *  roll page 0 and the page of the clerk's entry (a new one is appended at `total`; a rejoin reuses its own), both writable. */
+ *  roll page 0 and the page of the clerk's entry (its own on a rejoin, else the free-list head, else appended at `total`), writable. */
 export async function register(cl, { bond, providers, owner = cl.me, ownerSigner = null, region = 0 }) {
   const fc = cl.fc, sigs = [];
   const ownerKey = new PublicKey(owner);
@@ -73,8 +73,10 @@ export async function register(cl, { bond, providers, owner = cl.me, ownerSigner
     if (k && (k.caps >> p) & 1) continue; // on this roll now (FF-38: the caps bit says so)
     const p0 = await fc.info(fc.rollPda(p, 0));
     if (!p0) throw new Error(`provider ${p} has no roll yet (open_roll page 0 first)`);
-    // a first join appends (the page of entry `total`); a rejoin reuses the clerk's own entry for life (roll_pos)
-    const entry = k && k.roll_pos[p] !== 0xffffffff ? k.roll_pos[p] : Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT);
+    // a rejoin reuses the clerk's own entry (roll_pos); a first join takes the free-list head (R5-01: an exited clerk's entry) or,
+    // when the list is empty, appends (the page of entry `total`)
+    const head = Buffer.from(p0.data).readUInt32LE(ROLL_FREE_AT);
+    const entry = k && k.roll_pos[p] !== NO_POS ? k.roll_pos[p] : head !== NO_POS ? head : Buffer.from(p0.data).readUInt32LE(ROLL_TOTAL_AT);
     const keys = [...new Set([fc.rollPda(p, 0), fc.rollPda(p, Math.floor(entry / ROLL_PAGE))].map(String))].map(rw);
     sigs.push(await fc.send([withRemaining(fc.ix('set_cap', { provider: p, on: true, reuse: NO_POS }, common(cl, PublicKey.default)), keys)], [cl.o.signer]));
   }

@@ -164,6 +164,13 @@ async function setCap(c, p, on, reuse = NO_POS, oldClerk = null) {
   if (r.ok) { if (on) c.provs.add(p); else c.provs.delete(p); (c.capSlot ||= {})[p] = BigInt(r.slot); }
   return r;
 }
+/** R5-01: exit_clerk takes page 0 and the entry's page of every roll the clerk has an entry in (writable): its entries go on the free lists */
+async function exitRem(key) {
+  const k = await P.account.clerk.fetch(K.clerk(key), 'confirmed').catch(() => null);
+  const out = [];
+  if (k) k.rollPos.forEach((pos, p) => { if (pos !== NO_POS) for (const g of new Set([0, Math.floor(pos / 220)])) out.push({ pubkey: K.roll(p, g), isWritable: true, isSigner: false }); });
+  return out;
+}
 /** anyone takes a clerk that can no longer answer out of a roll (e2436f6); an honest active clerk cannot be pruned */
 async function prune(c, p) {
   if (!h.idl.instructions.some(i => i.name === 'prune_clerk')) return null;
@@ -864,7 +871,7 @@ async function clerkLife() {
     const r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map());
     if (r.ok) { const k2 = await P.account.clerk.fetch(K.clerk(c.key.publicKey)); check('E1 exit waits for the clerk lock', big(k2.exitAfterSlot) >= big(k2.lockedUntil)); c.exiting = true; count('clerk requested exit'); }
   } else if (a === 2 && k.status === 2) {
-    const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }));
+    const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }).remainingAccounts(await exitRem(c.key.publicKey)));
     const slot = await h.slot();
     if (slot < big(k.exitAfterSlot)) { probe('exit before exit_after_slot', await sim([ix], [CRANK])); return; }
     const inf = await h.info(K.clerk(c.key.publicKey)), lam = BigInt(inf.lamports);
@@ -1057,7 +1064,7 @@ async function chainExitAfterCommit() {
   c.exiting = true;
   const k1 = await P.account.clerk.fetch(K.clerk(c.key.publicKey)), cc = await P.account.case.fetch(cs.case);
   check('E5 a commit locks the clerk past its reveal, settle and review windows (A2-04)', big(k1.exitAfterSlot) >= big(cc.answerEndSlot) + big(cc.revealSlots) && big(k1.lockedUntil) >= big(k0.lockedUntil));
-  probe('exit while a commit is open', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }))], [CRANK]));
+  probe('exit while a commit is open', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }).remainingAccounts(await exitRem(c.key.publicKey)))], [CRANK]));
   // it still reveals and is paid; the seat settles with it
   await h.waitSlot(big(cc.answerEndSlot) + 1n); await reveal(cs); await h.waitSlot(big(cc.answerEndSlot) + big(cc.revealSlots) + 2n); await settle(cs);
   count('chain: exit after a commit');
@@ -1239,7 +1246,7 @@ async function chainSilentTaker() {
   const cl = j.c;
   for (const p of [...cl.provs]) await setCap(cl, p, false);
   const rq = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: j.who, config: K.CONFIG, clerk: K.clerk(j.who) }))], [cl.key], new Map());
-  if (rq.ok) { cl.exiting = true; const k = await P.account.clerk.fetch(K.clerk(j.who)); check('E6 a take locks the clerk: exit waits past the case', big(k.exitAfterSlot) >= big((await P.account.case.fetch(cs.case)).answerEndSlot)); probe('a taker exits before its seat is resolved', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(j.who), owner: cl.owner.publicKey }))], [CRANK])); }
+  if (rq.ok) { cl.exiting = true; const k = await P.account.clerk.fetch(K.clerk(j.who)); check('E6 a take locks the clerk: exit waits past the case', big(k.exitAfterSlot) >= big((await P.account.case.fetch(cs.case)).answerEndSlot)); probe('a taker exits before its seat is resolved', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(j.who), owner: cl.owner.publicKey }).remainingAccounts(await exitRem(j.who)))], [CRANK])); }
   await h.waitSlot(big((await P.account.case.fetch(cs.case)).answerEndSlot) + 2n);
   await tallyCase(cs);
   count('chain: silent taker charged at the tally');
@@ -1274,7 +1281,7 @@ async function chainChurn() {
   for (const c of syb.slice(0, 3)) { const r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map()); if (r.ok) c.exiting = true; }
   await h.waitSlot((await h.slot()) + PAR.exitSlots + 2n);
   let gone = null;
-  for (const c of syb.slice(0, 3)) { const lam = await h.lam(K.clerk(c.key.publicKey)); const r = await tx('exit_clerk', [await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }))], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]])); if (r.ok) { c.gone = true; gone ||= c; } }
+  for (const c of syb.slice(0, 3)) { const lam = await h.lam(K.clerk(c.key.publicKey)); const r = await tx('exit_clerk', [await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }).remainingAccounts(await exitRem(c.key.publicKey)))], [CRANK], new Map([[c.owner.publicKey.toBase58(), lam]])); if (r.ok) { c.gone = true; gone ||= c; } }
   if (gone) {
     const pos = (await rollPage(2)).entries().findIndex(e => e.key === gone.key.publicKey.toBase58());
     const nc = await newClerk({ provs: [] });
@@ -1282,9 +1289,10 @@ async function chainChurn() {
     if (live) { const pos2 = (await rollPage(2)).entries().findIndex(e => e.key === live.key.publicKey.toBase58()); probe('take over the entry of a clerk that did not exit', await sim([await ixOf(mSetCap(2, true, pos2).accountsPartial({ key: nc.key.publicKey, config: K.CONFIG, clerk: K.clerk(nc.key.publicKey) }).remainingAccounts([{ pubkey: K.roll(2, 0), isWritable: true, isSigner: false }, { pubkey: K.clerk(live.key.publicKey), isWritable: true, isSigner: false }]))], [nc.key])); }
     await h.waitSlot((await h.slot()) + (GAPS.capGap ?? 2n) + 1n);
     const t0 = (await rollPage(2)).total;
-    const r = await setCap(nc, 2, true, pos, gone.key.publicKey);
+    const head = (await conn.getAccountInfo(K.roll(2, 0), 'confirmed')).data.readUInt32LE(28); // R5-01: the free-list head
+    const r = await setCap(nc, 2, true);
     const pg2 = await rollPage(2);
-    check('F6 a newcomer takes over an exited clerk\'s entry: the roll does not grow (R3-02)', r.ok && pg2.total === t0 && pg2.keys(pos).equals(nc.key.publicKey) && pg2.left(pos) === 0n, r.err);
+    check('F6 a newcomer takes the free entry of an exited clerk (the free-list head, R5-01): the roll does not grow (R3-02)', r.ok && head !== NO_POS && pg2.total === t0 && pg2.keys(head).equals(nc.key.publicKey) && pg2.left(head) === 0n, r.err);
   }
   count('chain: sybil churn');
 }
@@ -1407,7 +1415,7 @@ async function chainExit() {
   let r = await tx('request_exit', [await ixOf(P.methods.requestExit().accountsPartial({ key: c.key.publicKey, config: K.CONFIG, clerk: K.clerk(c.key.publicKey) }))], [c.key], new Map());
   if (!r.ok) return;
   const k = await P.account.clerk.fetch(K.clerk(c.key.publicKey));
-  const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }));
+  const ix = await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(c.key.publicKey), owner: c.owner.publicKey }).remainingAccounts(await exitRem(c.key.publicKey)));
   probe('exit before exit_after_slot', await sim([ix], [CRANK]));
   await h.waitSlot(big(k.exitAfterSlot) + 1n);
   const inf = await h.info(K.clerk(c.key.publicKey)), lam = BigInt(inf.lamports);
@@ -1417,7 +1425,7 @@ async function chainExit() {
   const busy = [...W.clerks.entries()].find(([, x]) => !x.gone && !x.exiting);
   for (const [key, x] of W.clerks) {
     if (x.gone) continue; const kk = await P.account.clerk.fetch(K.clerk(pk(key)));
-    if (kk.status === 2 && (await h.slot()) < big(kk.lockedUntil)) { probe('exit while the clerk lock holds', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(pk(key)), owner: x.owner.publicKey }))], [CRANK])); break; }
+    if (kk.status === 2 && (await h.slot()) < big(kk.lockedUntil)) { probe('exit while the clerk lock holds', await sim([await ixOf(P.methods.exitClerk().accountsPartial({ config: K.CONFIG, clerk: K.clerk(pk(key)), owner: x.owner.publicKey }).remainingAccounts(await exitRem(pk(key))))], [CRANK])); break; }
   }
 }
 

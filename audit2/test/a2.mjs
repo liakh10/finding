@@ -602,11 +602,16 @@ async function assignP(caseKey, provider, pages) {
 }
 
 section('R5-01: departed entries of exited keys, recycled bonds');
+// Round 5 fix check (R5-01): exit_clerk puts the exited key's entry on the roll's free list and a first join takes the free head
+// before the roll grows. The auditor's chain repro (240 entries from exited keys, bonds of at most 3 SOL out at once) must no
+// longer dilute the roll: it stays at one batch of entries (the most Clerk accounts open at once) and newcomers take them back.
+const freeList = async provider => { const p0 = (await conn.getAccountInfo(K.roll(provider, 0), 'confirmed')).data, out = []; let h = p0.readUInt32LE(28); while (h !== NO_POS && out.length < 100_000) { out.push(h); const d = Math.floor(h / ROLL_PAGE) === 0 ? p0 : (await conn.getAccountInfo(K.roll(provider, Math.floor(h / ROLL_PAGE)), 'confirmed')).data; h = d.readUInt32LE(32 + 32 * (h % ROLL_PAGE)); } return out; };
 await guard('R5-01', async () => {
   await providerTwo();
-  const ENTRIES = Number(process.env.A2_R5_ENTRIES || 300), BATCH = 30;
+  const ENTRIES = Number(process.env.A2_R5_ENTRIES || 240), BATCH = 30;
   const owner0 = await lam(attackerOwner);
-  let maxOut = 0n, opened = 1, exitedAll = true, returned = 0n, exitErr = null;
+  let maxOut = 0n, opened = 1, exitedAll = true, returned = 0n, exitErr = null, afterFirst = null;
+  const totals = [];
   for (let b = 0; b < ENTRIES; b += BATCH) {
     const keys = [...Array(Math.min(BATCH, ENTRIES - b))].map(() => Keypair.generate());
     // bonds outstanding at any time: one batch; at exit they go back to the attacker's owner (exit_slots later at launch: 9,000)
@@ -614,28 +619,36 @@ await guard('R5-01', async () => {
     await par(keys, k => register(k, attackerOwner, SOL / 10));
     maxOut = big(keys.length) * BigInt(SOL / 10) > maxOut ? big(keys.length) * BigInt(SOL / 10) : maxOut;
     for (const k of keys) {
-      // a page is opened once the previous one is full (anyone may open it; its rent is the only cost that does not come back)
+      // a page is opened once the previous one is full (anyone may open it)
       if ((await rollOfP(2)).total === opened * ROLL_PAGE) { await send(other, [await m.openRoll(2, opened).accountsPartial({ payer: other.publicKey, config: K.config, roll: K.roll(2, opened), previous: K.roll(2, opened - 1) }).instruction()], 'open page'); opened++; }
-      await setCapP(k, 2, true, pagesOf(2, opened)); // appended in order
+      await setCapP(k, 2, true, pagesOf(2, opened)); // the free head first, else appended
     }
     await par(keys, k => setCapP(k, 2, false, pagesOf(2, opened)));
     await par(keys, async k => send(k, [await m.requestExit().accountsPartial({ key: k.publicKey, config: K.config, clerk: K.clerk(k.publicKey) }).instruction()], 'request exit'));
     await waitSlots(5);
-    await par(keys, async k => attempt(send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: attackerOwner }).instruction()], 'exit')).then(x => { if (!x.ok) { exitedAll = false; exitErr ??= code_(x) + ' ' + x.err.slice(0, 200); } }));
-    returned = (await lam(attackerOwner)) - owner0; // the bonds and rents back with the attacker's owner so far
+    // exit_clerk with the roll pages of the key's entries (R5-01 needs them; the round-5 program ignored them)
+    await par(keys, async k => attempt(send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: attackerOwner }).remainingAccounts(pagesOf(2, opened).map(p => ({ ...p, isWritable: true }))).instruction()], 'exit')).then(x => { if (!x.ok) { exitedAll = false; exitErr ??= code_(x) + ' ' + x.err.slice(0, 200); } }), 8);
+    returned = (await lam(attackerOwner)) - owner0;
+    const r = await rollOfP(2);
+    totals.push(r.total);
+    afterFirst ??= { total: r.total, departed: r.total - r.live.length };
   }
   const back = returned;
-  const roll = await rollOfP(2);
-  const gone = await Promise.all(roll.keys.slice(1, 6).map(k => conn.getAccountInfo(K.clerk(new PublicKey(k)))));
-  // eight one-seat cases on provider 2
-  const pages = pagesOf(2, roll.pages);
+  const roll = await rollOfP(2), free = await freeList(2);
+  const departed = roll.total - roll.live.length;
+  // newcomers (honest, 1 SOL each) join after the churn: they take the free entries, the roll does not grow
+  const NEW = 10, newcomers = [];
+  for (let i = 0; i < NEW; i++) { const k = await fresh(3); await register(k, honestOwner, SOL); await setCapP(k, 2, true, pagesOf(2, roll.pages)); newcomers.push(k); }
+  const roll2 = await rollOfP(2);
+  const tookFree = newcomers.every(k => roll2.keys.indexOf(k.publicKey.toBase58()) >= 0 && roll2.keys.indexOf(k.publicKey.toBase58()) < roll.total);
+  const pages = pagesOf(2, roll2.pages);
   const drawn = [];
   for (let i = 0; i < 8; i++) { const ck = await newCase(asker, 8, { answer: 60, assign: false }); await waitSlots(3); const a = await assignP(ck, 2, pages); drawn.push(a.ok ? await designated(ck, 0) : 'ERR ' + code_(a)); }
-  const nobody = drawn.filter(d => d === ZERO).length;
-  const p = 1 - roll.live.length / roll.total;
-  proved('R5-01', exitedAll && back >= big(ENTRIES) * BigInt(SOL / 10) && gone.every(g => !g) && nobody >= 5,
-    'one entry per key, but a key that leaves and exits keeps its entry for ever and gets its bond back: the attacker recycles the same bonds batch after batch (exit_slots each) and piles up departed entries; draws then miss all 32 tries and designate nobody',
-    `${ENTRIES} entries from exited keys (bonds outstanding at most ${Number(maxOut) / SOL} SOL at a time, ${Number(back) / SOL} SOL returned to the owner${exitErr ? '; exit refused: ' + exitErr : ''}), 1 live clerk: roll ${roll.total} entries on ${roll.pages} pages, ${(100 * p).toFixed(1)}% departed; 8 one-seat cases: ${nobody} got nobody (expected p^32 = ${(100 * p ** 32).toFixed(0)}%)`);
+  const nobody = drawn.filter(d => d === ZERO).length, errs = drawn.filter(d => d.startsWith('ERR')).length;
+  const p = departed / roll.total, p2 = 1 - roll2.live.length / roll2.total;
+  fixed('R5-01', exitedAll && back >= big(ENTRIES) * BigInt(SOL / 10) && roll.total <= BATCH + 1 && totals.every(t => t === afterFirst.total) && departed === afterFirst.departed && free.length === departed && roll2.total === roll.total && tookFree && nobody === 0 && errs === 0,
+    'exit_clerk frees the exited key\'s entry and a first join takes the free head before appending: recycling bonds no longer piles up departed entries (the roll holds at most the Clerk accounts open at once), and newcomers take the departed entries back',
+    `${ENTRIES} keys cycled in batches of ${BATCH} (bonds out at most ${Number(maxOut) / SOL} SOL, ${Number(back) / SOL} SOL back to the owner${exitErr ? '; exit refused: ' + exitErr : ''}): roll ${roll.total} entries after every batch (${totals.join(',')}), departed ${departed} (${(100 * p).toFixed(1)}%, the same as after the first batch), free list ${free.length}; ${NEW} newcomers took free entries (roll ${roll2.total}, ${(100 * p2).toFixed(1)}% departed); 8 one-seat cases: ${nobody} got nobody, ${errs} errors`);
 });
 
 section('R5-04: a draw needs every roll page its tries land on');

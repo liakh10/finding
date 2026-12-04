@@ -219,7 +219,25 @@ export function makeFof(conn, payer, idlFile = path.join(here, 'idl', 'finding.j
     const third = s.needed === 3 && s.drawn[2].equals(PublicKey.default) && s.status === 5;
     return rollBound(s.provider, third ? Number(s.drawnSlot) + 1 : Number(s.drawnSlot) + Number(c.designatedSlots));
   }
-  return { program, idl, PID, K, fetch, record, payload, prepare, rollBound, assignBounds, redesignateBound, NO_POS: 0xffffffff, m: program.methods };
+  /* R5-01: the roll pages set_cap(on) needs (page 0 and the page of the clerk's own entry, of the free-list head, or of the append
+     position) and the ones exit_clerk needs (page 0 and the entry's page of every provider the clerk has an entry in), writable */
+  const NO_POS = 0xffffffff, FREE_AT = 28;
+  const rw = pubkey => ({ pubkey, isWritable: true, isSigner: false });
+  async function capPages(provider, key) {
+    const k = await fetch('clerk', K.clerk(key));
+    const p0 = await conn.getAccountInfo(K.roll(provider, 0), 'confirmed');
+    const own = k ? k.rollPos[provider] : NO_POS;
+    const pos = own !== NO_POS ? own : p0 && p0.data.readUInt32LE(FREE_AT) !== NO_POS ? p0.data.readUInt32LE(FREE_AT) : p0 ? p0.data.readUInt32LE(ROLL.totalAt) : 0;
+    const page = Math.floor(pos / ROLL.page);
+    return [...new Set([0, page])].map(g => rw(K.roll(provider, g)));
+  }
+  async function exitPages(key) {
+    const k = await fetch('clerk', K.clerk(key));
+    const out = [];
+    if (k) k.rollPos.forEach((pos, p) => { if (pos !== NO_POS) for (const g of new Set([0, Math.floor(pos / ROLL.page)])) out.push(rw(K.roll(p, g))); });
+    return out;
+  }
+  return { program, idl, PID, K, fetch, record, payload, prepare, rollBound, assignBounds, redesignateBound, capPages, exitPages, NO_POS, m: program.methods };
 }
 
 /* a staging folder for the program, shaped as sol-ops expects: <dir>/program/target/{deploy,idl} */

@@ -59,7 +59,7 @@ const relS = fnBody('release_seat'), prR = fnBody('prove_released');
 const ex = read('program/programs/finding/src/ext.rs'), revS = fnBody('reveal_release'), chS = fnBody('charge_release');
 fixed('R3-03', /roll\.created\(n - 1\)\? < t\) && \(n == total \|\| roll\.created\(n\)\? >= t\)/.test(pk) && !/roll_prefix\(/.test(lib),
   'the caller names the roll bound n; the program checks created[n-1] < t <= created[n] (O(1))');
-fixed('R3-02', /roll_set_left/.test(rr) && !/Pubkey::default\(\)\)\?;/.test(rr) && /one entry per clerk for life: a rejoin reuses it/.test(fnBody('set_cap')) && /DRAW_TRIES/.test(pk),
+fixed('R3-02', /roll_set_left/.test(rr) && !/Pubkey::default\(\)\)\?;/.test(rr) && /one entry per Clerk account for its life: a rejoin reuses it/.test(fnBody('set_cap')) && /DRAW_TRIES/.test(pk),
   'a leave keeps the entry (left marked), a rejoin reuses it, an exited clerk\'s entry can be taken over; a draw retries past departed entries (32 tries)');
 fixed('R3-04', !/buffer_head|apostille::verify/.test(relS), 'release_seat needs no receipt');
 mark('NARROWED', 'R3-01', /read_answer\(pl\.resp/.test(prR) && /sha256\(&\[TAG_RESP, &take\.salt, pl\.resp\]\) == vr\.response_commit/.test(prR),
@@ -74,6 +74,9 @@ fixed('R4-04', !/secret/.test(relS.split('{')[0]) && !/salt\(/.test(relS) && /fl
   'release_seat keeps the salt secret; reveal_release opens it from released_slot + ' + num('EVIDENCE_GAP') + '; prove_released counts every call started at or before the release; a release never revealed is charged (charge_release)');
 /* round 5 (program 51f4505) */
 const crankSrc = read('clerk/lib/crank.mjs');
+const scS = fnBody('set_cap'), exS = fnBody('exit_clerk');
+fixed('R5-01', /ROLL_FREE_AT, \*pos\)/.test(exS) && /free_key\(head\)/.test(exS) && /let head = ext::roll_u32\(p0, ROLL_FREE_AT\)\?;\s*if head != NO_POS/.test(scS) && /ROLL_FREE_AT, next\)/.test(scS) && !/old_pda/.test(scS),
+  'exit_clerk pushes the exited clerk\'s entries on their rolls\' free lists; a first join (set_cap on) takes the free head before it appends; the client-chosen takeover is gone');
 proved('R5-04', /Math\.min\(r\.pages, 12\)/.test(crankSrc) && /fn page\(&self, i: u32\)[\s\S]{0,200}MissingRoll/.test(ex),
   'a draw reads the page of every entry it tries (MissingRoll when that page is not passed); the shipped crank passes at most 12 pages, so a provider roll beyond 12 × ' + 220 + ' entries cannot be drawn by it; departed entries of exited keys never go away (R5-01)');
 const gw = 20, ms = [400, 350, 312, 280];
