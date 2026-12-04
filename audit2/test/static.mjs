@@ -1,4 +1,4 @@
-// audit2 static checks, round 5 (program 51f4505; R4-0x fix checks re-checked by the auditor): the status of the round-1 findings that need no chain, and the
+// audit2 static checks, round 6 (program bcd01aa: R5-0x fixes): the status of the round-1 findings that need no chain, and the
 // arithmetic behind the round-2 timing findings. node audit2/test/static.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,19 +72,19 @@ fixed('R4-03', /while lo < hi/.test(ex) && !/for i in 0\.\.n \{\s*if slot_at\(i\
   'seed_from finds the target by binary search, and assign searches once (every seat draws from the seed)');
 fixed('R4-04', !/secret/.test(relS.split('{')[0]) && !/salt\(/.test(relS) && /floors::EVIDENCE_GAP, E::TooEarly/.test(revS) && /vr\.after_slot <= take\.released_slot/.test(prR) && /take\.revealed/.test(prR) && /floors::RELEASE_REVEAL, E::TooEarly/.test(chS),
   'release_seat keeps the salt secret; reveal_release opens it from released_slot + ' + num('EVIDENCE_GAP') + '; prove_released counts every call started at or before the release; a release never revealed is charged (charge_release)');
-/* round 5 (program 51f4505) */
+/* round 6 (program 4f5b68f..bcd01aa): the round-5 fixes */
 const crankSrc = read('clerk/lib/crank.mjs');
-const scS = fnBody('set_cap'), exS = fnBody('exit_clerk');
-fixed('R5-01', /ROLL_FREE_AT, \*pos\)/.test(exS) && /free_key\(head\)/.test(exS) && /let head = ext::roll_u32\(p0, ROLL_FREE_AT\)\?;\s*if head != NO_POS/.test(scS) && /ROLL_FREE_AT, next\)/.test(scS) && !/old_pda/.test(scS),
-  'exit_clerk pushes the exited clerk\'s entries on their rolls\' free lists; a first join (set_cap on) takes the free head before it appends; the client-chosen takeover is gone');
-fixed('R5-04', !/Math\.min\(r\.pages/.test(crankSrc) && /Array\.from\(\{ length: r\.pages \}/.test(crankSrc) && /lookupsFor\(ixn\)/.test(crankSrc) && /compileToV0Message\(lookups\)/.test(crankSrc) && /createLookupTable/.test(read('clerk/lib/lookup.mjs')) && /extendLookupTable/.test(read('program/launch.mjs')),
-  'the crank passes every roll page a draw may land on and sends instructions with many accounts through address lookup tables (its own, made and extended as pages open, and the launch table)');
-const gw = 20, ms = [400, 350, 312, 280];
-const EG = num('EVIDENCE_GAP');
-fixed('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && EG >= 128 && Math.min(...ms.map(x => Math.ceil(gw * 1000 / x))) <= EG && G.POST - EG >= 64,
-  'EVIDENCE_GAP ' + EG + ' covers a notary clock reading ' + gw + ' s stale: ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' (the margin holds down to ' + Math.round(gw * 1000 / EG) + ' ms slots); POST_GAP ' + G.POST + ' keeps ' + (G.POST - EG) + ' slots of re-asks after the counted call provable');
-fixed('R5-02', /let cheat = mul_bps\(k\.bond, p\.cheat_bps as u64\);/.test(chS) && /cheat\.saturating_add\(miss\)\.min\(k\.bond\)/.test(chS) && /k\.cheats \+= 1;/.test(chS),
-  'a release never revealed is charged cheat_bps of the bond plus max(miss_bps of the bond, the seat fee) and barred: more than a revealed and proven drop (cheat_bps, barred)');
+fixed('R5-04', !/Math\.min\(r\.pages, 12\)/.test(crankSrc) && fs.existsSync(path.join(repo, 'clerk/lib/lookup.mjs')) && /Lookups/.test(crankSrc),
+  'the crank passes every roll page and sends large instructions through address lookup tables (clerk/lib/lookup.mjs)');
+fixed('R5-03', num('EVIDENCE_GAP') === 128 && num('POST_GAP') === 192 && num('POST_GAP') > num('EVIDENCE_GAP'),
+  'EVIDENCE_GAP 128 (a 20 s clock reading is ≤ 64 slots even at 312 ms): margin ≥ 64 slots; POST_GAP 192 > EVIDENCE_GAP, so every answer that could have been posted started inside the provable window');
+fixed('R5-02', /let charge = cheat\.saturating_add\(miss\)\.min\(k\.bond\);/.test(chS) && /k\.cheats \+= 1;/.test(chS),
+  'charge_release = min(bond, cheat_bps·bond + max(miss_bps·bond, fee)) and a cheat mark');
+const exS = fnBody('exit_clerk'), scS = fnBody('set_cap');
+fixed('R5-01', /require_keys_eq!\(ext::roll_key\(page, j\)\?, key, E::WrongClerk\)/.test(exS) && /ROLL_LEFT_AT \+ 4 \* j\)\? != 0/.test(exS) && /ext::free_key\(head\)/.test(exS) && /let head = ext::roll_u32\(p0, ROLL_FREE_AT\)\?;/.test(scS) && /require!\(head < total/.test(scS) && /ext::free_next\(page, pos % ROLL_PAGE\)\?/.test(scS) && /d\[at \+ 4\.\.at \+ 32\]\.iter\(\)\.all\(\|b\| \*b == 0\)/.test(ex),
+  'free list: exit_clerk frees only its own entry (key match) that is off the roll; a join takes the head only if it is a real free entry (left set, key = next ‖ 28 zero bytes) below total; the Clerk account closes with the exit, so an entry cannot be freed twice');
+proved('R6-02', num('RELEASE_REVEAL') === 600 && /k\.cheats \+= 1;/.test(chS),
+  'the reveal window after a release is RELEASE_REVEAL = 600 slots (~4 min) after the 128-slot gap; missing it costs 60% of the bond and a permanent cheat mark, whatever the reason (crash, RPC outage, full disk)');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */

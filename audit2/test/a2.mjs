@@ -728,6 +728,102 @@ await guard('R5-02', async () => {
     `release: ${code_(rl)}; reveal after the window: ${code_(late)}; charge_release: ${code_(ch)}, paid ${paid} (cheat_bps alone ${cheat}, + miss ${miss}); cheats ${k1.cheats}; prove (with the bytes, no reveal): ${code_(pr)}; next phase: ${code_(rd)}`);
 });
 
+/* ================= round 6 (program 4f5b68f..bcd01aa): the free list of exited entries ================= */
+const freeHead = async provider => (await conn.getAccountInfo(K.roll(provider, 0), 'confirmed')).data.readUInt32LE(28);
+/** walks the free list from page 0's head: [positions], or throws on a cycle / a live entry */
+async function walkFree(provider) {
+  const r = await rollOfP(provider), out = [], seen = new Set();
+  let at = await freeHead(provider);
+  const page = async pg => (await conn.getAccountInfo(K.roll(provider, pg), 'confirmed')).data;
+  while (at !== NO_POS) {
+    if (seen.has(at) || at >= r.total) throw new Error(`free list broken at ${at}`);
+    seen.add(at); out.push(at);
+    if (r.left[at] === 0) throw new Error(`free list holds a live entry ${at}`);
+    const d = await page(Math.floor(at / ROLL_PAGE)), j = at % ROLL_PAGE;
+    at = d.readUInt32LE(32 + 32 * j);
+  }
+  return out;
+}
+const exitIx = async (k, provider, npages) => m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: attackerOwner }).remainingAccounts(pagesOf(provider, npages).map(p => ({ ...p, isWritable: true }))).instruction();
+async function cycleBatch(n, opened) {
+  const keys = [...Array(n)].map(() => Keypair.generate());
+  await par(keys, k => airdrop(k.publicKey, 0.12));
+  await par(keys, k => register(k, attackerOwner, SOL / 10));
+  for (const k of keys) await setCapP(k, 2, true, pagesOf(2, opened));
+  await par(keys, k => setCapP(k, 2, false, pagesOf(2, opened)));
+  await par(keys, async k => send(k, [await m.requestExit().accountsPartial({ key: k.publicKey, config: K.config, clerk: K.clerk(k.publicKey) }).instruction()], 'request exit'));
+  await waitSlots(5);
+  const res = [];
+  await par(keys, async k => res.push(await attempt(send(other, [await exitIx(k, 2, opened)], 'exit'))));
+  return { keys, exited: res.filter(r => r.ok).length, err: res.find(r => !r.ok)?.err };
+}
+
+section('R6-01: free list (R5-01 fix) and the dilution left');
+await guard('R6-01', async () => {
+  await providerTwo();
+  const B = Number(process.env.A2_R6_BATCH || 40);
+  const r0 = await rollOfP(2), free0 = (await walkFree(2)).length;
+  const a = await cycleBatch(B, 1);
+  const rA = await rollOfP(2), fA = await walkFree(2);
+  const b = await cycleBatch(B, 1);
+  const rB = await rollOfP(2), fB = await walkFree(2);
+  // exit without the roll pages: refused (the free list needs the entry's page)
+  const k1 = Keypair.generate(); await airdrop(k1.publicKey, 0.12); await register(k1, attackerOwner, SOL / 10);
+  await setCapP(k1, 2, true, pagesOf(2, 1)); await setCapP(k1, 2, false, pagesOf(2, 1));
+  await send(k1, [await m.requestExit().accountsPartial({ key: k1.publicKey, config: K.config, clerk: K.clerk(k1.publicKey) }).instruction()], 'request exit');
+  await waitSlots(5);
+  const noPages = await attempt(send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k1.publicKey), owner: attackerOwner }).instruction()], 'exit, no pages'));
+  await send(other, [await exitIx(k1, 2, 1)], 'exit');
+  const again = await attempt(send(other, [await exitIx(k1, 2, 1)], 'exit twice'));
+  // an honest newcomer: a case asked before it joins can never draw its reused entry; one asked after can
+  const before = await newCase(asker, 8, { answer: 120, assign: false });
+  const cb = await fof.fetch('case', before);
+  await waitUntil(Number(cb.askSlot) + 3);
+  const head = await freeHead(2);
+  const nu = await fresh(3); await register(nu, honestOwner, SOL); byKey.set(nu.publicKey.toBase58(), nu);
+  await setCapP(nu, 2, true, pagesOf(2, 1));
+  const rN = await rollOfP(2), pos = rN.keys.indexOf(nu.publicKey.toBase58());
+  const tB = Number(cb.askSlot) + 2, nB = rN.created.filter(x => x < tB).length;
+  const pathB = pickPath(rN, await hashAt(tB), before, 0, 0, tB, nB);
+  const grow = Math.max(0, B - free0), freeAfter = free0 - Math.min(B, free0) + B;
+  fixed('R5-01', rA.total === r0.total + grow && rB.total === rA.total && fA.length === freeAfter && fB.length === freeAfter && pos === head && rN.total === rB.total && rN.created[pos] < rN.joined[pos] && !pathB.path.filter((i, j) => j < pathB.tries).some(i => i === pos && pathB.who === nu.publicKey.toBase58()),
+    'an exited clerk\'s entry goes on the free list and the next join takes it: two batches of the same size leave the roll at one batch of entries; a reused entry keeps its created slot and gets joined = now, so a draw for an earlier slot skips it',
+    `roll ${r0.total} (${free0} free) → ${rA.total} after batch A (${a.exited}/${B} exited, ${fA.length} free) → ${rB.total} after batch B (${b.exited}/${B}, ${fB.length} free); exit without pages: ${code_(noPages)}; second exit: ${code_(again)}; newcomer took the head ${head} (created ${rN.created[pos]} < joined ${rN.joined[pos]}); the earlier case's draw names ${pathB.who ? pathB.who.slice(0, 6) : 'nobody'}`);
+  // the dilution left is bounded by the attacker's peak: B departed-and-freed entries until honest joins take them
+  const live = rN.live.length, dead = rN.total - live, p = dead / rN.total;
+  const drawn = [];
+  for (let i = 0; i < 8; i++) { const ck = await newCase(asker, 8, { answer: 60, assign: false }); await waitSlots(3); const x = await assignP(ck, 2, pagesOf(2, 1)); drawn.push(x.ok ? await designated(ck, 0) : 'ERR'); }
+  const nobody = drawn.filter(d => d === ZERO).length;
+  const need = (N, q) => Math.ceil(N * q / (1 - q)); // dead entries for p = q
+  const q50 = Math.pow(0.5, 1 / 32), q90 = Math.pow(0.9, 1 / 32);
+  mark('OPEN', 'R6-01', true,
+    'what is left of R5-01: freed entries stay dead until a new clerk joins, so an attacker holding B bonds at once (0.1 SOL each, back an hour later) leaves B dead entries behind; draws skip them up to 32 times',
+    `here ${dead} dead / ${rN.total} (${(100 * p).toFixed(0)}%), ${live} live: ${nobody}/8 one-seat cases got nobody (p^32 = ${(100 * p ** 32).toFixed(0)}%). Launch (≥ 5 clerks a provider): 50% empty phases need ${need(5, q50)} dead entries (${(need(5, q50) / 10).toFixed(1)} SOL at once), 90% need ${need(5, q90)} (${(need(5, q90) / 10).toFixed(0)} SOL); with 20 live: ${need(20, q50)} (${(need(20, q50) / 10).toFixed(0)} SOL) / ${need(20, q90)} (${(need(20, q90) / 10).toFixed(0)} SOL)`);
+});
+
+section('R6-02: a release never revealed (R5-02 fix): 60% and a cheat mark');
+await guard('R6-02', async () => {
+  await setD(40);
+  const ck = await newCase(asker, 1, { answer: 600 });
+  const x = await liveDesignee(ck, 0);
+  const k0 = await clerkOf(x);
+  const sx = await seal(ck, 0, x, ['A']); // an honest clerk; it releases (say the post failed) and crashes before step 2
+  const rl = await release(ck, sx);
+  const tk = await fof.fetch('take', K.take(ck, 0, x.publicKey));
+  await waitUntil(Number(tk.releasedSlot) + 2 + 16 + 1);
+  const ch = await attempt(send(other, [await m.chargeRelease(0).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, take: K.take(ck, 0, x.publicKey), clerk: K.clerk(x.publicKey), reviewFund: K.reviewFund }).instruction()], 'charge release'));
+  const k1 = await clerkOf(x);
+  const ck2 = await newCase(asker, 1, { answer: 600 });
+  const take2 = await attempt(send(x, [await takeIx(ck2, 0, x)], 'take after the charge'));
+  const paid = big(k0.bond) - big(k1.bond);
+  fixed('R5-02', rl.ok && ch.ok && paid === big(k0.bond) * 6n / 10n && k1.cheats === k0.cheats + 1,
+    'a release never revealed now costs cheat_bps + max(miss_bps, fee) (60%) and a cheat mark: more than a proven drop, so not revealing no longer pays',
+    `paid ${paid} of ${k0.bond}; cheats ${k0.cheats}→${k1.cheats}`);
+  mark('OPEN', 'R6-02', !take2.ok,
+    'the same charge falls on an honest clerk that released and then could not reveal within RELEASE_REVEAL (600 slots, about 4 minutes after the 128-slot gap): a restart, an RPC outage or a full disk costs 60% of the bond and the cheat mark bars it from every seat for good',
+    `after the charge the clerk's next take: ${code_(take2)}`);
+});
+
 /* ================= A2-17 / A2-10 ================= */
 section('A2-17 / A2-10');
 await guard('A2-17', async () => {
