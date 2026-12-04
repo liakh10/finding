@@ -239,8 +239,8 @@ export class World {
       k.lastPost = maxb(k.lastPost, this.slot); // a take locks the bond like an answer
     });
   }
-  /** R2-02/R3-04: the taker gives the seat back (an answer that cannot count, or a notary that refused): no receipt, no penalty; the
-   *  salt becomes public and that Take never posts */
+  /** R2-02/R3-04/R4-04: the taker gives the seat back (an answer that cannot count, or a notary that refused): no receipt, no penalty;
+   *  step 1 frees the seat and that Take never posts, but the salt stays secret until revealRelease (step 2) */
   releaseSeat(owner, id, court, seat, clerk) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
@@ -249,19 +249,49 @@ export class World {
       const k = this.clerks.get(clerk); need(k && k.owner === owner, 'NotOwner');
       need((s.takers || []).includes(clerk) && !(s.released || []).includes(clerk), 'WrongAccount');
       (s.released ||= []).push(clerk); (s.releasedSlot ||= {})[clerk] = this.slot; if (s.taker === clerk) s.taker = null;
+      (s.releaseFee ||= {})[clerk] = s.fee;
+    });
+  }
+  /** R4-04 step 2: the salt is revealed from releasedSlot + EVIDENCE_GAP until RELEASE_REVEAL slots later */
+  revealRelease(owner, id, court, seat, clerk) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
+      const s = panel.seats[seat]; const k = this.clerks.get(clerk); need(k && k.owner === owner, 'NotOwner');
+      need(s && (s.released || []).includes(clerk) && !(s.revealedRelease || []).includes(clerk) && !(s.chargedRelease || []).includes(clerk), 'ReleaseState');
+      const r0 = s.releasedSlot[clerk];
+      need(this.slot >= r0 + EVIDENCE_GAP, 'TooEarly');
+      need(this.slot <= r0 + EVIDENCE_GAP + RELEASE_REVEAL, 'WindowOver');
+      (s.revealedRelease ||= []).push(clerk);
       const sc = this.saltCommits.get(`${id}|${court ? 1 : 0}|${seat}|${clerk}`); if (sc) sc.revealed = true;
     });
   }
-  /** R3-01/FF-37 + b00a02c: anyone shows a sealed answer under a released commit, started before the release, that the answer check
-   *  reads (its bytes: only who holds them), or any streamed one: cheat_bps of the bond, the prover half (cap), the clerk banned.
-   *  An unreadable 200 or an upstream error proves nothing. */
+  /** R4-04: anyone, once the reveal window passed with no reveal: the clerk pays as a silent taker, max(bond × miss_bps, the seat fee) */
+  chargeRelease(cranker, id, court, seat, clerk) {
+    return this.tx(() => {
+      const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
+      const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
+      const s = panel.seats[seat];
+      need(s && (s.released || []).includes(clerk) && !(s.revealedRelease || []).includes(clerk) && !(s.chargedRelease || []).includes(clerk), 'ReleaseState');
+      need(this.slot > s.releasedSlot[clerk] + EVIDENCE_GAP + RELEASE_REVEAL, 'TooEarly');
+      const k = this.clerks.get(clerk); need(k && k.status !== 'gone', 'WrongClerk');
+      let m = (k.bond * this.params.miss_bps) / 10_000n; const fee = s.releaseFee?.[clerk] ?? s.fee; if (fee > m) m = fee; if (m > k.bond) m = k.bond;
+      this.mv('clerk:' + clerk, 'fund', m); k.bond -= m; this.stats.fundIn += m;
+      if (k.honest) this.stats.honestMissed = (this.stats.honestMissed || 0) + 1;
+      (s.chargedRelease ||= []).push(clerk);
+      return { charged: m };
+    });
+  }
+  /** R3-01/FF-37/R4-04: anyone shows a sealed answer under a released and revealed commit, started at or before the release, that the
+   *  answer check reads (its bytes: only who holds them), or any streamed one: cheat_bps of the bond, the prover half (cap), the clerk
+   *  banned. An unreadable 200 or an upstream error proves nothing. */
   proveReleased(prover, id, court, seat, clerk, receiptId) {
     return this.tx(() => {
       const c = this.cases.get(id); need(c && !c.closed, 'NoCase');
       const panel = court ? c.review?.panel : c.panel; need(panel, 'NoReview');
-      const s = panel.seats[seat]; need(s && (s.released || []).includes(clerk) && !(s.provenReleased || []).includes(clerk), 'NotACherryPick');
+      const s = panel.seats[seat]; need(s && (s.released || []).includes(clerk) && (s.revealedRelease || []).includes(clerk) && !(s.provenReleased || []).includes(clerk), 'NotACherryPick');
       const x = this.receipt(receiptId); need(x && this.slot >= x.beforeSlot && x.rq === this.ownRequestCommit(id, court, seat, clerk), 'NotACherryPick');
-      need(x.afterSlot < s.releasedSlot[clerk] && !x.error, 'NotACherryPick');
+      need(x.afterSlot <= s.releasedSlot[clerk] && !x.error, 'NotACherryPick');
       const bytesKnown = x.published || this.clerks.get(x.caller)?.owner === prover || x.caller === prover || (o_holders.get(x.id) || []).includes(prover);
       need(x.streamed || (bytesKnown && x.letter !== null), 'NotACherryPick');
       const k = this.clerks.get(clerk);
@@ -690,6 +720,8 @@ function restoreMap(live, snap) {
 export const REVEAL_SLOTS = 300n;
 /** who holds a receipt's response bytes besides its caller (a test may hand them on) */
 export const o_holders = new Map();
+export const EVIDENCE_GAP = 64n; // FF-23
+export const RELEASE_REVEAL = 600n; // R4-04: the reveal window of a release, after EVIDENCE_GAP
 export const LATE_TAKE = 1100n; // CONTRACT §1 (6daea6d): take gap 64 + call and notary clock 150 + merge 600 + post gap 128 + margin
 const seatEnd = (panel, s) => s.att?.end ?? panel.answerEnd;
 export const attCommit = (id, seat, clerk, letter, nonce) => `cm:${id}|${seat}|${clerk}|${letter}|${nonce}`;

@@ -12,7 +12,7 @@ import { rng, sha256 } from './lib/rng.mjs';
 import * as G from './lib/gen.mjs';
 import * as B from './model/bytes.mjs';
 import { tally, STANDARD, GRADE, NONE } from './model/tally.mjs';
-import { World, SOL, RENT, REVEAL_SLOTS, LATE_TAKE, attCommit, standardHolds, DEFAULT_PARAMS, o_holders } from './model/state.mjs';
+import { World, SOL, RENT, REVEAL_SLOTS, LATE_TAKE, EVIDENCE_GAP, RELEASE_REVEAL, attCommit, standardHolds, DEFAULT_PARAMS, o_holders } from './model/state.mjs';
 import { loadTargets, FUZZ } from './lib/targets.mjs';
 
 const SEED = process.env.SEED || '1';
@@ -790,10 +790,14 @@ function sCommit(R, i) {
     const rq = w.ownRequestCommit(id, false, 0, 'h');
     const unreadable = w.call('h', 'N1', rq, null, { delay: 1 }); w.advance(3);
     check('C3 a release needs no receipt and costs nothing (R3-04)', w.releaseSeat('H', id, false, 0, 'h').ok && w.clerks.get('h').bond === b0);
-    w.advance(2);
+    check('C3 the salt stays secret after step 1 (R4-04)', w.publicRequestCommit(id, false, 0, 'h') === null);
+    check('C3 no reveal before released_slot + EVIDENCE_GAP (R4-04)', !w.revealRelease('H', id, false, 0, 'h').ok);
+    w.advance(Number(EVIDENCE_GAP));
+    check('C3 step 2 reveals the salt (R4-04)', w.revealRelease('H', id, false, 0, 'h').ok && w.publicRequestCommit(id, false, 0, 'h') === rq);
     check('C3 an unreadable 200 never proves a dropped answer', !w.proveReleased('H', id, false, 0, 'h', unreadable.id).ok && w.clerks.get('h').bond === b0);
     const late = w.call('G', 'N1', rq, 0, { delay: 1 }); w.advance(3); o_holders.set(late.id, ['G']);
-    check('C3 an answer sealed after the release (the salt is public) never proves', !w.proveReleased('G', id, false, 0, 'h', late.id).ok);
+    check('C3 an answer sealed after the release (the salt is public only from the reveal) never proves', !w.proveReleased('G', id, false, 0, 'h', late.id).ok);
+    check('C3 a revealed release is never charged', !w.chargeRelease('G', id, false, 0, 'h').ok && w.clerks.get('h').bond === b0);
     check('C3 a released Take can never post', !w.post('H', id, 0, 'h', late.id).ok);
     check('C3 a seat released twice is refused', !w.releaseSeat('H', id, false, 0, 'h').ok);
     w.advance(Number(w.params.designated_slots + LATE_TAKE));
@@ -803,7 +807,22 @@ function sCommit(R, i) {
     const rq = w.ownRequestCommit(id, false, 0, 'c');
     const disliked = w.call('c', 'N1', rq, 1, { delay: 1, streamed: R.bool(0.2) }); w.advance(3);
     const forced = w.call('c', 'N1', rq, null, { error: true, delay: 1 }); w.advance(3); // e.g. a bad provider key: 401
+    // R4-04: the release may come at once after the answer (inside EVIDENCE_GAP of the call): the call started before it all the same
     check('C4 the release itself is accepted', w.releaseSeat('C', id, false, 0, 'c').ok);
+    check('C4 nothing proves before the reveal (R4-04)', !w.proveReleased('G', id, false, 0, 'c', disliked.id).ok);
+    if (R.bool(0.15)) { // the clerk never reveals: charged as a silent taker once the window is over, and no proof is possible
+      check('C7 no charge while the reveal window is open (R4-04)', !w.chargeRelease('G', id, false, 0, 'c').ok);
+      w.advance(Number(EVIDENCE_GAP + RELEASE_REVEAL) + 1);
+      check('C7 no reveal after its window (R4-04)', !w.revealRelease('C', id, false, 0, 'c').ok);
+      const want = (() => { let m = (b0 * w.params.miss_bps) / 10_000n; if (s.fee > m) m = s.fee; return m > b0 ? b0 : m; })();
+      const ch = w.chargeRelease('G', id, false, 0, 'c');
+      check('C7 a release never revealed pays max(miss_bps of the bond, the seat fee), once (R4-04)', ch.ok && w.clerks.get('c').bond === b0 - want && !w.chargeRelease('G', id, false, 0, 'c').ok);
+      const bad = w.check(); for (const b of bad) check(b.split(' ')[0] + ' model books', false, b);
+      finishWithWindDown(w);
+      return;
+    }
+    w.advance(Number(EVIDENCE_GAP));
+    check('C4 step 2: the clerk reveals its salt (R4-04)', w.revealRelease('C', id, false, 0, 'c').ok);
     const blind = w.proveReleased('G', id, false, 0, 'c', disliked.id);
     if (disliked.streamed) check('C4 a streamed answer before the release proves by itself', blind.ok);
     else {
@@ -857,12 +876,20 @@ function sDraw(R, i) {
     const e = entries.find(x => x.key === p.key);
     check('DR1 the pick was created before T, on the roll at T, joined before T and not excluded', e.created < T && e.joined < T && e.left === 0 && !exclude.includes(e.key));
   }
-  // a leave, a rejoin or a new entry after T never hands the seat to another clerk (result: the same clerk or nobody)
+  // a leave or a new entry after T never hands the seat to another clerk (result: the same clerk or nobody); a rejoin after T is a
+  // skipped try (R4-02): it moves the seat only when the designated clerk itself left and rejoined after T
   const later = entries.map(e => ({ ...e }));
-  for (const e of later) { if (R.bool(0.2) && e.left === 0) e.left = T + R.range(0, 40); if (R.bool(0.1)) e.joined = Math.max(e.joined, T + R.range(0, 40)); }
+  for (const e of later) { if (R.bool(0.2) && e.left === 0) e.left = T + R.range(0, 40); if (R.bool(0.1)) { e.joined = Math.max(e.joined, T + R.range(0, 40)); if (R.bool(0.5)) e.left = 0; } }
   later.push({ key: 'new', created: T + R.range(0, 40), joined: T + 50, left: 0 });
   const q = B.pickEntry(later, h, cs, seat, k, T, exclude);
-  check('DR2 changes after T never move a seat to another clerk', q.key === null || q.key === p.key, () => `before ${p.key} after ${q.key}`);
+  // the entry the draw stopped at (the designee, or one on the roll at T that left since): only its own rejoin after T moves the draw
+  const nT = entries.filter(e => e.created < T).length;
+  const stopper = p.i !== undefined && nT ? B.drawIndex(h, cs, seat, k, nT, p.i) : null;
+  const stopperRejoined = stopper !== null && later[stopper].joined >= T;
+  check('DR2 changes after T never move a seat to another clerk (unless the entry the draw stopped at rejoined after T itself, R4-02)', q.key === null || q.key === p.key || stopperRejoined, () => `before ${p.key} after ${q.key}`);
+  // R4-02: an entry that was off the roll at T and rejoined after T is skipped like a departed one: the result never changes
+  const back = entries.map(e => (e.created < T && e.left && e.left < T && R.bool(0.5) ? { ...e, joined: T + R.range(0, 40), left: 0 } : { ...e }));
+  check('DR4 a departed entry that rejoins after T never changes the draw (R4-02: never nobody)', B.pickEntry(back, h, cs, seat, k, T, exclude).key === p.key, () => `before ${p.key}`);
   // the share of phases with nobody: departed entries are skipped, so a roll where d of n departed before T gives nobody ≈ (d/n)^32
   if (i % 200 === 0) {
     for (const [nn, live] of [[28, 4], [100, 10], [220, 20], [1000, 20]]) {

@@ -96,6 +96,13 @@ new failure, and its fixed form is asserted.
   release needs no receipt and costs nothing; prove_released succeeds exactly for a readable answer (with its bytes) or a streamed one
   sealed before the release, once, at cheat_bps with the prover half; an unreadable 200, an upstream error or a call after the release
   never proves.
+- **Round 4 (R4-02/R4-04)**: **DR2** now: a leave or a new entry after T never moves a seat to another clerk; only the entry the
+  draw stopped at, by its own rejoin after T, moves it (to the next try); **DR4** a departed entry that rejoins after T never changes
+  the draw (never nobody). **C3/C4** a release is two steps: the salt stays secret after release_seat (nothing proves before the
+  reveal), reveal_release only from released_slot + EVIDENCE_GAP; prove_released counts calls started at or before the release
+  (after_slot ≤ released_slot); **C6** (chain) a readable answer dropped by a release inside EVIDENCE_GAP of its call is proven;
+  **C7** a release never revealed is charged max(⌊bond × miss_bps / 10⁴⌋, the seat fee) once, only after the reveal window, and no
+  reveal is accepted after it.
 - **A0–A6 attested**: commits once per drawn clerk; a reveal that does not open its commit is refused (A2); no vote without two matched
   reveals (A1); a miss costs exactly miss_bps once (A3); drawn clerks distinct (A4); a second commit refused (A5); a split draws a third
   once (A6).

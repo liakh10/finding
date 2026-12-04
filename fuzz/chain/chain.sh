@@ -9,7 +9,9 @@ set -e
 here=${0:A:h}
 repo=${here:h:h}
 S=${FUZZ_SCRATCH:-/Users/artem/Desktop/sol/scratchpad/finding-fuzz}
-base=38899; faucet=39900; gossip=38000
+# FUZZ_PORTS=29899,29901,29000,29100-29300 moves the chain to another block (drive.mjs then reads FUZZ_RPC)
+ports=(${(s:,:)${FUZZ_PORTS:-38899,39900,38000,38100-38300}})
+base=$ports[1]; faucet=$ports[2]; gossip=$ports[3]; dyn=$ports[4]
 mkdir -p $S
 pidfile=$S/validator.pid
 lock=$S/validator.lock
@@ -45,7 +47,7 @@ fid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1]
 cid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/idl/finding_consumer.json)
 aid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/vendor/apostille.json)
 nohup solana-test-validator --reset --quiet --ledger $S/ledger --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet \
-  --gossip-port $gossip --dynamic-port-range 38100-38300 --ticks-per-slot 16 \
+  --gossip-port $gossip --dynamic-port-range $dyn --ticks-per-slot 16 \
   --upgradeable-program $fid $S/so/finding.so $S/authority.json \
   --upgradeable-program $aid $S/vendor/apostille-quick.so $S/authority.json \
   --bpf-program $cid $S/so/finding_consumer.so > $S/validator.log 2>&1 &

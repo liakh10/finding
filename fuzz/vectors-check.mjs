@@ -102,6 +102,7 @@ for (const x of V.cherry_pick || []) cmp(`cherry-pick evidence: ${x.label}`, B.c
 if (V.draw) for (const d of V.draw.draws) cmp(`draw seat ${d.seat} k ${d.k}`, Number(sha256(Buffer.from(V.draw.slot_hash, 'hex'), Buffer.from(V.draw.case, 'hex'), Buffer.from([d.seat]), Buffer.from([d.k])).readBigUInt64LE(0) % BigInt(d.len)), d.index);
 if (V.draw?.tries) for (const d of V.draw.tries) cmp(`draw try seat ${d.seat} k ${d.k} i ${d.i}`, B.drawIndex(Buffer.from(V.draw.slot_hash, 'hex'), Buffer.from(V.draw.case, 'hex'), d.seat, d.k, d.len, d.i), d.index);
 if (V.draw?.roll_80_departed) { const R80 = V.draw.roll_80_departed; for (const p of R80.picks) cmp(`pick past departed entries seat ${p.seat} k ${p.k}`, B.pickEntry(R80.entries, Buffer.from(V.draw.slot_hash, 'hex'), Buffer.from(V.draw.case, 'hex'), p.seat, p.k, p.T, p.exclude ?? []).key, p.key); }
+if (V.draw?.roll_rejoined_after_t) { const RJ = V.draw.roll_rejoined_after_t; for (const p of RJ.picks) cmp(`pick past entries rejoined after T (R4-02) seat ${p.seat} k ${p.k}`, B.pickEntry(RJ.entries, Buffer.from(V.draw.slot_hash, 'hex'), Buffer.from(V.draw.case, 'hex'), p.seat, p.k, p.T, p.exclude ?? []).key, p.key); }
 res.ok = res.mismatches.length === 0;
 fs.mkdirSync(path.join(FUZZ, 'results'), { recursive: true });
 fs.writeFileSync(path.join(FUZZ, 'results', 'vectors-check.json'), JSON.stringify(res, null, 1));

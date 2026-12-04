@@ -37,11 +37,12 @@ const PROGRAM_VECTORS = JSON.parse(fs.readFileSync(path.join(REPO, 'program/test
 const RULE = PROGRAM_VECTORS.rule.text;
 const NO_BENCH = 65535;
 // the snapshot's quick-build gaps (CONTRACT §5 names them; the quick feature shortens them): read from the snapshot's own source
-const GAPS = (() => { const src = fs.readFileSync(path.join(SCRATCH, 'ws/programs/finding/src/state.rs'), 'utf8'); const q = src.slice(src.indexOf('#[cfg(feature = "quick")]')); const g = n => BigInt(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`).exec(q)[1].replace(/_/g, '')); const o = n => { try { return g(n); } catch { return null; } }; return { take: g('TAKE_GAP'), post: g('POST_GAP'), evidence: g('EVIDENCE_GAP'), late: o('LATE_TAKE'), capGap: o('CAP_GAP') }; })();
+const GAPS = (() => { const src = fs.readFileSync(path.join(SCRATCH, 'ws/programs/finding/src/state.rs'), 'utf8'); const q = src.slice(src.indexOf('#[cfg(feature = "quick")]')); const g = n => BigInt(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`).exec(q)[1].replace(/_/g, '')); const o = n => { try { return g(n); } catch { return null; } }; return { take: g('TAKE_GAP'), post: g('POST_GAP'), evidence: g('EVIDENCE_GAP'), late: o('LATE_TAKE'), capGap: o('CAP_GAP'), reveal: o('RELEASE_REVEAL') }; })();
 const AUDIT2 = h.idl.instructions.some(i => i.name === 'redesignate'); // program 893ac1b: designations stored on chain, takes as commitments
 const KEYS_AT = AUDIT2 ? 32 : 24;
 const R2 = h.idl.instructions.some(i => i.name === 'release_seat'); // program 6daea6d: append-only rolls, release_seat, silent-taker charges
 const R3 = h.idl.instructions.some(i => i.name === 'prove_released'); // audit2 round 3: one entry per clerk for life, draws past departed entries, prove_released
+const R4 = h.idl.instructions.some(i => i.name === 'reveal_release'); // audit2 round 4: release in two steps (release, reveal), charge_release, rejoin after T skipped
 const PAGE = R3 ? 220 : 256;
 const JOINED_AT = R3 ? 32 + 36 * PAGE : 32 + 32 * 256, CREATED_AT = 32 + 32 * PAGE, LEFT_AT = 32 + 40 * PAGE;
 const NO_POS = 0xffffffff;
@@ -1142,7 +1143,7 @@ async function takeNow(cs, i = 0) {
  *  an unreadable 200 or an upstream error; FZ-19 residual: without the response bytes a hunter cannot prove a readable drop */
 async function chainRelease() {
   if (!R3) return;
-  for (const variant of ['disliked', 'unreadable', 'streamed']) {
+  for (const variant of ['disliked', 'unreadable', 'streamed', ...(R4 ? ['fast', 'unrevealed'] : [])]) {
     const cs = await ask({ bench: 1, standard: 0, review: 0, answer: 2500, n: 3, rec: PLAIN }); if (!cs) continue;
     await assign(cs);
     const j = await takeNow(cs, 0); if (!j) { count('chain: release skipped (no designated clerk)'); continue; }
@@ -1156,15 +1157,41 @@ async function chainRelease() {
     const streamed = mk(B.jcs({ v: 1, status: 200, body: body(JSON.stringify({ finding: 'B', reasons: 's' })) }), 2 | 1);
     const ev = variant === 'disliked' ? readable : variant === 'unreadable' ? unreadable : streamed;
     check('M2 the model reads the readable reply and not the unreadable one', B.readAnswer(readable.resp, j.t, cs.n, 0).ok && !B.readAnswer(unreadable.resp, j.t, cs.n, 0).ok);
-    const sealed = await lab.seal(variant === 'disliked' ? [ev.rc, failed.rc] : [ev.rc, { ...failed.rc, request_commit: R.bytes(32) }], 'A');
-    await h.waitSlot(after + 3n);
+    // 'fast' (R4-04): a fast readable answer, released at once (inside EVIDENCE_GAP of the call): provable all the same
+    const sealed = variant === 'unrevealed' ? null : await lab.seal(variant === 'disliked' || variant === 'fast' ? [variant === 'fast' ? readable.rc : ev.rc, failed.rc] : [ev.rc, { ...failed.rc, request_commit: R.bytes(32) }], 'A');
+    if (variant !== 'fast') await h.waitSlot(after + 3n);
     const k0 = await P.account.clerk.fetch(K.clerk(j.who));
-    const relIx = (secret = j.secret) => ixOf(P.methods.releaseSeat(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, take: j.take }));
-    probe('release_seat with a wrong secret', await sim([await relIx(R.bytes(32))], [j.c.key]));
+    const relIx = (secret = j.secret) => ixOf(R4 ? P.methods.releaseSeat(j.code).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, take: j.take }) : P.methods.releaseSeat(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, review: null, take: j.take }));
+    const revIx = (secret = j.secret) => ixOf(P.methods.revealRelease(j.code, [...secret]).accountsPartial({ key: j.who, config: K.CONFIG, case: cs.case, take: j.take }));
+    if (!R4) probe('release_seat with a wrong secret', await sim([await relIx(R.bytes(32))], [j.c.key]));
     const r = await tx('release_seat', [await relIx()], [j.c.key], new Map());
     if (!check('C3 a taker releases its seat without a receipt (R3-04)', r.ok, r.err)) continue;
-    const k1 = await P.account.clerk.fetch(K.clerk(j.who)), c1 = await P.account.case.fetch(cs.case), tk = await P.account.take.fetch(j.take);
-    check('C3 a release costs no bond, clears the taker, marks the Take released and reveals its salt', big(k1.bond) === big(k0.bond) && pk(c1.seats[0].taker).equals(PublicKey.default) && tk.released && Buffer.from(tk.salt).equals(j.salt));
+    const k1 = await P.account.clerk.fetch(K.clerk(j.who)), c1 = await P.account.case.fetch(cs.case);
+    let tk = await P.account.take.fetch(j.take);
+    if (R4) {
+      check('C3 step 1 costs no bond, clears the taker, marks the Take released and keeps the salt secret (R4-04)', big(k1.bond) === big(k0.bond) && pk(c1.seats[0].taker).equals(PublicKey.default) && tk.released && !tk.revealed && Buffer.from(tk.salt).equals(Buffer.alloc(32)));
+      probe('reveal_release before released_slot + EVIDENCE_GAP', await sim([await revIx()], [j.c.key]));
+      if (variant === 'fast') count(`chain: fast release ${big(tk.releasedSlot) - after} slot(s) after the call (EVIDENCE_GAP ${GAPS.evidence})`);
+      if (variant === 'unrevealed') {
+        const until = big(tk.releasedSlot) + GAPS.evidence + GAPS.reveal;
+        const chIx = () => ixOf(P.methods.chargeRelease(j.code).accountsPartial({ cranker: PROVER.publicKey, config: K.CONFIG, case: cs.case, review: null, take: j.take, clerk: K.clerk(j.who), reviewFund: K.FUND }));
+        probe('charge_release while the reveal window is open', await sim([await chIx()], [PROVER]));
+        await h.waitSlot(until + 1n);
+        probe('reveal_release after its window', await sim([await revIx()], [j.c.key]));
+        const ch = await tx('charge_release', [await chIx()], [PROVER]);
+        const k2 = await P.account.clerk.fetch(K.clerk(j.who));
+        const want = (() => { let m = (big(k0.bond) * PAR.missBps) / 10_000n; const fee = big(c1.seats[0].fee); if (fee > m) m = fee; return m > big(k0.bond) ? big(k0.bond) : m; })();
+        check('C7 a release never revealed is charged as a silent taker: max(miss_bps of the bond, the seat fee) to the fund, once (R4-04)', ch.ok && big(k2.bond) === big(k0.bond) - want && k2.misses === k0.misses + 1 && (ch.deltas.get(K.FUND.toBase58()) ?? 0n) === want, () => `${ch.err} bond ${k0.bond}→${k2.bond} want −${want}`);
+        probe('charge the same release twice', await sim([await chIx()], [PROVER]));
+        count('chain: release (unrevealed, charged)');
+        continue;
+      }
+      await h.waitSlot(big(tk.releasedSlot) + GAPS.evidence);
+      probe('reveal_release with a wrong secret', await sim([await revIx(R.bytes(32))], [j.c.key]));
+      const rv = await tx('reveal_release', [await revIx()], [j.c.key], new Map());
+      tk = await P.account.take.fetch(j.take);
+      check('C3 step 2 reveals the salt from released_slot + EVIDENCE_GAP (R4-04)', rv.ok && tk.revealed && Buffer.from(tk.salt).equals(j.salt), rv.err);
+    } else check('C3 a release costs no bond, clears the taker, marks the Take released and reveals its salt', big(k1.bond) === big(k0.bond) && pk(c1.seats[0].taker).equals(PublicKey.default) && tk.released && Buffer.from(tk.salt).equals(j.salt));
     probe('release the same Take twice', await sim([await relIx()], [j.c.key]));
     // prove_released: a hunter without the bytes, then (for a readable drop) a holder of the bytes
     const buf = K.answer(cs.case, j.code, PROVER.publicKey);
@@ -1182,7 +1209,11 @@ async function chainRelease() {
       check('C4 a proven drop costs cheat_bps of the bond, the prover half (cap), the rest to the fund, and bans the clerk', big(kk1.bond) === big(kk0.bond) - slash && kk1.cheats === kk0.cheats + 1 && pr.deltas.get(PROVER.publicKey.toBase58()) + pr.fee === toP + bl && (pr.deltas.get(K.FUND.toBase58()) ?? 0n) === slash - toP, () => `bond ${kk0.bond}→${kk1.bond}`);
       return pr;
     };
-    if (variant === 'disliked') {
+    if (variant === 'fast') {
+      const pr = await proveWith(readable.resp, 'fast readable drop, with its bytes');
+      check('C6 a readable answer dropped inside EVIDENCE_GAP of its call is proven all the same (R4-04: every call started at or before the release counts)', pr?.ok, pr?.err);
+      if (pr?.ok) for (const pv of [...j.c.provs]) await prune(j.c, pv);
+    } else if (variant === 'disliked') {
       const blind = await proveWith(Buffer.alloc(0), 'readable drop, no bytes');
       known('FZ-19 a hunter can prove a dropped readable answer from the public log alone', blind.ok, `the clerk sealed a readable answer (B), then a 401 under the same commit, released for free; prove_released without the response bytes: ${blind.err}. Only a holder of the bytes (the clerk, or a published copy) can prove it`);
       const pr = await proveWith(readable.resp, 'readable drop, with its bytes');
