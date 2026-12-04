@@ -1,6 +1,6 @@
 // The crank (audit2 A2-06): the permissionless instructions that move a case along, sent by anyone who runs this:
 //   assign (a case, then its review) · redesignate (a seat's next phase, or the third attested clerk) · settle_attested (per seat) ·
-//   tally · callback · tally_review · close_case
+//   tally · callback · tally_review · close_case · charge_release (R4-04: a release whose salt was not revealed in its window)
 // It follows the program's events (no account scans), reads each open case by address, decides from chain state what is due
 // (`nextActions`, a pure function), simulates before it sends (another cranker's success costs nothing), never sends the same action
 // twice at once, backs off after a refusal, and stops at the operator's daily fee limit. It holds no provider key and never answers
@@ -20,6 +20,8 @@ export const C_OPEN = 1, C_TALLIED = 2, R_OPEN = 1, R_TALLIED = 2;
 export const S_OPEN = 0, S_SEALED = 1, S_ATTESTED = 2, S_COMMITTING = 5, NONE = 255;
 export const F_PROVISIONAL = 1, F_FINAL = 2, F_OVERTURNED = 3, F_NO_FINDING = 4;
 export const ASSIGN_DELAY = 2;
+/** the compute budget of an assign: the measured worst case 286,545 CU (9 attested seats, every try missing) with a margin */
+export const ASSIGN_CU = 400_000;
 const B = v => BigInt(v ?? 0);
 const key = k => (k ? new PublicKey(k).toBase58() : ZERO);
 
@@ -126,6 +128,10 @@ export class Crank {
     this.spendFile = path.join(o.dataDir, 'crank-spend.json');
     this.cases = new Map(); // case -> {wakeAt: bigint, fails: Map(action -> {n, until})}
     try { for (const k of JSON.parse(fs.readFileSync(this.casesFile, 'utf8'))) this.cases.set(k, { wakeAt: 0n, fails: new Map() }); } catch { /* first run */ }
+    // R4-04: releases waiting for their reveal (SeatReleased → ReleaseRevealed / ReleaseCharged): case:seat:clerk -> {until}
+    this.releasesFile = path.join(o.dataDir, 'crank-releases.json');
+    this.releases = new Map();
+    try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(this.releasesFile, 'utf8')))) this.releases.set(k, { until: B(v.until), fails: 0, next: 0n }); } catch { /* first run */ }
     this.inflight = new Set();
     this.history = []; // the last cranks sent: {action, seat?, case, sig, slot}
     this.stats = { started: Date.now(), sent: 0, earned: 0n, skipped_budget: 0, errors: 0, last_error: null, by_action: {} };
@@ -135,6 +141,7 @@ export class Crank {
   fail(e) { this.stats.errors++; this.stats.last_error = scrub(e?.message || String(e)).slice(0, 300); }
   status() { return { cranker: this.me.toBase58(), watching: this.cases.size, events: this.follower.events, cursor: this.follower.cursor, spent_today: this.spentToday(), limit_per_day: this.o.maxLamportsPerDay, ...this.stats, earned: this.stats.earned.toString() }; }
   save() { fs.writeFileSync(this.casesFile, JSON.stringify([...this.cases.keys()])); }
+  saveReleases() { fs.writeFileSync(this.releasesFile, JSON.stringify(Object.fromEntries([...this.releases].map(([k, v]) => [k, { until: String(v.until) }])))); }
   track(caseKey) {
     const k = key(caseKey);
     const w = this.cases.get(k);
@@ -147,6 +154,9 @@ export class Crank {
     if (data?.case) this.track(data.case);
     if (data?.cranker && key(data.cranker) === this.me.toBase58() && data.crank_fee !== undefined) this.stats.earned += B(data.crank_fee);
     if (name === 'CaseClosed') { this.cases.delete(key(data.case)); this.save(); }
+    const rk = data?.clerk !== undefined && data?.seat !== undefined ? `${key(data.case)}:${data.seat}:${key(data.clerk)}` : null;
+    if (name === 'SeatReleased' && rk) { this.releases.set(rk, { until: B(data.reveal_until_slot), fails: 0, next: 0n }); this.saveReleases(); }
+    if ((name === 'ReleaseRevealed' || name === 'ReleaseCharged') && rk && this.releases.delete(rk)) this.saveReleases();
   }
 
   // ---- the operator's daily fee limit
@@ -172,12 +182,45 @@ export class Crank {
   /** one pass over the watched cases that are due for a look */
   async tick(slot = null) {
     slot = B(slot ?? await this.conn.getSlot('confirmed'));
-    if (!this.cases.size) return 0;
+    let charged = await this.stepReleases(slot).catch(e => { this.fail(e); return 0; });
+    if (!this.cases.size) return charged;
     const params = await this.params();
     let sent = 0;
     for (const [k, w] of [...this.cases]) {
       if (slot < w.wakeAt) continue;
       sent += await this.step(k, w, slot, params).catch(e => { this.fail(e); return 0; });
+    }
+    return sent + charged;
+  }
+  /** R4-04: charge_release for every release whose reveal window closed without the reveal (simulated first: a reveal or another
+   *  cranker's charge makes it ReleaseState, and the entry is dropped) */
+  async stepReleases(slot) {
+    let sent = 0;
+    for (const [rk, r] of [...this.releases]) {
+      if (slot <= r.until || slot < r.next) continue;
+      const [caseKey, seat, clerk] = rk.split(':');
+      const id = `${rk}:charge_release`;
+      if (this.inflight.has(id)) continue;
+      this.inflight.add(id);
+      try {
+        const c = new PublicKey(caseKey), k = new PublicKey(clerk), code = Number(seat);
+        const ixn = this.fc.ix('charge_release', { seat: code }, { cranker: this.me, config: this.fc.config, case: c, review: code >= 16 ? this.fc.reviewPda(c) : null,
+          take: this.fc.pda('take', c, Buffer.from([code]), k), clerk: this.fc.clerkPda(k), review_fund: this.fc.pool(1) });
+        const sim = await this.simulate(ixn);
+        if (sim.err) {
+          if (/ReleaseState|AccountNotInitialized|ConstraintSeeds/.test(sim.why || '') || ++r.fails >= this.o.maxAttempts) { this.releases.delete(rk); this.saveReleases(); }
+          else r.next = slot + BigInt(Math.min(600, 15 * 2 ** r.fails));
+          continue;
+        }
+        if (!this.spend()) { this.stats.skipped_budget++; r.next = slot + 150n; continue; }
+        const sig = await this.fc.send([ixn], [this.o.signer], { cu: 100_000 });
+        this.stats.sent++; this.stats.by_action.charge_release = (this.stats.by_action.charge_release || 0) + 1; sent++;
+        this.releases.delete(rk); this.saveReleases();
+        this.history.push({ action: 'charge_release', seat: code, case: caseKey, sig, slot: Number(slot) }); if (this.history.length > 1000) this.history.shift();
+        this.log(`charge_release seat ${code} ${caseKey} clerk ${clerk} (${sig})`);
+      } catch (e) {
+        r.next = slot + BigInt(Math.min(600, 15 * 2 ** ++r.fails)); this.fail(e);
+      } finally { this.inflight.delete(id); }
     }
     return sent;
   }
@@ -205,7 +248,10 @@ export class Crank {
           continue;
         }
         if (!this.spend()) { this.stats.skipped_budget++; if (!this.budgetLogged) { this.budgetLogged = true; this.log(`the daily fee limit of ${this.o.maxLamportsPerDay} lamports is reached: no more cranks today`); } waiting = true; continue; }
-        const sig = await this.fc.send([ixn], [this.o.signer], { cu: a.action === 'assign' || a.action === 'assign_review' || a.action === 'tally_review' ? 600_000 : 400_000 });
+        // CU (program suite, R4-01/R4-03): an assign of 7 seats on a roll with 94% departed entries 97,085 (105,382 past SlotHashes);
+        // the most an assign can draw (9 attested seats, 576 tries all missing) 286,545, flat however late the crank is
+        const cu = a.action === 'assign' || a.action === 'assign_review' ? ASSIGN_CU : a.action === 'tally_review' ? 600_000 : 400_000;
+        const sig = await this.fc.send([ixn], [this.o.signer], { cu });
         this.stats.sent++; this.stats.by_action[a.action] = (this.stats.by_action[a.action] || 0) + 1; sent++;
         w.fails.delete(id);
         this.history.push({ action: a.action, seat: a.seat, case: k, sig, slot: Number(slot) }); if (this.history.length > 1000) this.history.shift();

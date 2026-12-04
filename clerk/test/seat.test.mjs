@@ -55,7 +55,7 @@ const KEY = 'sk-ant-test-' + crypto.randomBytes(20).toString('hex');
 function ctx(posts) {
   const vault = new KeyVault(); vault.put('anthropic', Buffer.from(KEY));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fof-seat-'));
-  return { journal: new Journal(dir), vault, ap, post: async x => { posts.push(x); return 'sig' + posts.length; }, dir };
+  return { journal: new Journal(dir), vault, ap, post: async x => { posts.push(x); return 'sig' + posts.length; }, reveal: async () => 'reveal-sig', dir };
 }
 const seat = url => ({ caseKey: 'Case1', seat: 0, template: t, prompt, salt, nOptions: 3, notary: url });
 
@@ -179,21 +179,45 @@ test('R3-04: refused before sealing → release; a lost answer (unknown outcome)
   await m.close(); await m2.close();
 });
 
-test('FF-39: release_seat waits until take + TAKE_GAP + EVIDENCE_GAP, holding the seat; a TooEarly refusal is retried', async () => {
+test('R4-04: release_seat at once (step 1), then reveal_release from the release slot + EVIDENCE_GAP; a TooEarly refusal is retried', async () => {
   const m = await mockNotary(['unreadable']); const c = ctx([]); c.retryMs = 5;
-  let chain = 1000n; const waits = []; const calls = [];
-  c.takeGap = 64; c.evidenceGap = 64;
+  let chain = 1000n; const waits = []; const steps = [];
+  c.evidenceGap = 64;
   c.take = async () => ({ sig: 'take', slot: 1000n });
   c.waitSlot = async s => { waits.push(s); if (chain < s) chain = s; };
+  c.slotNow = async () => chain;
+  c.release = async () => { steps.push(['release', chain]); return 'release-sig'; };
   let tooEarly = 1;
-  c.release = async () => { calls.push(chain); if (tooEarly-- > 0) throw Object.assign(new Error('TooEarly: release_seat'), { code: 'TooEarly' }); return 'release-sig'; };
+  c.reveal = async () => { steps.push(['reveal', chain]); if (tooEarly-- > 0) throw Object.assign(new Error('TooEarly: reveal_release'), { code: 'TooEarly' }); return 'reveal-sig'; };
   const r = await runSealedSeat(seat(m.url), c);
-  assert.equal(r.state, 'released');
-  assert.ok(waits.includes(1128n), `waited for slot 1128, saw ${waits}`);
-  assert.equal(calls.length, 2, 'one TooEarly refusal, then the release');
-  assert.ok(calls.every(s => s >= 1128n), 'no release before take + 128');
+  assert.equal(r.state, 'released'); assert.equal(r.reveal, 'reveal-sig');
+  assert.deepEqual(steps[0], ['release', 1000n], 'no wait before the release (FF-39 floor gone)');
+  assert.ok(waits.includes(1065n), `waited for slot 1065 before the reveal, saw ${waits}`);
+  assert.equal(steps.filter(x => x[0] === 'reveal').length, 2, 'one TooEarly refusal, then the reveal');
+  assert.ok(steps.filter(x => x[0] === 'reveal').every(x => x[1] >= 1065n), 'no reveal before the release slot + 65');
   const j = c.journal.read('Case1', 0);
-  assert.ok(j.findIndex(e => e.kind === 'release_wait') < j.findIndex(e => e.kind === 'released'));
+  assert.ok(j.findIndex(e => e.kind === 'released') < j.findIndex(e => e.kind === 'reveal_wait') && j.findIndex(e => e.kind === 'reveal_wait') < j.findIndex(e => e.kind === 'release_revealed'));
   assert.equal(m.seen.length, 1, 'still one model call');
+  assert.equal((await runSealedSeat(seat(m.url), c)).state, 'done', 'released and revealed: finished');
   await m.close();
+});
+
+test('R4-04: a crash between the release and the reveal: the next run only reveals (no call, no second release)', async () => {
+  const m = await mockNotary(['unreadable']); const c = ctx([]); c.retryMs = 5;
+  let releases = 0, reveals = 0;
+  c.release = async () => { releases++; return 'release-sig'; };
+  c.reveal = async () => { reveals++; if (reveals === 1) throw new Error('fetch failed'); return 'reveal-sig'; };
+  const r1 = await runSealedSeat(seat(m.url), c);
+  assert.equal(r1.state, 'released'); assert.equal(r1.revealed, false);
+  assert.equal(c.journal.next('Case1', 0).action, 'reveal');
+  const r2 = await runSealedSeat(seat(m.url), c);
+  assert.equal(r2.state, 'released'); assert.equal(r2.reveal, 'reveal-sig');
+  assert.equal(releases, 1); assert.equal(reveals, 2); assert.equal(m.seen.length, 1);
+  assert.equal(c.journal.next('Case1', 0).action, 'done');
+  // the window passed (WindowOver): recorded, never tried again
+  const m2 = await mockNotary(['unreadable']); const c2 = ctx([]); c2.retryMs = 5;
+  c2.release = async () => 'r'; c2.reveal = async () => { throw Object.assign(new Error('WindowOver'), { code: 'WindowOver' }); };
+  assert.equal((await runSealedSeat(seat(m2.url), c2)).revealed, false);
+  assert.equal(c2.journal.next('Case1', 0).action, 'done');
+  await m.close(); await m2.close();
 });

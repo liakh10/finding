@@ -22,11 +22,14 @@ export class Journal {
    *  - 'post'   : a readable sealed answer exists (its receipt id): post that one, never call again
    *  - 'lookup' : a call was sent and its outcome is unknown (crash or lost answer): only look its receipt up by id; no new call
    *  - 'call'   : nothing sealed yet that could count (no call, or only sealed upstream errors and refusals before sealing)
+   *  - 'reveal' : released (step 1) and the salt not revealed yet (R4-04 step 2 is due)
    *  - 'done' / 'gave_up'
    */
   next(caseKey, seat) {
     const es = this.read(caseKey, seat);
-    if (es.some(e => e.kind === 'posted' || e.kind === 'released')) return { action: 'done' };
+    if (es.some(e => e.kind === 'posted')) return { action: 'done' };
+    // R4-04: a release is two steps; the salt must be revealed in its window or the clerk is charged as a silent taker
+    if (es.some(e => e.kind === 'released')) return es.some(e => e.kind === 'release_revealed' || e.kind === 'reveal_missed') ? { action: 'done' } : { action: 'reveal' };
     if (es.some(e => e.kind === 'gave_up')) return { action: 'gave_up' };
     const readable = es.find(e => e.kind === 'answer' && e.readable);
     if (readable) return { action: 'post', entry: readable };

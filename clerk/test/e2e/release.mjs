@@ -53,7 +53,7 @@ try {
   const caseA = await ask(7);
   step('A asked (a model the lab gateway refuses)', { case: caseA.toBase58() });
   const takeA = fc.pda('take', caseA, Buffer.from([0]), kp.publicKey);
-  const tA = await until('the release', async () => { const x = await fc.decoded('Take', takeA).catch(() => null); return x?.released ? x : null; });
+  const tA = await until('the release', async () => { const x = await fc.decoded('Take', takeA).catch(() => null); return x?.released && x?.revealed ? x : null; }); // R4-04: release, then reveal EVIDENCE_GAP later
   const fA = await until('A tallied by the crank', async () => { const x = await court.finding(caseA); return x && x.status !== 0 ? x : null; }, 180_000);
   const kA = await fc.readClerk(kp.publicKey);
   step('A released by the clerk, tallied by the crank', { take_released: tA.released, salt_public: Buffer.from(tA.salt).some(x => x), calls_refused: journalCalls(caseA), option: fA.option === 255 ? 'none' : fA.option, bond_before: bondA, bond_after: kA.bond, misses: kA.misses });

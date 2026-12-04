@@ -88,9 +88,14 @@ export async function leave(cl, { provider }) {
   const keys = [...new Set([fc.rollPda(provider, 0), fc.rollPda(provider, page)].map(String))].map(rw);
   return fc.send([withRemaining(fc.ix('set_cap', { provider, on: false, reuse: NO_POS }, common(cl, PublicKey.default)), keys)], [cl.o.signer]);
 }
-/** release_seat(seat, secret) (R2-02/R3-04): the taker hands an open seat back with no receipt; the salt becomes public (SeatReleased,
- *  Take.salt) and this Take can never post. R3-01: if any sealed answer without an upstream error exists under the commit from before
- *  the release, anyone can prove it (prove_released) and the clerk is slashed, so the clerk releases only when it holds no such answer. */
-export async function releaseSeat(cl, { caseKey, seat, secret, review = null }) {
-  return cl.fc.send([cl.fc.ix('release_seat', { seat, secret }, { ...common(cl, caseKey, seat), review })], [cl.o.signer]);
+/** release_seat(seat) (R2-02/R3-04/R4-04, step 1): the taker hands an open seat back with no receipt; this Take can never post; the salt
+ *  stays secret until reveal_release. Every call under the commit started at or before the release is evidence once the salt is out
+ *  (prove_released, R3-01), so the clerk releases only when it holds no readable (or streamed) sealed answer. */
+export async function releaseSeat(cl, { caseKey, seat, review = null }) {
+  return cl.fc.send([cl.fc.ix('release_seat', { seat }, { ...common(cl, caseKey, seat), review })], [cl.o.signer]);
+}
+/** reveal_release(seat, secret) (R4-04, step 2): from released_slot + EVIDENCE_GAP to + RELEASE_REVEAL (600 slots); a release never
+ *  revealed is charged as a silent taker (charge_release, max(miss_bps of the bond, the seat fee)). */
+export async function revealRelease(cl, { caseKey, seat, secret }) {
+  return cl.fc.send([cl.fc.ix('reveal_release', { seat, secret }, common(cl, caseKey, seat))], [cl.o.signer]);
 }

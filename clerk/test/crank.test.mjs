@@ -193,6 +193,40 @@ test('the daemon: each due crank once, with the program\'s accounts; refusals ba
   await again.rpc.close();
 });
 
+test('R4-04: charge_release once a release\'s reveal window closed with no reveal; a reveal drops it; the list survives a restart', async () => {
+  const probe = new FindingChain({ conn: new web3.Connection('http://127.0.0.1:1'), idl });
+  const caseKey = newKey(), clerk = newKey(), honest = newKey();
+  const cfg = zero('Config'); Object.assign(cfg.params, params);
+  const store = new Map([[probe.config.toBase58(), account('Config', cfg)]]);
+  const { c, rpc, sent, dir } = await crankOn(store, {});
+  const rel = k => ({ case: caseKey.toBase58(), seat: 2, court: false, clerk: k.toBase58(), released_slot: 100n, reveal_from_slot: 164n, reveal_until_slot: 764n });
+  await c.onEvent({ name: 'SeatReleased', data: rel(clerk) });
+  await c.onEvent({ name: 'SeatReleased', data: rel(honest) });
+  await c.onEvent({ name: 'ReleaseRevealed', data: { ...rel(honest), salt: new Uint8Array(32) } });
+  assert.equal(c.releases.size, 1, 'a revealed release needs nothing');
+  await c.tick(764);
+  assert.equal(sent.length, 0, 'not while the reveal window is open');
+  // restart: a fresh crank on the same data directory still knows the pending release
+  const again = await crankOn(store, { dir });
+  assert.equal(again.c.releases.size, 1);
+  await again.c.tick(765);
+  assert.equal(again.sent.length, 1);
+  const ix = again.sent[0];
+  assert.equal(Buffer.from(ix.data.subarray(0, 8)).toString('hex'), Buffer.from(idl.instructions.find(i => i.name === 'charge_release').discriminator).toString('hex'));
+  assert.equal(ix.data[8], 2, 'the seat code');
+  const keys = keysOf(ix);
+  for (const k of [probe.pda('take', caseKey, Buffer.from([2]), clerk), probe.clerkPda(clerk), probe.pool(1), caseKey]) assert.ok(keys.includes(k.toBase58()), `charge_release passes ${k.toBase58()}`);
+  await again.c.tick(900);
+  assert.equal(again.sent.length, 1, 'charged once');
+  assert.equal(again.c.releases.size, 0);
+  // a charge refused as ReleaseState (revealed or charged meanwhile) drops the entry without sending
+  await again.c.onEvent({ name: 'SeatReleased', data: rel(newKey()) });
+  again.c.simulate = async () => ({ err: { InstructionError: [1, { Custom: 6060 }] }, why: 'ReleaseState' });
+  await again.c.tick(2000);
+  assert.equal(again.sent.length, 1); assert.equal(again.c.releases.size, 0);
+  await rpc.close(); await again.rpc.close();
+});
+
 test('the follower keeps its defaults when options are passed as undefined (the crank passes its own)', async () => {
   const { Follower } = await import('../lib/follow.mjs');
   const f = new Follower({ fc: { conn: {}, program: null }, cursorFile: path.join(os.tmpdir(), `fof-cur-${Date.now()}.json`), onEvent: async () => {}, txTries: undefined, txRetryMs: undefined, pollMs: undefined });

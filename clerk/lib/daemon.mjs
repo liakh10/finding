@@ -81,6 +81,16 @@ export class Clerk {
     try { this.sub = this.conn.onLogs(this.fc.program, l => { if (!l.err) this.onSignature(l.signature).catch(e => this.fail(e)); }, 'confirmed'); } catch (e) { this.log(`websocket logs unavailable (${e.message}); polling only`); }
     this.loop = this.pollLoop();
     this.ticker = this.tickLoop();
+    this.resumeReveals();
+  }
+  /** R4-04: after a restart, every release still waiting for its reveal (journal) is finished first */
+  resumeReveals() {
+    let files = [];
+    try { files = fs.readdirSync(this.journal.dir).filter(f => f.endsWith('.jsonl')); } catch { return; }
+    for (const f of files) {
+      const m = /^(.+)-(\d+)\.jsonl$/.exec(f);
+      if (m && this.journal.next(m[1], Number(m[2])).action === 'reveal') this.enqueue(m[1], Number(m[2]), 'sealed');
+    }
   }
   /** the operator's daily cap on seats (each seat is a model bill): a counter per UTC day in the data directory; false = cap reached */
   spendSeat() {
@@ -211,11 +221,13 @@ export class Clerk {
     const job = this.jobs.get(k);
     const { caseKey, seat } = job;
     const L = await this.loadSeat(caseKey, seat);
-    if (!this.o.vault.has(L.template.provider)) { job.state = 'no_key'; return; }
-    if (this.o.minSeatFee && BigInt(L.st.fee) < BigInt(this.o.minSeatFee)) { job.state = 'fee_below_minimum'; return; }
-    if (this.o.maxSeatsPerDay && !this.spendSeat()) { job.state = 'daily_cap'; this.log(`seat ${caseKey}/${seat}: the daily cap of ${this.o.maxSeatsPerDay} seats is reached`); return; }
+    // R4-04: a release whose salt is not revealed yet is finished whatever the seat's state now (else the clerk is charged)
+    const revealDue = job.kind !== 'attested' && this.journal.next(caseKey, seat).action === 'reveal';
+    if (!revealDue && !this.o.vault.has(L.template.provider)) { job.state = 'no_key'; return; }
+    if (!revealDue && this.o.minSeatFee && BigInt(L.st.fee) < BigInt(this.o.minSeatFee)) { job.state = 'fee_below_minimum'; return; }
+    if (!revealDue && this.o.maxSeatsPerDay && !this.spendSeat()) { job.state = 'daily_cap'; this.log(`seat ${caseKey}/${seat}: the daily cap of ${this.o.maxSeatsPerDay} seats is reached`); return; }
     const s = { caseKey, seat, template: L.template, prompt: L.prompt, nOptions: L.nOptions, notary: this.o.notary, tab: this.o.tab, clerk: this.me };
-    if (job.kind !== 'attested' && L.st.status === S_OPEN && L.mode !== MODE_ATTESTED) {
+    if (revealDue || (job.kind !== 'attested' && L.st.status === S_OPEN && L.mode !== MODE_ATTESTED)) {
       job.state = 'sealing';
       this.domain ??= Buffer.from((await this.fc.readConfig()).domain);
       const secret = seatSecret(this.o.signer.secretKey, caseKey, seat);
@@ -225,12 +237,14 @@ export class Clerk {
         take: saltHashBytes => tx.takeSeat(this, { caseKey, seat, saltHash: saltHashBytes, provider: L.st.provider, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
         takeGap: this.o.takeGap, postGap: this.o.postGap, evidenceGap: this.o.evidenceGap, retryMs: this.o.retryMs,
         waitNotaryClock: (base, slot) => waitNotaryClock(base, slot), waitSlot: slot => this.waitSlot(slot),
-        release: async () => tx.releaseSeat(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
+        release: async () => tx.releaseSeat(this, { caseKey, seat, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null }),
+        reveal: async () => tx.revealRelease(this, { caseKey, seat, secret }),
+        slotNow: async () => BigInt(await this.conn.getSlot('confirmed')),
         post: async x => tx.postSealed(this, { caseKey, seat, secret, review: seat >= 16 ? this.fc.reviewPda(caseKey) : null, payload: encodePayload({ receipt: x.receipt, proof: x.proof, response: x.response }), notaryKey: x.notaryKey, batchLog: x.batchLog, templateKey: L.templateKey, record: L.c.record }),
       });
       job.state = r.state; job.result = r;
       if (r.state === 'posted') { this.stats.posted++; this.log(`seat ${caseKey}/${seat}: posted ${r.letter} (${r.sig})`); }
-      else if (r.state === 'released') { this.stats.released = (this.stats.released || 0) + 1; this.log(`seat ${caseKey}/${seat}: released (${r.why})`); }
+      else if (r.state === 'released') { this.stats.released = (this.stats.released || 0) + 1; this.log(`seat ${caseKey}/${seat}: released (${r.why})${r.revealed === false ? '; the salt is NOT revealed' : ''}`); }
       else this.stats.gave_up++;
       return;
     }

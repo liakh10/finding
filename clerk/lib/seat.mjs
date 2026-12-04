@@ -26,6 +26,7 @@ export async function runSealedSeat(s, ctx) {
     if (next.action === 'done') return { state: 'done' };
     if (next.action === 'gave_up') return { state: 'gave_up' };
     if (next.action === 'post') return postEntry(s, ctx, next.entry);
+    if (next.action === 'reveal') return revealStep(s, ctx, 'resumed: the release is revealed');
     if (next.action === 'lookup') {
       const c = next.entry;
       // the answer of this call never reached the journal: only its receipt id (if the headers arrived) can tell what was sealed
@@ -115,6 +116,8 @@ async function postEntry(s, ctx, entry) {
  * release_seat (no receipt, R3-04) when it is safe, else the seat is left; never a second call. Safe = this clerk holds no sealed answer
  * the program can read under the seat's commit (upstream errors, unreadable 200s, refusals before sealing) and no call of unknown
  * outcome (it may have sealed a readable one): R3-01 slashes a release only with a readable (or streamed) sealed answer from before it.
+ * R4-04: two steps. release_seat frees the seat with the salt still secret; reveal_release opens it from released_slot +
+ * EVIDENCE_GAP (64) to + RELEASE_REVEAL (600); a release never revealed is charged as a silent taker (charge_release).
  */
 async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false }) {
   const { journal } = ctx;
@@ -129,24 +132,40 @@ async function releaseOrGiveUp(s, ctx, { why, refused = null, unreadable = false
   const done = refused ? { state: 'refused', status: refused } : { state: 'gave_up', why: unreadable ? 'unreadable' : 'upstream_errors' };
   if (!ctx.release || unknown || readable) { J({ kind: 'gave_up', why: `${why}${!ctx.release ? '' : ': not released (a sealed answer may exist under the commit, R3-01)'}` }); return done; }
   try {
-    // FF-39: release_seat is refused before take + TAKE_GAP + EVIDENCE_GAP (128 slots at launch): wait for it, still holding the seat
-    const taken = es.find(e => e.kind === 'taken');
-    if (taken?.slot && ctx.waitSlot) {
-      const at = BigInt(taken.slot) + BigInt(ctx.takeGap ?? 64) + BigInt(ctx.evidenceGap ?? 64);
-      J({ kind: 'release_wait', until_slot: String(at) });
-      await ctx.waitSlot(at);
-    }
-    let sig;
-    for (let i = 0; ; i++) {
-      try { sig = await ctx.release(); break; } catch (e) {
-        if (i < 3 && /TooEarly/.test(e.code || e.message) && ctx.waitSlot) { await new Promise(r => setTimeout(r, ctx.retryMs ?? 1500)); continue; }
-        throw e;
-      }
-    }
-    J({ kind: 'released', sig, why });
-    return { state: 'released', sig, why };
+    const sig = await ctx.release();
+    // a slot at or after the release's own (the reveal waits EVIDENCE_GAP from here)
+    const slot = ctx.slotNow ? await ctx.slotNow() : null;
+    J({ kind: 'released', sig, why, slot: slot === null ? null : String(slot) });
   } catch (e) {
     J({ kind: 'gave_up', why: `${why}; release_seat failed: ${scrub(e.message).slice(0, 160)}` });
     return done;
+  }
+  return revealStep(s, ctx, why);
+}
+
+/** R4-04 step 2: wait EVIDENCE_GAP after the release, then reveal_release (a TooEarly refusal is retried). */
+async function revealStep(s, ctx, why) {
+  const { journal } = ctx;
+  const J = e => journal.append(s.caseKey, s.seat, e);
+  const rel = journal.read(s.caseKey, s.seat).find(e => e.kind === 'released');
+  if (!ctx.reveal) return { state: 'released', sig: rel?.sig, why, revealed: false };
+  if (rel?.slot && ctx.waitSlot) {
+    const at = BigInt(rel.slot) + BigInt(ctx.evidenceGap ?? 64) + 1n;
+    J({ kind: 'reveal_wait', until_slot: String(at) });
+    await ctx.waitSlot(at);
+  }
+  for (let i = 0; ; i++) {
+    try {
+      const sig = await ctx.reveal();
+      J({ kind: 'release_revealed', sig });
+      return { state: 'released', sig: rel?.sig, reveal: sig, why };
+    } catch (e) {
+      const m = e.code || e.message || '';
+      if (i < 6 && /TooEarly/.test(m)) { await new Promise(r => setTimeout(r, ctx.retryMs ?? 1500)); continue; }
+      if (/ReleaseState/.test(m)) { J({ kind: 'release_revealed', sig: null, why: 'already revealed' }); return { state: 'released', sig: rel?.sig, why }; }
+      if (/WindowOver/.test(m)) { J({ kind: 'reveal_missed', why: scrub(e.message).slice(0, 160) }); return { state: 'released', sig: rel?.sig, why, revealed: false }; }
+      J({ kind: 'reveal_failed', why: scrub(e.message).slice(0, 160) });
+      return { state: 'released', sig: rel?.sig, why, revealed: false };
+    }
   }
 }
