@@ -38,7 +38,7 @@ free=$(df -k / | awk 'NR==2{print $4}')
 need=${FF_MIN_FREE_KB:-15000000}
 (( free >= need )) || { echo "under $((need / 1000000)) GB free on the disk: not starting"; exit 1; }
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
-args=(--reset --quiet --ledger $led/ledger$sfx --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet --gossip-port $gossip
+args=(--reset --quiet --ledger $led/ledger$sfx --limit-ledger-size ${FF_LEDGER_LIMIT:-20000000} --rpc-port $base --faucet-port $faucet --gossip-port $gossip
       --dynamic-port-range $dyn)
 [[ -n $FF_TICKS ]] && args+=(--ticks-per-slot $FF_TICKS)
 args+=(--upgradeable-program 3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym $vendor/apostille-quick.so $run/authority.json)
