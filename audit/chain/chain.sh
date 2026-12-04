@@ -12,7 +12,9 @@ sol=${repo:h}
 base=/Users/artem/Desktop/sol/scratchpad/finding-audit
 run=${FOF_AUDIT_RUN:-$base/run}
 lock=/Users/artem/Desktop/sol/scratchpad/finding-clerk/validator.lock
-rpc=32899; faucet=33900; gossip=32000
+# FOF_AUDIT_PORTS=29899,29901,29000,29100-29300 moves the chain to another block (world.mjs then reads FOF_AUDIT_RPC)
+ports=(${(s:,:)${FOF_AUDIT_PORTS:-32899,33900,32000,32100-32300}})
+rpc=$ports[1]; faucet=$ports[2]; gossip=$ports[3]; dyn=$ports[4]
 pidfile=$run/validator.pid
 mkdir -p $run ${lock:h}
 busy() { { lsof -nP -iTCP:$rpc -iTCP:$((rpc+1)) -iTCP:$faucet -sTCP:LISTEN || lsof -nP -iUDP:$gossip; } >/dev/null 2>&1; }
@@ -48,7 +50,7 @@ cp ${FOF_AUDIT_IDL:-$base/build/src/program/idl/finding.json} $run/finding.json
 apid=$(node -e "console.log(require('$run/apostille.json').address)")
 fid=$(node -e "console.log(require('$run/finding.json').address)")
 nohup solana-test-validator --reset --quiet --ledger $run/ledger --limit-ledger-size 5000000 --rpc-port $rpc --faucet-port $faucet \
-  --gossip-port $gossip --dynamic-port-range 32100-32300 --ticks-per-slot 16 \
+  --gossip-port $gossip --dynamic-port-range $dyn --ticks-per-slot 16 \
   --upgradeable-program $apid $run/apostille.so $run/authority.json --upgradeable-program $fid $run/finding.so $run/authority.json \
   > $run/validator.log 2>&1 &
 echo $! > $pidfile

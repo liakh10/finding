@@ -22,7 +22,7 @@ const { Connection, Keypair, PublicKey, SystemProgram, Ed25519Program, LAMPORTS_
 export { web3, fof };
 
 export const RUN = process.env.FOF_AUDIT_RUN || '/Users/artem/Desktop/sol/scratchpad/finding-audit/run';
-export const RPC = 'http://127.0.0.1:32899';
+export const RPC = process.env.FOF_AUDIT_RPC || 'http://127.0.0.1:32899';
 const SLOT_HASHES = new PublicKey('SysvarS1otHashes111111111111111111111111111');
 const INSTRUCTIONS = new PublicKey('Sysvar1nstructions1111111111111111111111111');
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
@@ -35,7 +35,8 @@ export function quickGaps() {
   const src = fs.readFileSync('/Users/artem/Desktop/sol/scratchpad/finding-audit/build/src/program/programs/finding/src/state.rs', 'utf8');
   const q = src.slice(src.lastIndexOf('#[cfg(feature = "quick")]'));
   const g = n => BigInt(q.match(new RegExp(`pub const ${n}: u64 = ([0-9_]+);`))[1].replace(/_/g, ''));
-  return { TAKE_GAP: g('TAKE_GAP'), POST_GAP: g('POST_GAP'), EVIDENCE_GAP: g('EVIDENCE_GAP') };
+  const o = n => { try { return g(n); } catch { return null; } };
+  return { TAKE_GAP: g('TAKE_GAP'), POST_GAP: g('POST_GAP'), EVIDENCE_GAP: g('EVIDENCE_GAP'), RELEASE_REVEAL: o('RELEASE_REVEAL') };
 }
 const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
@@ -375,8 +376,10 @@ export async function world() {
     const refundTo = seat >= 16 ? new PublicKey((await fc.readReview(C.review)).reviewer) : new PublicKey(c.payer);
     return W.try([fc.ix('prove_cherry_pick', { seat }, { prover: prover.publicKey, config: fc.config, case: C.key, review: C.review ?? null, finding: C.finding, template: C.lane.template, clerk: fc.clerkPda(clerkKey), payer: refundTo, review_fund: fc.pool(1), buffer: buf, ...apAccounts(sealed) })], [prover], { cu: 1_400_000 });
   };
-  /** release_seat(seat, secret): since 0110dd2 no receipt (R3-04); the salt is revealed and kept in the Take */
-  W.release = async (C, seat, clerk, secret) => W.try([fc.ix('release_seat', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey) })], [clerk]);
+  /** release_seat(seat): since 0110dd2 no receipt (R3-04); since R4-04 step 1 of 2: the seat is free, the salt still secret */
+  W.release = async (C, seat, clerk) => W.try([fc.ix('release_seat', { seat }, { key: clerk.publicKey, config: fc.config, case: C.key, review: C.review ?? null, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey) })], [clerk]);
+  /** reveal_release(seat, secret) (R4-04 step 2): from released_slot + EVIDENCE_GAP; the salt is then kept in the Take */
+  W.reveal = async (C, seat, clerk, secret) => W.try([fc.ix('reveal_release', { seat, secret }, { key: clerk.publicKey, config: fc.config, case: C.key, take: fc.pda('take', C.key, Buffer.from([seat]), clerk.publicKey) })], [clerk]);
   /** prove_released: a sealed answer under a released Take's salt (prover's buffer) */
   W.proveReleased = async (C, seat, prover, clerkKey, sealed, response) => {
     const buf = await buffer(C, seat, prover, sealed, response);

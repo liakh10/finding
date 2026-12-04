@@ -465,8 +465,13 @@ test('FF-37: a streamed draw the clerk cut after reading the letter makes its re
   // a streamed call cut by the client after `{"finding":"B"`: sealed incomplete (bit0 streamed + bit5)
   const cut = await sealAs(C, tk.salt, 'B', after, { flags: 1 | (1 << 5) });
   await W.waitSlot(after + 3n);
-  const rel = await W.release(C, 0, H, secret);
+  const rel = await W.release(C, 0, H);
   assert.ok(rel.ok, rel.code);
+  // R4-04: the salt is revealed in step 2, EVIDENCE_GAP after the release
+  const r0 = BigInt((await fc.decoded('Take', fc.pda('take', C.key, Buffer.from([0]), H.publicKey))).released_slot);
+  await W.waitSlot(r0 + QUICK.EVIDENCE_GAP);
+  const rv = await W.reveal(C, 0, H, secret);
+  assert.ok(rv.ok, rv.code);
   const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
   const pr = await W.proveReleased(C, 0, prover, H.publicKey, cut.sealed, cut.response);
   const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
@@ -499,7 +504,7 @@ test('FF-38: one clerk key adds at most one entry to a provider\'s roll (on/off 
   assert.ok(grew <= 1, `one key added ${grew} entries in 4 on/off cycles: ${Math.ceil(262144 / grew)} cycles fill a provider's whole roll (RollFull for every honest clerk), and the tombstones dilute every draw`);
 });
 
-test('FF-39: after a release reveals the salt, nobody can mint evidence that slashes the clerk (release needs the same gap as a post)', async () => {
+test('FF-39 / R4-04: once the salt of a release is revealed, nobody can mint evidence that slashes the clerk; and a fast answer dropped by a release inside EVIDENCE_GAP is provable', async () => {
   const L = laneKeys.ff07;
   const griefer = await W.newKey(3);
   const C = await W.ask({ provider: L.p });
@@ -507,17 +512,38 @@ test('FF-39: after a release reveals the salt, nobody can mint evidence that sla
   const secret = crypto.randomBytes(32);
   const tk = await W.take(C, 0, H, secret);
   await W.waitSlot(tk.slot + QUICK.TAKE_GAP + 4n);
-  // the clerk's call failed (no sealed answer it could use); it releases honestly
-  const rel = await W.release(C, 0, H, secret);
+  // the clerk's call failed (no sealed answer it could use); it releases honestly (step 1: the salt stays secret)
+  const rel = await W.release(C, 0, H);
   assert.ok(rel.ok, rel.code);
+  const releasedAt = BigInt((await fc.decoded('Take', fc.pda('take', C.key, Buffer.from([0]), H.publicKey))).released_slot);
+  const early = await W.reveal(C, 0, H, secret);
+  assert.ok(!early.ok || (await W.slot()) >= releasedAt + QUICK.EVIDENCE_GAP, 'reveal_release accepted before released_slot + EVIDENCE_GAP');
+  if (!early.ok) { await W.waitSlot(releasedAt + QUICK.EVIDENCE_GAP); const rv = await W.reveal(C, 0, H, secret); assert.ok(rv.ok, rv.code); }
   const take = await fc.decoded('Take', fc.pda('take', C.key, Buffer.from([0]), H.publicKey));
-  const releasedAt = BigInt(take.released_slot);
-  // the salt is public from here: a griefer calls a Grade A notary under it right away; the notary's after_slot is its lowest RPC
-  // reading, up to ~20 s (50 slots) stale, so it can sit below the release slot (here 1 slot: the smallest staleness that works)
+  // the salt is public from the reveal: a griefer calls a Grade A notary under it right away; the notary's after_slot is its lowest
+  // RPC reading, stale by less than EVIDENCE_GAP (launch: 64 slots against ~50), so the stamp can sit at most GAP - 1 below the reveal
   const salt = Buffer.from(take.salt);
-  const g = await sealAs(C, salt, 'B', releasedAt - 1n);
+  const revealedAt = BigInt(await W.slot());
+  const g = await sealAs(C, salt, 'B', revealedAt - (QUICK.EVIDENCE_GAP - 1n));
   const bond0 = BigInt((await fc.readClerk(H.publicKey)).bond);
   const pr = await W.proveReleased(C, 0, griefer, H.publicKey, g.sealed, g.response);
   const lost = bond0 - BigInt((await fc.readClerk(H.publicKey)).bond);
-  assert.ok(!pr.ok && lost === 0n, `a receipt sealed after the release (stamped 1 slot early) slashed the honest clerk ${lost} lamports and banned it`);
+  assert.ok(!pr.ok && lost === 0n, `a receipt sealed after the reveal (stamped EVIDENCE_GAP - 1 early) slashed the honest clerk ${lost} lamports and banned it`);
+  // R4-04: a clerk with a fast readable answer it dislikes releases at once (inside EVIDENCE_GAP of the call): still provable
+  const C2 = await W.ask({ provider: L.p });
+  const X = await designee(C2, 0, L.ks);
+  const secret2 = crypto.randomBytes(32);
+  const tk2 = await W.take(C2, 0, X, secret2);
+  const after = tk2.slot + QUICK.TAKE_GAP + 1n;
+  await W.waitSlot(after);
+  const fast = await sealAs(C2, tk2.salt, 'B', after);
+  const rel2 = await W.release(C2, 0, X);
+  assert.ok(rel2.ok, rel2.code);
+  const r2 = BigInt((await fc.decoded('Take', fc.pda('take', C2.key, Buffer.from([0]), X.publicKey))).released_slot);
+  await W.waitSlot(r2 + QUICK.EVIDENCE_GAP);
+  assert.ok((await W.reveal(C2, 0, X, secret2)).ok);
+  const xb0 = BigInt((await fc.readClerk(X.publicKey)).bond);
+  const pr2 = await W.proveReleased(C2, 0, griefer, X.publicKey, fast.sealed, fast.response);
+  const xlost = xb0 - BigInt((await fc.readClerk(X.publicKey)).bond);
+  assert.ok(pr2.ok && xlost > 0n, `a readable answer whose call started ${r2 - after} slot(s) before the release was not provable (${pr2.code})`);
 });
