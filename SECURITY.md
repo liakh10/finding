@@ -23,7 +23,8 @@ and it does not make the model right. Attested seats are bonded clerk answers wi
 
 ## For clerks
 - Never stream a seat call; after any sealed status-200 answer under a seat's commit, readable or not, never call again for that seat.
-- A seat you cannot answer is released with `release_seat`; a counting answer you dropped before the release is provable against you.
+- A seat you cannot answer is released with `release_seat` (not before take + TAKE_GAP + EVIDENCE_GAP); a counting answer you dropped
+  before the release is provable against you, while receipts made after it (or within EVIDENCE_GAP of it) never are.
 
 ## Reporting
 Open a private security advisory on the repository, or write to the project's X account by DM. Do not test against mainnet cases that

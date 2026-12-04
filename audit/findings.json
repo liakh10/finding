@@ -1,7 +1,7 @@
 {
  "format": "finding-audit-findings-1",
  "updated": "2026-12-03",
- "round": 10,
+ "round": 11,
  "basis": "round 0 against SPEC/CONTRACT drafts; re-check 1 against program vectors v2 (de4cc86: program/lib/bytes.mjs, test/vectors.json) and state.rs constants; program instructions not yet runnable",
  "run": "cd finding/audit && npm test (r0-design: design + encoder proofs; r1-chain: todo until the program lands)",
  "severity": "Critical: others' funds lost or a false finding at will; High: honest parties lose money or a finding is bent under realistic conditions",
@@ -9,11 +9,10 @@
   "total": 39,
   "open_by_severity": {
    "Medium": 1,
-   "Low": 2,
-   "High": 1
+   "Low": 2
   },
-  "runs": "chain proofs on 0110dd2 (quick build of 71fbc79, sha 5904b42b): 26 tests, 25 green in both runs; red: FF-39 (new, open). Offline r0: 18 pass, 2 expected fails (FF-10, FF-25).",
-  "note": "A second independent audit (audit2/) runs beside this one; its findings are tracked there."
+  "runs": "chain proofs on e846014 (quick build sha d513dcb0): 26/26 green in both runs. Offline r0: 18 pass, 2 expected fails (FF-10, FF-25 open).",
+  "note": "0 Critical / 0 High open. A second independent audit (audit2/) runs beside this one; its findings are tracked there."
  },
  "findings": [
   {
@@ -439,7 +438,7 @@
    "severity": "High",
    "title": "prove_released has no evidence gap: after an honest release reveals the salt, a receipt minted right after it, stamped within the notary's slot staleness, slashes the clerk (cheat_bps) and bans it",
    "owner": "program",
-   "status": "open",
+   "status": "fixed in Rust (e846014: after_slot + EVIDENCE_GAP < released_slot; release_seat only from take + TAKE_GAP + EVIDENCE_GAP); chain proof green x2 on e846014",
    "where": "prove_released (b00a02c): require vr.after_slot < take.released_slot; the salt is public from release_seat (SeatReleased + Take.salt)",
    "issue": "FF-23's rule for posts (evidence must start EVIDENCE_GAP before the reveal) was not carried over to releases. A clerk whose call failed releases honestly; the salt is public at once; a griefer calls a Grade A notary under it, and the notary's after_slot (its lowest RPC reading, up to ~20 s / 50 slots old) lands below released_slot. A readable answer under the salt then proves a 'dropped answer': the honest clerk loses cheat_bps (50%) of its bond, half to the griefer, and can never answer again. Cost: one model call.",
    "proof": "audit/chain/proofs.test.mjs FF-39 (stamped 1 slot before the release: the clerk lost 50,000,000 lamports; red in both runs on 0110dd2).",
