@@ -440,7 +440,7 @@ await guard('R4-03', async () => {
   await waitUntil(t + 1);
   const n = await boundAt(t);
   const pts = [];
-  for (const e of [1, 100, 200, 300, 400]) {
+  for (const e of [1, 100, 200]) {
     await waitUntil(t + e);
     const r = await simulateCU(other, [await assignIx(ck, Array(7).fill(n))]);
     pts.push({ e: (await slot()) - t, cu: r.cu, err: r.err ? (r.why || JSON.stringify(r.err)) : null });
@@ -550,6 +550,136 @@ await guard('R2-03', async () => {
   await tally(ck);
   const k1 = await clerkOf(x);
   fixed('R2-03', tk.ok && !noAcc.ok && big(k0.bond) > big(k1.bond), 'a silent taker pays at tally', `charged ${big(k0.bond) - big(k1.bond)}`);
+});
+
+/* ================= round 5 (program 51f4505): exited keys leave departed entries for ever ================= */
+// a second provider (2) with its own template and benches, so the dilution here does not touch provider 1's sections
+const rollOfP = async provider => {
+  const p0 = (await conn.getAccountInfo(K.roll(provider, 0), 'confirmed')).data, total = p0.readUInt32LE(16), P = ROLL_PAGE;
+  const keys = [], created = [], joined = [], left = [];
+  for (let pg = 0; pg * P < total; pg++) {
+    const d = pg === 0 ? p0 : (await conn.getAccountInfo(K.roll(provider, pg), 'confirmed')).data;
+    for (let j = 0; j < P && pg * P + j < total; j++) {
+      keys.push(new PublicKey(d.subarray(32 + 32 * j, 64 + 32 * j)).toBase58());
+      created.push(d.readUInt32LE(32 + 32 * P + 4 * j)); joined.push(d.readUInt32LE(32 + 36 * P + 4 * j)); left.push(d.readUInt32LE(32 + 40 * P + 4 * j));
+    }
+  }
+  return { total, keys, created, joined, left, live: keys.filter((k, i) => left[i] === 0), pages: Math.ceil(total / P) };
+};
+const pagesOf = (provider, n) => [...Array(n).keys()].map(i => ({ pubkey: K.roll(provider, i), isWritable: false, isSigner: false }));
+const capBit = async (k, provider) => { const c = await clerkOf(k); return c ? ((c.caps >> provider) & 1) === 1 : false; };
+const setCapP = async (k, provider, on, pages) => { try { await capRetry(async () => send(k, [await m.setCap(provider, on, NO_POS).accountsPartial({ key: k.publicKey, config: K.config, clerk: K.clerk(k.publicKey) }).remainingAccounts(pages.map(p => ({ ...p, isWritable: true }))).instruction()], on ? 'cap on' : 'cap off')); } catch (e) { if ((await capBit(k, provider)) !== on) throw e; } }; // a resent transaction that had landed
+const par = async (xs, f, width = 24) => { for (let i = 0; i < xs.length; i += width) await Promise.all(xs.slice(i, i + width).map(f)); };
+let P2 = null; // {t1Key, bench1, bench7, live}
+async function providerTwo() {
+  if (P2) return P2;
+  if (await conn.getAccountInfo(K.roll(2, 0))) { P2 = { live: honest[0] }; return P2; } // made by an earlier section of this run
+  const T1 = { ...V.templates[1], prefix: Buffer.from(V.templates[1].prefix), suffix: Buffer.from(V.templates[1].suffix), locator: Buffer.from(V.templates[1].locator), stop_ok: Buffer.from(V.templates[1].stop_ok), close: Buffer.from(V.templates[1].close) };
+  const h1 = F.templateHash(T1), t1Key = K.template(h1), body = Buffer.concat([T1.prefix, T1.suffix]);
+  await send(admin, [await m.proposeTemplate([...h1], T1.provider_id, T1.endpoint_id, Buffer.from(T1.model), T1.max_tokens, T1.prefix.length, body.length, T1.locator, T1.stop_ok, T1.close).accountsPartial({ admin: admin.publicKey, config: K.config, template: t1Key }).instruction()], 'propose t1');
+  for (let o = 0; o < body.length; o += 800) await send(admin, [await m.writeTemplate(o, body.subarray(o, o + 800)).accountsPartial({ admin: admin.publicKey, config: K.config, template: t1Key }).instruction()], 'write t1');
+  await send(admin, [await m.publishTemplate().accountsPartial({ admin: admin.publicKey, config: K.config, template: t1Key }).instruction()], 'publish t1');
+  await waitSlots(4);
+  await send(other, [await m.activateTemplate().accountsPartial({ template: t1Key }).instruction()], 'activate t1');
+  const t1 = n => Array(n).fill({ pubkey: t1Key, isWritable: false, isSigner: false });
+  for (const [id, n] of [[8, 1], [10, 7]]) await send(admin, [await m.proposeBench(id, Buffer.from(id === 8 ? 'Two One' : 'Two Seven'), Array(n).fill(1), Array(n).fill(new BN(FEE)), 0, 0, 1, false, 0xffff).accountsPartial({ admin: admin.publicKey, config: K.config, bench: K.bench(id) }).remainingAccounts(t1(n)).instruction()], 'bench ' + id);
+  await waitSlots(4);
+  for (const [id, n] of [[8, 1], [10, 7]]) await send(other, [await m.activateBench().accountsPartial({ bench: K.bench(id) }).remainingAccounts(t1(n)).instruction()], 'act bench ' + id);
+  await send(other, [await m.openRoll(2, 0).accountsPartial({ payer: other.publicKey, config: K.config, roll: K.roll(2, 0), previous: null }).instruction()], 'roll 2');
+  const live = honest[0];
+  await setCapP(live, 2, true, pagesOf(2, 1));
+  P2 = { t1Key, live };
+  return P2;
+}
+async function assignP(caseKey, provider, pages) {
+  const c = await fof.fetch('case', caseKey), t = Number(c.askSlot) + 2;
+  const n = (await rollOfP(provider)).created.filter(x => x < t).length;
+  for (let i = 0; ; i++) {
+    const r = await attempt(send(other, [await m.assign(c.seats.map(() => n)).accountsPartial({ cranker: other.publicKey, config: K.config, case: caseKey, review: null, slotHashes: K.slotHashes }).remainingAccounts(pages).instruction()], 'assign'));
+    if (r.ok || i > 40 || !r.err.includes('BadSlotHashes')) return r;
+    await sleep(300);
+  }
+}
+
+section('R5-01: departed entries of exited keys, recycled bonds');
+await guard('R5-01', async () => {
+  await providerTwo();
+  const ENTRIES = Number(process.env.A2_R5_ENTRIES || 300), BATCH = 30;
+  const owner0 = await lam(attackerOwner);
+  let maxOut = 0n, opened = 1, exitedAll = true, returned = 0n, exitErr = null;
+  for (let b = 0; b < ENTRIES; b += BATCH) {
+    const keys = [...Array(Math.min(BATCH, ENTRIES - b))].map(() => Keypair.generate());
+    // bonds outstanding at any time: one batch; at exit they go back to the attacker's owner (exit_slots later at launch: 9,000)
+    await par(keys, k => airdrop(k.publicKey, 0.12)); // each key's bond (0.1 SOL), its Clerk rent and fees
+    await par(keys, k => register(k, attackerOwner, SOL / 10));
+    maxOut = big(keys.length) * BigInt(SOL / 10) > maxOut ? big(keys.length) * BigInt(SOL / 10) : maxOut;
+    for (const k of keys) {
+      // a page is opened once the previous one is full (anyone may open it; its rent is the only cost that does not come back)
+      if ((await rollOfP(2)).total === opened * ROLL_PAGE) { await send(other, [await m.openRoll(2, opened).accountsPartial({ payer: other.publicKey, config: K.config, roll: K.roll(2, opened), previous: K.roll(2, opened - 1) }).instruction()], 'open page'); opened++; }
+      await setCapP(k, 2, true, pagesOf(2, opened)); // appended in order
+    }
+    await par(keys, k => setCapP(k, 2, false, pagesOf(2, opened)));
+    await par(keys, async k => send(k, [await m.requestExit().accountsPartial({ key: k.publicKey, config: K.config, clerk: K.clerk(k.publicKey) }).instruction()], 'request exit'));
+    await waitSlots(5);
+    await par(keys, async k => attempt(send(other, [await m.exitClerk().accountsPartial({ config: K.config, clerk: K.clerk(k.publicKey), owner: attackerOwner }).instruction()], 'exit')).then(x => { if (!x.ok) { exitedAll = false; exitErr ??= code_(x) + ' ' + x.err.slice(0, 200); } }));
+    returned = (await lam(attackerOwner)) - owner0; // the bonds and rents back with the attacker's owner so far
+  }
+  const back = returned;
+  const roll = await rollOfP(2);
+  const gone = await Promise.all(roll.keys.slice(1, 6).map(k => conn.getAccountInfo(K.clerk(new PublicKey(k)))));
+  // eight one-seat cases on provider 2
+  const pages = pagesOf(2, roll.pages);
+  const drawn = [];
+  for (let i = 0; i < 8; i++) { const ck = await newCase(asker, 8, { answer: 60, assign: false }); await waitSlots(3); const a = await assignP(ck, 2, pages); drawn.push(a.ok ? await designated(ck, 0) : 'ERR ' + code_(a)); }
+  const nobody = drawn.filter(d => d === ZERO).length;
+  const p = 1 - roll.live.length / roll.total;
+  proved('R5-01', exitedAll && back >= big(ENTRIES) * BigInt(SOL / 10) && gone.every(g => !g) && nobody >= 5,
+    'one entry per key, but a key that leaves and exits keeps its entry for ever and gets its bond back: the attacker recycles the same bonds batch after batch (exit_slots each) and piles up departed entries; draws then miss all 32 tries and designate nobody',
+    `${ENTRIES} entries from exited keys (bonds outstanding at most ${Number(maxOut) / SOL} SOL at a time, ${Number(back) / SOL} SOL returned to the owner${exitErr ? '; exit refused: ' + exitErr : ''}), 1 live clerk: roll ${roll.total} entries on ${roll.pages} pages, ${(100 * p).toFixed(1)}% departed; 8 one-seat cases: ${nobody} got nobody (expected p^32 = ${(100 * p ** 32).toFixed(0)}%)`);
+});
+
+section('R5-04: a draw needs every roll page its tries land on');
+await guard('R5-04', async () => {
+  await providerTwo();
+  const roll = await rollOfP(2);
+  if (roll.pages < 2) { mark('SKIPPED', 'R5-04', true, 'roll 2 has one page (run R5-01 with A2_R5_ENTRIES > 220)'); return; }
+  const ck = await newCase(asker, 10, { answer: 2000, assign: false });
+  const c = await fof.fetch('case', ck), t = Number(c.askSlot) + 2;
+  await waitUntil(t + 1);
+  const n = roll.created.filter(x => x < t).length, h = await hashAt(t);
+  const paths = [...Array(7).keys()].map(i => pickPath(roll, h, ck, i, 0, t, n));
+  const tries = paths.reduce((a, x) => a + x.tries, 0), touches1 = paths.some(x => x.path.some(i => i >= ROLL_PAGE));
+  const all = await simulateCU(other, [await m.assign(Array(7).fill(n)).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, slotHashes: K.slotHashes }).remainingAccounts(pagesOf(2, roll.pages)).instruction()]);
+  const first = await simulateCU(other, [await m.assign(Array(7).fill(n)).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, slotHashes: K.slotHashes }).remainingAccounts(pagesOf(2, 1)).instruction()]);
+  proved('R5-04', !all.err && touches1 && !!first.err,
+    'assign must be passed every roll page its tries land on (a missing one: MissingRoll); the shipped crank passes at most 12 pages (clerk/lib/crank.mjs rollPages), so once a provider\'s roll passes 12 × 220 entries — reachable with recycled bonds (R5-01) — its draws fail',
+    `7-seat case on a ${roll.pages}-page roll: ${tries} tries (worst 224), ${all.cu} CU with every page${all.err ? ' (' + (all.why || JSON.stringify(all.err)) + ')' : ''}; with page 0 only: ${first.why || JSON.stringify(first.err)}`);
+  const worstNote = tries >= 200 ? 'near worst case' : `${tries} tries`;
+  log(`    worst-case check: ${worstNote}, ${all.cu} CU (the fixer's claimed worst assign: 286,545 CU)`);
+});
+
+section('R5-02: a release never revealed costs a miss, not a cheat');
+await guard('R5-02', async () => {
+  await setD(40);
+  const ck = await newCase(asker, 1, { answer: 600 });
+  const x = await liveDesignee(ck, 0);
+  const k0 = await clerkOf(x);
+  const sx = await seal(ck, 0, x, ['B']); // a readable answer it dislikes
+  const rl = await release(ck, sx);
+  const tk = await fof.fetch('take', K.take(ck, 0, x.publicKey));
+  await waitUntil(Number(tk.releasedSlot) + 2 + 16 + 1); // past EVIDENCE_GAP + RELEASE_REVEAL (quick)
+  const late = await attempt(send(x, [await m.revealRelease(0, [...sx.secret]).accountsPartial({ key: x.publicKey, config: K.config, case: ck, take: K.take(ck, 0, x.publicKey) }).instruction()], 'late reveal'));
+  const ch = await attempt(send(other, [await m.chargeRelease(0).accountsPartial({ cranker: other.publicKey, config: K.config, case: ck, review: null, take: K.take(ck, 0, x.publicKey), clerk: K.clerk(x.publicKey), reviewFund: K.reviewFund }).instruction()], 'charge release'));
+  const hunter = await fresh(5);
+  const pr = await proveReleased(ck, 0, hunter, x, sx.items[0], true);
+  const k1 = await clerkOf(x);
+  const paid = big(k0.bond) - big(k1.bond), cheat = big(k0.bond) / 2n;
+  const s = (await fof.fetch('case', ck)).seats[0];
+  await waitUntil(Number(s.drawnSlot) + 41);
+  const rd = await redesignate(ck, 0);
+  mark('OPEN', 'R5-02', rl.ok && !late.ok && ch.ok && !pr.ok && paid < cheat && k1.cheats === 0 && rd.ok,
+    'a clerk that drops a readable answer and never reveals pays charge_release = max(miss_bps of bond, seat fee) and the seat moves to the next phase; revealing would expose it to cheat_bps (50%) only if a prover holds the bytes, so the no-reveal path caps a deliberate drop at the miss price (the A2-02 residual, now priced like a silent taker)',
+    `release: ${code_(rl)}; reveal after the window: ${code_(late)}; charge_release: ${code_(ch)}, paid ${paid} (cheat_bps would be ${cheat}); prove (with the bytes): ${code_(pr)}; next phase: ${code_(rd)}`);
 });
 
 /* ================= A2-17 / A2-10 ================= */

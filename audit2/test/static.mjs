@@ -1,4 +1,4 @@
-// audit2 static checks, round 4 (program b00a02c; R4-0x turned into fix checks on the round-4 fixes, for the auditor to re-check): the status of the round-1 findings that need no chain, and the
+// audit2 static checks, round 5 (program 51f4505; R4-0x fix checks re-checked by the auditor): the status of the round-1 findings that need no chain, and the
 // arithmetic behind the round-2 timing findings. node audit2/test/static.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,6 +72,15 @@ fixed('R4-03', /while lo < hi/.test(ex) && !/for i in 0\.\.n \{\s*if slot_at\(i\
   'seed_from finds the target by binary search, and assign searches once (every seat draws from the seed)');
 fixed('R4-04', !/secret/.test(relS.split('{')[0]) && !/salt\(/.test(relS) && /floors::EVIDENCE_GAP, E::TooEarly/.test(revS) && /vr\.after_slot <= take\.released_slot/.test(prR) && /take\.revealed/.test(prR) && /floors::RELEASE_REVEAL, E::TooEarly/.test(chS),
   'release_seat keeps the salt secret; reveal_release opens it from released_slot + ' + num('EVIDENCE_GAP') + '; prove_released counts every call started at or before the release; a release never revealed is charged (charge_release)');
+/* round 5 (program 51f4505) */
+const crankSrc = read('clerk/lib/crank.mjs');
+proved('R5-04', /Math\.min\(r\.pages, 12\)/.test(crankSrc) && /fn page\(&self, i: u32\)[\s\S]{0,200}MissingRoll/.test(ex),
+  'a draw reads the page of every entry it tries (MissingRoll when that page is not passed); the shipped crank passes at most 12 pages, so a provider roll beyond 12 × ' + 220 + ' entries cannot be drawn by it; departed entries of exited keys never go away (R5-01)');
+const gw = 20, ms = [400, 350, 312, 280];
+proved('R5-03', /vr\.after_slot <= take\.released_slot/.test(prR) && num('EVIDENCE_GAP') === 64,
+  'the margin of prove_released rests on the gateway refusing clock readings older than ' + gw + ' s: that is ' + ms.map(x => Math.round(gw * 1000 / x) + ' slots at ' + x + ' ms').join(', ') + ' against EVIDENCE_GAP 64: the margin is gone when slots run faster than ~312 ms; the gap should be bounded in slots by the notary, not in seconds');
+open('R5-02', /mul_bps\(k\.bond, p\.miss_bps as u64\)\.max\(fee\)\.min\(k\.bond\)/.test(chS),
+  'a release never revealed is charged max(miss_bps of the bond, the seat fee) (10%; 0.01 SOL at the 0.1 SOL floor), against cheat_bps (50%) if revealed and proven with bytes: a deliberate drop costs the miss price');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */

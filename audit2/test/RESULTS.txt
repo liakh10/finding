@@ -1,33 +1,23 @@
-audit2 round 4 (final) results, 2026-12-04: program e846014 (quick build sha256 1e8876e8e424a343c910b204b3d67c271c4bf236a054ef138188e1712a8f5da4)
-on chain twice (zsh audit2/test/run.sh, own validator on 29899, released between the runs): the two final runs gave the same lines; run 2 below, run 1 numbers in the report.
-R4-01: the 'CU per try' figure of run 2 is a division artefact (its 7-seat draw needed fewer tries than the 1-seat one); the report fits per-try and per-seat cost over both runs.
+audit2 round 5 results, 2026-12-04: program 51f4505 (quick build sha256 0f1a710675d68708937b32426971f593701504f6cbc81a1fe551365e84eee06d); fixer's audit2 edits 0ceda00/7289e1c reviewed
+short runs only (disk): A2_ONLY sections, each twice on chain (own validator on 29899, ledger deleted after every run).
+
+R3-01 / R4-04 / R4-03 / R5-02 (runs 1 and 2):
+  NARROWED R3-01: release_seat now reveals the salt and prove_released slashes a readable sealed answer from before the release, but only with its response bytes: the receipt a hunter finds in Apostille's public log (no plaintext unless the notary publishes it) proves nothing, so a clerk that keeps its bytes drops a readable draw for free  [release (no receipt): accepted; salt public: true; prove with the receipt only: NotACherryPick, bond 1000000000→1000000000; prove with the bytes: accepted, bond →500000000, cheats 1]
+  FIXED R4-04: release_seat keeps the salt secret and reveal_release opens it EVIDENCE_GAP later, so prove_released counts every call started at or before the release: a fast answer dropped by a release inside EVIDENCE_GAP is provable with its bytes  [call started at 360, released at 362 (gap 2); salt secret after step 1: true; prove before the reveal: NotACherryPick; reveal: accepted; prove with the bytes: accepted; bond 1000000000→500000000, cheats 1]
+  FIXED R4-03: assign searches SlotHashes once (binary search) and every seat draws from that seed: the cost of a 7-seat assign no longer grows with the slots the crank is late  [7-seat assign, same roll: +1:75804 +100:75877 +200:75877; ≈0 CU per slot late → ≈75991 CU at +510 (crank limit 600,000; 1.4M max), plus the draw tries (R4-01)]
+  OPEN R5-02: a clerk that drops a readable answer and never reveals pays charge_release = max(miss_bps of bond, seat fee) and the seat moves to the next phase; revealing would expose it to cheat_bps (50%) only if a prover holds the bytes, so the no-reveal path caps a deliberate drop at the miss price (the A2-02 residual, now priced like a silent taker)  [release: accepted; reveal after the window: WindowOver; charge_release: accepted, paid 100000000 (cheat_bps would be 500000000); prove (with the bytes): NotACherryPick; next phase: accepted]
 
   NARROWED R3-01: release_seat now reveals the salt and prove_released slashes a readable sealed answer from before the release, but only with its response bytes: the receipt a hunter finds in Apostille's public log (no plaintext unless the notary publishes it) proves nothing, so a clerk that keeps its bytes drops a readable draw for free  [release (no receipt): accepted; salt public: true; prove with the receipt only: NotACherryPick, bond 1000000000→1000000000; prove with the bytes: accepted, bond →500000000, cheats 1]
-  PROVED R4-04: prove_released now needs the call to have started EVIDENCE_GAP before the release (FF-39): a clerk that calls late in its take, reads a fast answer it dislikes and releases within EVIDENCE_GAP (64 slots, ~25 s at launch) drops it unprovably, even against a prover holding the bytes  [call started at 169, released at 171 (gap 2 ≤ EVIDENCE_GAP 2 in the quick build); prove with the bytes: NotACherryPick; bond 1000000000→1000000000, cheats 0]
-  FIXED R3-04: release_seat needs no receipt: the taker whose call was never sealed hands the seat back and is not charged  [release: accepted; redesignate: accepted; bond 1000000000→1000000000]
-  FIXED R3-02: one entry per key for life: 16 keys × 3 on/off add at most 16 entries; a draw retries past departed entries (up to 32 tries), so new cases get a live clerk  [roll 5→21 entries (16 departed, 5 live); 6/6 new cases got a live clerk at assign]
-  FIXED R3-03: assign names the roll bound and the program checks it in O(1): 32 entries created after the target add nothing beyond what the passing slots add (R4-03); a wrong bound is refused  [CU 59186 at +1, 66946 at +41 (≈194 CU per slot, no roll change), 87532 at +137 with 32 entries after the target: residual 1962 CU; bound n+1: BadRoll]
-  PROVED R4-03: assign calls draw_hash once per seat (plus once for the seed) and each call walks SlotHashes from the newest slot down to the target: a 7-seat Full Court costs ~8 × the walk; the cost grows with every slot the crank is late until the target leaves SlotHashes (512)  [7-seat assign, same roll: +1:370133 +100:446957 +200:524557 +300:602157 +400:679757; ≈776 CU per slot late → ≈765117 CU at +510 (crank limit 600,000; 1.4M max), plus the draw tries (R4-01)]
-  PROVED R4-01: each draw try reads the entry's joined, left and key through a PDA-checked page lookup, a draw tries up to 32 entries, and assign draws every seat of the bench in one instruction: on a roll of departed entries a Full Court of 7 needs up to ~32 × 7 tries, past the shipped crank's 600,000 CU and close to the 1.4M limit  [roll 77 entries, 94% departed; 7-seat assign: 23 tries, 209492 CU; 1-seat: 32 tries, 164252 CU → ≈45240 CU per try; 7 × 32 tries ≈ 8850332 CU; expected tries per seat at p = 0.94: 15.4]
-  PROVED R4-02: an attacker key that was off the roll at the target (its entry would be skipped and the draw would go on to a live clerk) rejoins after the target and before assign: the entry now reads "joined after t" and the phase designates nobody; one set_cap per key per CAP_GAP, no capital beyond the bond  [the draw would have named 3kdaBa after 5 tries; first try landed on attacker 9hDDpp (off since 1118 < t 1658); after its rejoin assign stored nobody]
-  FIXED A2-18: a Take stays until the case is closed  [close_take: CaseState]
-  FIXED R2-05: upheld review pays the voter, needs its account  [without: WrongClerk; voter +25000000]
-  FIXED R2-03: a silent taker pays at tally  [charged 100000000]
-  FIXED A2-17: the owner signs register_clerk  [reserved owner: "SignatureFailure"]
-  FIXED A2-10: open_answer refused once closing began  [Closing]
-round 4: 8 fixed, 1 narrowed, 0 open, 4 regression proofs, 0 unexpected, 0 section errors
+  FIXED R4-04: release_seat keeps the salt secret and reveal_release opens it EVIDENCE_GAP later, so prove_released counts every call started at or before the release: a fast answer dropped by a release inside EVIDENCE_GAP is provable with its bytes  [call started at 174, released at 176 (gap 2); salt secret after step 1: true; prove before the reveal: NotACherryPick; reveal: accepted; prove with the bytes: accepted; bond 1000000000→500000000, cheats 1]
+  FIXED R4-03: assign searches SlotHashes once (binary search) and every seat draws from that seed: the cost of a 7-seat assign no longer grows with the slots the crank is late  [7-seat assign, same roll: +1:75721 +100:75875 +200:75800; ≈0 CU per slot late → ≈75923 CU at +510 (crank limit 600,000; 1.4M max), plus the draw tries (R4-01)]
+  OPEN R5-02: a clerk that drops a readable answer and never reveals pays charge_release = max(miss_bps of bond, seat fee) and the seat moves to the next phase; revealing would expose it to cheat_bps (50%) only if a prover holds the bytes, so the no-reveal path caps a deliberate drop at the miss price (the A2-02 residual, now priced like a silent taker)  [release: accepted; reveal after the window: WindowOver; charge_release: accepted, paid 100000000 (cheat_bps would be 500000000); prove (with the bytes): NotACherryPick; next phase: accepted]
 
-run 1:
-  PROVED R4-04
-[call started at 184, released at 186 (gap 2 ≤ EVIDENCE_GAP 2 in the quick build); prove with the bytes: NotACherryPick; bond 1000000000→1000000000, cheats 0]
-[CU 46829 at +1, 54589 at +41 (≈194 CU per slot, no roll change), 75175 at +137 with 32 entries after the target: residual 1962 CU; bound n+1: BadRoll]
-  PROVED R4-03
-[7-seat assign, same roll: +1:337181 +100:414005 +200:491605 +300:569205 +400:646805; ≈776 CU per slot late → ≈732165 CU at +510 (crank limit 600,000; 1.4M max), plus the draw tries (R4-01)]
-  PROVED R4-01
-[roll 77 entries, 94% departed; 7-seat assign: 93 tries, 495794 CU; 1-seat: 32 tries, 164252 CU → ≈5435 CU per try; 7 × 32 tries ≈ 1207794 CU; expected tries per seat at p = 0.94: 15.4]
-  PROVED R4-02
-[the draw would have named 2MvJhC after 28 tries; first try landed on attacker 9PAE8S (off since 1112 < t 1673); after its rejoin assign stored nobody]
-round 4: 8 fixed, 1 narrowed, 0 open, 4 regression proofs, 0 unexpected, 0 section errors
+R5-01 / R5-04 (runs 5 and 6, A2_R5_ENTRIES=240):
+  PROVED R5-01: one entry per key, but a key that leaves and exits keeps its entry for ever and gets its bond back: the attacker recycles the same bonds batch after batch (exit_slots each) and piles up departed entries; draws then miss all 32 tries and designate nobody  [240 entries from exited keys (bonds outstanding at most 3 SOL at a time, 24.6113664 SOL returned to the owner), 1 live clerk: roll 241 entries on 2 pages, 99.6% departed; 8 one-seat cases: 8 got nobody (expected p^32 = 88%)]
+  PROVED R5-04: assign must be passed every roll page its tries land on (a missing one: MissingRoll); the shipped crank passes at most 12 pages (clerk/lib/crank.mjs rollPages), so once a provider's roll passes 12 × 220 entries — reachable with recycled bonds (R5-01) — its draws fail  [7-seat case on a 2-page roll: 207 tries (worst 224), 146504 CU with every page; with page 0 only: MissingRoll]
+
+  PROVED R5-01: one entry per key, but a key that leaves and exits keeps its entry for ever and gets its bond back: the attacker recycles the same bonds batch after batch (exit_slots each) and piles up departed entries; draws then miss all 32 tries and designate nobody  [240 entries from exited keys (bonds outstanding at most 3 SOL at a time, 24.6113664 SOL returned to the owner), 1 live clerk: roll 241 entries on 2 pages, 99.6% departed; 8 one-seat cases: 7 got nobody (expected p^32 = 88%)]
+  PROVED R5-04: assign must be passed every roll page its tries land on (a missing one: MissingRoll); the shipped crank passes at most 12 pages (clerk/lib/crank.mjs rollPages), so once a provider's roll passes 12 × 220 entries — reachable with recycled bonds (R5-01) — its draws fail  [7-seat case on a 2-page roll: 222 tries (worst 224), 151652 CU with every page; with page 0 only: MissingRoll]
 
   FIXED A2-06: clerk/lib/crank.mjs (finding-clerk crank / run --crank) sends every crank of the case lifecycle; the daemon follows SeatRedesignated and AttestedSettled  [never sent: none]
   FIXED R2-01: draws use the hash of the fixed target slot over the roll as it was then (named bound n): no roll change re-rolls a pending draw
@@ -39,12 +29,15 @@ round 4: 8 fixed, 1 narrowed, 0 open, 4 regression proofs, 0 unexpected, 0 secti
   FIXED R2-07: LATE_TAKE 1,100 leaves 308 slots beyond take gap + batch merge + post gap for the notary clock, the call and the posting transactions
   FIXED R3-03: the caller names the roll bound n; the program checks created[n-1] < t <= created[n] (O(1))
   FIXED R3-02: a leave keeps the entry (left marked), a rejoin reuses it, an exited clerk's entry can be taken over; a draw retries past departed entries (32 tries)
-  FIXED R3-04: release_seat needs no receipt (the salt is revealed and kept in the Take)
+  FIXED R3-04: release_seat needs no receipt
   NARROWED R3-01: prove_released slashes a dropped answer only when it is streamed or its response bytes are passed and read: the receipt alone (what Apostille's public log shows) is not enough
-  PROVED R4-01: a draw tries up to 32 entries, each try reads joined, left and key through a PDA-checked page lookup, and assign draws every seat of the bench in one instruction
-  PROVED R4-02: an entry off the roll at t is skipped (try again), but the same entry rejoined after t ends the draw with nobody: a rejoin after the target turns a retry into an empty phase
-  PROVED R4-03: seed_from walks SlotHashes from the newest entry down to the target, and assign calls it once per seat: the cost of a draw grows with the slots since its target, times the seats
-  PROVED R4-04: a call may start from take + 64 (and still be posted), a release may come from take + 128, and prove_released ignores any call that started less than 64 slots before the release: a clerk calls, reads a fast answer, and releases inside that gap when it dislikes the letter
+  FIXED R4-01: roll pages are checked once per instruction (ext::Roll) and a draw try reads its entry from one page
+  FIXED R4-02: an entry (re)joined at or after t is skipped like one off the roll at t: a rejoin after the target never ends the draw
+  FIXED R4-03: seed_from finds the target by binary search, and assign searches once (every seat draws from the seed)
+  FIXED R4-04: release_seat keeps the salt secret; reveal_release opens it from released_slot + 64; prove_released counts every call started at or before the release; a release never revealed is charged (charge_release)
+  PROVED R5-04: a draw reads the page of every entry it tries (MissingRoll when that page is not passed); the shipped crank passes at most 12 pages, so a provider roll beyond 12 × 220 entries cannot be drawn by it; departed entries of exited keys never go away (R5-01)
+  PROVED R5-03: the margin of prove_released rests on the gateway refusing clock readings older than 20 s: that is 50 slots at 400 ms, 57 slots at 350 ms, 64 slots at 312 ms, 71 slots at 280 ms against EVIDENCE_GAP 64: the margin is gone when slots run faster than ~312 ms; the gap should be bounded in slots by the notary, not in seconds
+  OPEN R5-02: a release never revealed is charged max(miss_bps of the bond, the seat fee) (10%; 0.01 SOL at the 0.1 SOL floor), against cheat_bps (50%) if revealed and proven with bytes: a deliberate drop costs the miss price
   FIXED A2-17: register_clerk: the owner signs, so no reserved address can be an owner
   FIXED A2-13: wind-down.mjs reads the indexer's account registry by address (--accounts); getProgramAccounts only as a fallback
   OPEN A2-14: the late seeds of assign and of every redesignate are functions of seed0 fixed at ask: when a draw is made more than 512 slots late on an unchanged roll its result was known at ask (Low; needs every cranker to be away)
@@ -52,4 +45,4 @@ round 4: 8 fixed, 1 narrowed, 0 open, 4 regression proofs, 0 unexpected, 0 secti
   OPEN A2-16: Info, unchanged: the Record's rent goes to the case payer; Config.domain is the caller's argument (launch.mjs passes the genesis hash)
   FIXED A2-08: the clerk never calls again after any sealed 2xx answer, so its own retry no longer makes a voidable second receipt (the price moved to R2-02)
 
-22/22 static checks as expected
+25/25 static checks as expected
