@@ -1,4 +1,4 @@
-// audit2 static checks, round 3 (program 6daea6d): the status of the round-1 findings that need no chain, and the
+// audit2 static checks, round 4 (program b00a02c): the status of the round-1 findings that need no chain, and the
 // arithmetic behind the round-2 timing findings. node audit2/test/static.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,8 +30,8 @@ fixed('A2-06', missing.length === 0 && cranks.every(c => sent.get(c).some(f => f
   `never sent: ${missing.join(', ') || 'none'}`);
 const crank = read('clerk/lib/crank.mjs');
 const libR = read('program/programs/finding/src/lib.rs');
-fixed('R2-01', !/changed \+ 1/.test(libR) && /let total = ext::roll_prefix\(pages, provider, t\)\?;/.test(libR) && /fn draw_hash\(sh: &AccountInfo, target: u64/.test(libR),
-  'draws use the hash of the fixed target slot over the roll as it was then: no roll change re-rolls a pending draw, so the crank\'s timing no longer matters');
+fixed('R2-01', /fn draw_hash\(sh: &AccountInfo, target: u64/.test(libR) && /pick\(pages, provider, seed, case, code, \(phase % 64\) as u8, t, n, &\[\]\)/.test(libR),
+  'draws use the hash of the fixed target slot over the roll as it was then (named bound n): no roll change re-rolls a pending draw');
 
 const lib = read('program/programs/finding/src/lib.rs'), st = read('program/programs/finding/src/state.rs');
 const fnBody = name => { const i = lib.indexOf(`pub fn ${name}`); const j = lib.indexOf('\n    pub fn ', i + 10); return lib.slice(i, j < 0 ? undefined : j); };
@@ -52,25 +52,31 @@ fixed('R2-06', G.ANSWER === 2600 && lastTake > phase1 && /min_answer_slots: 3_00
   'answer floor 2,600 (launch minimum 3,000): the last allowed take (ask + ' + lastTake + ') is inside phase 1 (from ask + ' + phase1 + ')');
 fixed('R2-07', G.LATE === 1100 && G.LATE - (G.TAKE + G.MERGE + G.POST) >= 300,
   'LATE_TAKE 1,100 leaves ' + (G.LATE - G.TAKE - G.MERGE - G.POST) + ' slots beyond take gap + batch merge + post gap for the notary clock, the call and the posting transactions');
-/* R3-01: release_seat accepts any upstream-error receipt, and nothing ever compares the released commit with a counted one */
-const rs = fnBody('release_seat');
-proved('R3-01', /vr\.flags & apostille::FLAG_UPSTREAM_ERROR != 0\s*\|\|/.test(rs) && !/notary_faulted|grade/.test(rs) && /require!\(vr\.request_commit == counted\.request_commit/.test(pcp),
-  'release_seat takes any sealed bit5 receipt under the commit (a 401 from a revoked key is one); prove_cherry_pick only compares receipts with the COUNTED seat\'s commit, so the released clerk\'s hidden readable answer is never provable');
-/* R3-02: tombstones are never reused */
+/* round 4: the round-3 findings */
+const pk = lib.slice(lib.indexOf('fn pick('), lib.indexOf('fn designated_sealed'));
 const rr = lib.slice(lib.indexOf('fn roll_remove'), lib.indexOf('fn charge_taker'));
-proved('R3-02', /roll_set_key\(page, pos as usize % ROLL_PAGE, &Pubkey::default\(\)\)/.test(rr) && /Ok\(\(k != Pubkey::default\(\)\)\.then_some\(k\)\)/.test(lib) && !/compact|reuse/.test(rr),
-  'a leave (set_cap off, prune_clerk) zeroes its entry forever; a join always appends; a draw landing on a zero entry designates nobody (no retry on the next index)');
-const pages = 1024, perPage = 256, rentPage = 0.0653;
-proved('R3-02', true, 'launch arithmetic: each spare clerk key adds one dead entry per 2 × CAP_GAP (' + 2 * G.CAP + ' slots) for a refundable 0.1 SOL bond; 100 keys (10 SOL, back after exit) add 100 dead entries per ' + 2 * G.CAP + ' slots; a page of 256 entries costs whoever opens it ~' + rentPage + ' SOL rent; the roll caps at ' + pages * perPage + ' entries, after which no honest clerk can join');
-/* R3-03: the prefix walk */
-proved('R3-03', /while n > 0 && roll_joined\(accs, provider, n - 1\)\? >= t/.test(read('program/programs/finding/src/ext.rs')) && /let page = find_page\(accs, provider/.test(read('program/programs/finding/src/ext.rs')),
-  'roll_prefix walks back one entry at a time from the newest, each step a find_page (PDA re-derivation): entries appended after a draw\'s target are paid for in that draw\'s compute');
+const relS = fnBody('release_seat'), prR = fnBody('prove_released');
+fixed('R3-03', /roll_created\(pages, provider, n - 1\)\? < t\) && \(n == total \|\| ext::roll_created\(pages, provider, n\)\? >= t\)/.test(pk) && !/roll_prefix\(/.test(lib),
+  'the caller names the roll bound n; the program checks created[n-1] < t <= created[n] (O(1))');
+fixed('R3-02', /roll_set_left/.test(rr) && !/Pubkey::default\(\)\)\?;/.test(rr) && /one entry per clerk for life: a rejoin reuses it/.test(fnBody('set_cap')) && /DRAW_TRIES/.test(pk),
+  'a leave keeps the entry (left marked), a rejoin reuses it, an exited clerk\'s entry can be taken over; a draw retries past departed entries (32 tries)');
+fixed('R3-04', !/buffer_head|apostille::verify/.test(relS), 'release_seat needs no receipt (the salt is revealed and kept in the Take)');
+mark('NARROWED', 'R3-01', /read_answer\(pl\.resp/.test(prR) && /sha256\(&\[TAG_RESP, &take\.salt, pl\.resp\]\) == vr\.response_commit/.test(prR),
+  'prove_released slashes a dropped answer only when it is streamed or its response bytes are passed and read: the receipt alone (what Apostille\'s public log shows) is not enough');
+proved('R4-01', /for i in 0\.\.DRAW_TRIES/.test(pk) && (pk.match(/ext::roll_(joined|left|at)\(pages/g) || []).length >= 3 && /for \(i, s\) in seats\.iter_mut\(\)\.enumerate\(\)/.test(fnBody('assign')),
+  'a draw tries up to 32 entries, each try reads joined, left and key through a PDA-checked page lookup, and assign draws every seat of the bench in one instruction');
+proved('R4-02', /if ext::roll_joined\(pages, provider, idx\)\? >= t \{\s*return Ok\(None\)/.test(pk) && /if left != 0 && left < t \{\s*continue/.test(pk),
+  'an entry off the roll at t is skipped (try again), but the same entry rejoined after t ends the draw with nobody: a rejoin after the target turns a retry into an empty phase');
+
+proved('R4-03', /for i in 0\.\.n \{\s*if slot_at\(i\) < target \{\s*break;/.test(read('program/programs/finding/src/ext.rs')) && /let h = draw_hash\(&sh, target, &late\)\?;/.test(fnBody('assign')),
+  'seed_from walks SlotHashes from the newest entry down to the target, and assign calls it once per seat: the cost of a draw grows with the slots since its target, times the seats');
+proved('R4-04', /require!\(vr\.after_slot \+ floors::EVIDENCE_GAP < take\.released_slot/.test(prR) && /require!\(slot >= take\.slot \+ floors::TAKE_GAP \+ floors::EVIDENCE_GAP, E::TooEarly\)/.test(relS) && /vr\.after_slot >= take\.slot \+ floors::TAKE_GAP/.test(fnBody('post_sealed_answer')),
+  'a call may start from take + ' + G.TAKE + ' (and still be posted), a release may come from take + ' + (G.TAKE + num('EVIDENCE_GAP')) + ', and prove_released ignores any call that started less than ' + num('EVIDENCE_GAP') + ' slots before the release: a clerk calls, reads a fast answer, and releases inside that gap when it dislikes the letter');
 /* A2-17 */
 fixed('A2-17', /pub owner_account: Signer<'info>/.test(lib), 'register_clerk: the owner signs, so no reserved address can be an owner');
 /* A2-13 */
 const wd = read('program/wind-down.mjs');
-open('A2-13', /getProgramAccounts|account\[kind\]\.all\(\)/.test(wd) && !/state\/accounts|registry/.test(wd) && fs.existsSync(path.join(repo, 'indexer/lib')) && /accounts/.test(read('indexer/lib/server.mjs')),
-  'the indexer now keeps an account registry (/state/accounts, ced940b), but program/wind-down.mjs still lists accounts only through getProgramAccounts and never reads it');
+fixed('A2-13', /--accounts <file>/.test(wd) && /registry/.test(wd), 'wind-down.mjs reads the indexer\'s account registry by address (--accounts); getProgramAccounts only as a fallback');
 /* A2-14 / A2-15 / A2-16 */
 open('A2-14', /FOF-SEED-LATE", &seed0, case_key/.test(fnBody('assign')) && /FOF-SEED-LATE", &seed0, case_key\.as_ref\(\), &\[seat\], &s\.phase/.test(rd),
   'the late seeds of assign and of every redesignate are functions of seed0 fixed at ask: when a draw is made more than 512 slots late on an unchanged roll its result was known at ask (Low; needs every cranker to be away)');
