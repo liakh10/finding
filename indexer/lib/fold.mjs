@@ -241,6 +241,32 @@ const H = {
     add(s.counters, 'review_fund_in', d.to_fund);
     crankPaid(s, c, d);
   },
+  // R2-02/R3-01/R4-04: a release in two steps (the salt stays secret until reveal_release), a charge when it never came, a proof of a
+  // dropped answer; the seat itself moves on through SeatRedesignated / SealedAnswerPosted
+  SeatReleased(s, d, ctx) {
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
+    (seat.releases ||= []).push({ clerk: d.clerk, released_slot: String(d.released_slot), reveal_from_slot: String(d.reveal_from_slot), reveal_until_slot: String(d.reveal_until_slot), slot: ctx.slot });
+  },
+  ReleaseRevealed(s, d, ctx) {
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
+    const r = (seat.releases || []).find(x => x.clerk === d.clerk);
+    if (r) Object.assign(r, { salt: hexOf(d.salt), revealed_slot: ctx.slot }); else (seat.releases ||= []).push({ clerk: d.clerk, released_slot: String(d.released_slot), salt: hexOf(d.salt), revealed_slot: ctx.slot });
+  },
+  ReleaseCharged(s, d, ctx) {
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
+    const r = (seat.releases || []).find(x => x.clerk === d.clerk);
+    if (r) r.charged = { to_fund: String(d.to_fund), slot: ctx.slot };
+    clerkOf(s, d.clerk, ctx).misses++; s.counters.misses++;
+    add(s.counters, 'review_fund_in', d.to_fund);
+  },
+  ReleaseProven(s, d, ctx) {
+    const seat = seatOf(caseOf(s, d.case, ctx), ...seatCode(d));
+    const r = (seat.releases || []).find(x => x.clerk === d.clerk);
+    const proof = { prover: d.prover, leaf: hexOf(d.leaf), to_prover: String(d.to_prover), to_fund: String(d.to_fund), slot: ctx.slot, sig: ctx.sig };
+    if (r) r.proven = proof; else (seat.releases ||= []).push({ clerk: d.clerk, proven: proof });
+    clerkOf(s, d.clerk, ctx).cheats++; s.counters.cheats++;
+    add(s.counters, 'review_fund_in', d.to_fund);
+  },
   CherryPickProven(s, d, ctx) {
     const c = caseOf(s, d.case, ctx);
     const seat = seatOf(c, ...seatCode(d));
