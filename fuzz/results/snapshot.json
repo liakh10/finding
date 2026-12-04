@@ -1,6 +1,6 @@
 {
- "built": "2026-12-03T22:30:37.464Z",
- "ref": "0110dd2 (0110dd2)",
+ "built": "2026-12-04T02:23:48.998Z",
+ "ref": "working tree at 7289e1c",
  "feature": "quick (finding), default (consumer)",
  "sources": {
   "Cargo.lock": "71dfd4579b0d4751c6f28520eaf4b3ad068249bbd6ba70b963bc4e50f6d97344",
@@ -9,19 +9,19 @@
   "programs/finding/Cargo.toml": "a9408e21bd51505b3b02dd8dd0ed78f5faeb2c70a2219a159aacb317ec45f4cd",
   "programs/finding/src/apostille.rs": "c76c483ba8b48823c266d07f6671740fdaaae4ac86e6335a7f6cd1b70046ebef",
   "programs/finding/src/bytes.rs": "aa08ec26b05b0b8140fc3d6bfc255bdea362db3d9791608c37e1b337fdba9c61",
-  "programs/finding/src/errors.rs": "7e3bbd2441f9117ea9636d7adb81fb7dca9340fc19409f18332e6c6dea4943ce",
-  "programs/finding/src/events.rs": "8a7fede44b06774bfc639600d0d650057bf4b14ccd2271082d0692f120b6fe18",
-  "programs/finding/src/ext.rs": "8d374c35b5e2773044e777e7c345c3b6dc7e299722d6093bbb412109b65f01e6",
-  "programs/finding/src/lib.rs": "0044c53b3f49ed75343117b3c265aa67082ee9bf7c829a1492905a16ebcf2916",
-  "programs/finding/src/state.rs": "4c52fca55636c392925be9979934184d3f10f7060c3f5b20a78b748e21dd877d"
+  "programs/finding/src/errors.rs": "f93bc68e827435a8b724c70455c1859ebc86b66e4d6cb51780ed74678cd13182",
+  "programs/finding/src/events.rs": "454495abc234760b918298a20ce278e97dbc0a53c3aad83ce00a8d4e5b377a78",
+  "programs/finding/src/ext.rs": "383aa970091b55ee1051b80633b1859e2d162087776fd9953f8f31ddbb073b9c",
+  "programs/finding/src/lib.rs": "d786520c7f06f23e889381e3bebcb614455756a01f8b144ce4c8f9eeffbefc02",
+  "programs/finding/src/state.rs": "72ed2741b965fddede77aa34af6031202532496c4ffc8c3344f2b4cbcdac792e"
  },
  "binaries": {
   "finding.so": {
-   "sha256": "5904b42bc4ad10b8e8bc0de1beb8b1a1c47824a2d19072b11d5b7499fc632dcd",
-   "bytes": 911304
+   "sha256": "c13d7b3886f4df56a7d23e1294de342e6802142db0459904a2695e992cc68241",
+   "bytes": 937904
   },
   "finding_consumer.so": {
-   "sha256": "3b94ef169370bf7840a722db1fca5c144230ae879f52fdbe744e9365c8069809",
+   "sha256": "286b9e487084ec5a7bf26daf5e4287b7e79ce9c3e76994fd93090bf3a50bdd17",
    "bytes": 208480
   }
  },

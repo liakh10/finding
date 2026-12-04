@@ -1,67 +1,67 @@
 {
  "seed": "2",
  "scale": 1,
- "started": "2026-12-03T22:28:25.643Z",
+ "started": "2026-12-04T01:09:07.370Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 9
+   "ms": 7
   },
   "vectors": {
    "cases": 1,
-   "ms": 20
+   "ms": 15
   },
   "escape": {
    "cases": 15000,
-   "ms": 2211
+   "ms": 1847
   },
   "recompute": {
    "cases": 10000,
-   "ms": 12822
+   "ms": 15869
   },
   "record": {
    "cases": 5000,
-   "ms": 4590
+   "ms": 5771
   },
   "prepare": {
    "cases": 4000,
-   "ms": 706
+   "ms": 695
   },
   "locator": {
    "cases": 12000,
-   "ms": 1080
+   "ms": 1308
   },
   "tally": {
    "cases": 10000,
-   "ms": 108
+   "ms": 178
   },
   "walk": {
    "cases": 4000,
-   "ms": 23182
+   "ms": 21465
   },
   "selfdeal": {
    "cases": 3000,
-   "ms": 6204
+   "ms": 4086
   },
   "cherry": {
    "cases": 3000,
-   "ms": 685
+   "ms": 621
   },
   "commit": {
    "cases": 3000,
-   "ms": 853
+   "ms": 936
   },
   "draw": {
    "cases": 4000,
-   "ms": 1219
+   "ms": 1283
   },
   "attested": {
    "cases": 2000,
-   "ms": 2140
+   "ms": 2038
   }
  },
  "cases": 75002,
- "checks": 539250,
+ "checks": 545861,
  "byInv": {
   "K1 tags prefix-free": {
    "checks": 42,
@@ -523,11 +523,27 @@
    "checks": 428,
    "failed": 0
   },
+  "C3 the salt stays secret after step 1 (R4-04)": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 no reveal before released_slot + EVIDENCE_GAP (R4-04)": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 step 2 reveals the salt (R4-04)": {
+   "checks": 428,
+   "failed": 0
+  },
   "C3 an unreadable 200 never proves a dropped answer": {
    "checks": 428,
    "failed": 0
   },
-  "C3 an answer sealed after the release (the salt is public) never proves": {
+  "C3 an answer sealed after the release (the salt is public only from the reveal) never proves": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C3 a revealed release is never charged": {
    "checks": 428,
    "failed": 0
   },
@@ -547,16 +563,28 @@
    "checks": 428,
    "failed": 0
   },
+  "C4 nothing proves before the reveal (R4-04)": {
+   "checks": 428,
+   "failed": 0
+  },
+  "C4 step 2: the clerk reveals its salt (R4-04)": {
+   "checks": 357,
+   "failed": 0
+  },
   "C4 whoever holds the bytes of a dropped readable answer proves it: cheat_bps, prover half, banned (R3-01)": {
-   "checks": 355,
+   "checks": 299,
    "failed": 0
   },
   "C4 a dropped answer is proven once": {
-   "checks": 355,
+   "checks": 299,
+   "failed": 0
+  },
+  "S4 the Review Fund never falls on a self-proof of a drop": {
+   "checks": 139,
    "failed": 0
   },
   "C4 the forced upstream error proves nothing": {
-   "checks": 428,
+   "checks": 357,
    "failed": 0
   },
   "C5 a taker that neither posts nor releases pays max(miss_bps of its bond, the seat fee) at the tally (R2-03)": {
@@ -567,20 +595,32 @@
    "checks": 428,
    "failed": 0
   },
-  "S4 the Review Fund never falls on a self-proof of a drop": {
-   "checks": 174,
+  "C7 no charge while the reveal window is open (R4-04)": {
+   "checks": 71,
+   "failed": 0
+  },
+  "C7 no reveal after its window (R4-04)": {
+   "checks": 71,
+   "failed": 0
+  },
+  "C7 a release never revealed pays max(miss_bps of the bond, the seat fee), once (R4-04)": {
+   "checks": 71,
    "failed": 0
   },
   "C4 a streamed answer before the release proves by itself": {
-   "checks": 73,
+   "checks": 58,
    "failed": 0
   },
-  "DR2 changes after T never move a seat to another clerk": {
+  "DR2 changes after T never move a seat to another clerk (unless the entry the draw stopped at rejoined after T itself, R4-02)": {
+   "checks": 4000,
+   "failed": 0
+  },
+  "DR4 a departed entry that rejoins after T never changes the draw (R4-02: never nobody)": {
    "checks": 4000,
    "failed": 0
   },
   "DR1 the pick was created before T, on the roll at T, joined before T and not excluded": {
-   "checks": 2803,
+   "checks": 2937,
    "failed": 0
   },
   "A0 a drawn clerk commits once": {
@@ -662,10 +702,10 @@
   "FZ-06 a second clerk of one operator redraws a seat unprovably (public/response)": 254,
   "FZ-10 a non-streamed, unpublished cherry-pick is unprovable by a third party (response bytes private)": 180,
   "FZ-06 a second clerk of one operator redraws a seat unprovably (committed/letter)": 246,
-  "FZ-19 residual: a hunter without the response bytes cannot prove a dropped readable answer": 355,
+  "FZ-19 residual: a hunter without the response bytes cannot prove a dropped readable answer": 299,
   "DR3 nobody share with 24 departed of 28 (expected 0.7 %), per mille": 15,
-  "DR3 nobody share with 90 departed of 100 (expected 3.4 %), per mille": 55,
-  "DR3 nobody share with 200 departed of 220 (expected 4.7 %), per mille": 55,
+  "DR3 nobody share with 90 departed of 100 (expected 3.4 %), per mille": 53,
+  "DR3 nobody share with 200 departed of 220 (expected 4.7 %), per mille": 60,
   "DR3 nobody share with 980 departed of 1000 (expected 52.4 %), per mille": 558
  },
  "targets": {
@@ -693,6 +733,6 @@
    "what": "slashed 750000000"
   }
  ],
- "ms": 55832,
+ "ms": 56123,
  "newFailures": 0
 }

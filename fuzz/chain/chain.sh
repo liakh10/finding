@@ -46,7 +46,7 @@ n=0; while (( $(pgrep -x solana-test-validator | wc -l) >= 3 )); do (( n++ % 12 
 fid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/idl/finding.json)
 cid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/idl/finding_consumer.json)
 aid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).address)' $S/vendor/apostille.json)
-nohup solana-test-validator --reset --quiet --ledger $S/ledger --limit-ledger-size 20000000 --rpc-port $base --faucet-port $faucet \
+nohup solana-test-validator --reset --quiet --ledger $S/ledger --limit-ledger-size ${FUZZ_LEDGER_LIMIT:-20000000} --rpc-port $base --faucet-port $faucet \
   --gossip-port $gossip --dynamic-port-range $dyn --ticks-per-slot 16 \
   --upgradeable-program $fid $S/so/finding.so $S/authority.json \
   --upgradeable-program $aid $S/vendor/apostille-quick.so $S/authority.json \
