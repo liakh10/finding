@@ -270,7 +270,8 @@ async function liveDesignee(caseKey, code, avoid = new Set()) {
   for (let i = 0; i < 12; i++) {
     const s = (await holderOf(caseKey, code)).seats[code % 16];
     const who = s.drawn[0].toBase58();
-    if (who !== ZERO && !avoid.has(who) && byKey.has(who)) return byKey.get(who);
+    // a clerk proven in an earlier section (R3-01, R4-04: cheats > 0) can no longer take a seat: move on to the next phase
+    if (who !== ZERO && !avoid.has(who) && byKey.has(who) && (await clerkOf(who)).cheats === 0 && big((await clerkOf(who)).bond) >= BigInt(SOL / 10)) return byKey.get(who);
     await waitUntil(Number(s.drawnSlot) + Number(PARAMS.designatedSlots) + 1);
     const r = await redesignate(caseKey, code);
     if (!r.ok) throw new Error('redesignate: ' + r.err.slice(0, 200));
